@@ -82,8 +82,10 @@ class Parser {
   }
 
   bool ParseValue(Value* out, int depth) {
-    if (depth > kMaxDepth || pos_ >= t_.size()) return false;
+    if (pos_ >= t_.size()) return false;
     const char c = t_[pos_];
+    // Depth counts containers from 0, so the 65th nested one is the first refused.
+    if ((c == '{' || c == '[') && depth >= kMaxDepth) return false;
     if (c == '{') return ParseObject(out, depth);
     if (c == '[') return ParseArray(out, depth);
     if (c == '"') {
