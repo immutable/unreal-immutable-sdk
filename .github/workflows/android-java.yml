@@ -1,0 +1,56 @@
+name: Android Java compile
+
+# Compiles the plugins' Java against the real Android API and the Play libraries the UPL files pull in.
+# No engine needed. This catches API misuse and checked-exception errors; it does not run anything.
+on:
+  pull_request:
+    paths:
+      - "Plugins/**/Android/Java/**"
+      - "Tests/android-java/**"
+      - ".github/workflows/android-java.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Plugins/**/Android/Java/**"
+      - "Tests/android-java/**"
+      - ".github/workflows/android-java.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-java-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javac:
+    name: Android / javac
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Compile
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$JAVA_HOME_17_X64/bin:$PATH"  # preinstalled on ubuntu-latest
+          # Versions match the gradle lines in the two *_UPL_Android.xml files.
+          mkdir -p "$RUNNER_TEMP/libs" && cd "$RUNNER_TEMP/libs"
+          fetch() { # group artifact version
+            curl -fsSL "https://maven.google.com/$(echo "$1" | tr . /)/$2/$3/$2-$3.aar" -o "$2.aar"
+            unzip -qo "$2.aar" classes.jar -d "$2" && mv "$2/classes.jar" "$2.jar"
+          }
+          fetch androidx.browser browser 1.7.0
+          fetch com.android.installreferrer installreferrer 2.2
+          fetch com.google.android.gms play-services-ads-identifier 18.0.1
+          fetch com.google.android.gms play-services-basement 18.1.0
+          ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          echo "Using $ANDROID_JAR"
+          CP="$ANDROID_JAR:$(ls "$PWD"/*.jar | tr '\n' ':')"
+          mkdir -p "$RUNNER_TEMP/out"
+          # shellcheck disable=SC2046
+          javac -Xlint:all -Xlint:-processing -Xlint:-classfile -cp "$CP" -d "$RUNNER_TEMP/out" \
+            "$GITHUB_WORKSPACE/Tests/android-java/GameActivity.java" \
+            $(find "$GITHUB_WORKSPACE/Plugins" -path '*Android/Java/*.java')

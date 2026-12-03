@@ -64,6 +64,26 @@ jobs:
       - run: cmake --build build
       - run: ctest --test-dir build --output-on-failure
 
+  fuzz:
+    name: Passport / fuzz parsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # A short run on every change to the JSON, URL and JWT parsers. Any crash, hang or sanitizer report fails it.
+      - name: Build
+        run: >
+          clang++ -std=c++17 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
+          -IPlugins/ImmutablePassport/Source/ImmutablePassportCore/Public Tests/passport/fuzz/fuzz_parsers.cpp
+          Plugins/ImmutablePassport/Source/ImmutablePassportCore/Private/{Value,Url,Jwt,Crypto}.cpp
+          -o "$RUNNER_TEMP/fuzz_parsers"
+      - name: Run
+        run: |
+          mkdir -p "$RUNNER_TEMP/corpus"
+          "$RUNNER_TEMP/fuzz_parsers" -max_total_time=60 -timeout=5 "$RUNNER_TEMP/corpus"
+
   test:
     name: Passport / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

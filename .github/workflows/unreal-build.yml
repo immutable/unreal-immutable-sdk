@@ -1,0 +1,83 @@
+name: Unreal engine build and tests
+
+# Compiles both plugins against a real engine and runs the in-engine Automation tests.
+#
+# This needs infrastructure that a plain GitHub-hosted runner does not have, so every job is switched on by a
+# repository variable. Nothing here fails a pull request until someone turns it on. See docs/ci.md for the setup.
+#   UE_CI_ENABLED = true       master switch
+#   UE_VERSION                 engine version for the Linux container, default 5.5
+#   UE_LINUX_RUNNER            runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
+#   UE_MAC_ROOT, UE_WIN_ROOT, UE_ANDROID_ROOT, UE_IOS_ROOT   engine install path on that self-hosted runner;
+#                              leave one unset to skip that platform
+# Secrets for the Linux container image: EPIC_GHCR_USER, EPIC_GHCR_TOKEN (a GitHub account linked to Epic, token with read:packages).
+on:
+  pull_request:
+    paths:
+      - "Plugins/**"
+      - "Samples/**"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/workflows/unreal-build.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Unreal / Linux (editor build + tests)
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    container:
+      image: ghcr.io/epicgames/unreal-engine:dev-${{ vars.UE_VERSION || '5.5' }}
+      credentials:
+        username: ${{ secrets.EPIC_GHCR_USER }}
+        password: ${{ secrets.EPIC_GHCR_TOKEN }}
+      options: --user root
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Unreal refuses to run as root, so hand the workspace to the image's ue4 user and run as them.
+      - name: Run
+        shell: bash
+        run: |
+          chown -R ue4:ue4 "$GITHUB_WORKSPACE"
+          su ue4 -c "cd '$GITHUB_WORKSPACE' && .github/scripts/unreal-ci.sh /home/ue4/UnrealEngine linux"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: unreal-linux
+          path: ue-ci-out/automation.log
+          if-no-files-found: ignore
+
+  self-hosted:
+    name: Unreal / ${{ matrix.platform }}
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: mac, runner: '["self-hosted", "macOS", "unreal"]', root_var: UE_MAC_ROOT }
+          - { platform: ios, runner: '["self-hosted", "macOS", "unreal"]', root_var: UE_IOS_ROOT }
+          - { platform: win64, runner: '["self-hosted", "Windows", "unreal"]', root_var: UE_WIN_ROOT }
+          - { platform: android, runner: '["self-hosted", "Linux", "unreal"]', root_var: UE_ANDROID_ROOT }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run
+        shell: bash
+        env:
+          UE_ROOT: ${{ vars[matrix.root_var] }}
+        run: |
+          if [ -z "$UE_ROOT" ]; then echo "${{ matrix.root_var }} is not set: skipping ${{ matrix.platform }}"; exit 0; fi
+          .github/scripts/unreal-ci.sh "$UE_ROOT" "${{ matrix.platform }}"

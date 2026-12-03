@@ -4,13 +4,37 @@
 
 | Layer | What it proves | Where it runs | Status |
 | --- | --- | --- | --- |
-| 1. Core tests | Audience logic, wire format, retry, consent, sessions | GitHub-hosted Linux, macOS, Windows; plus an ASan/UBSan job | **In place** (`.github/workflows/audience-core.yml`). Passport has the same layer in `.github/workflows/passport-core.yml`; neither workflow has run on GitHub yet |
-| 2. Engine compile + Automation | Both modules build against real Unreal versions; settings and subsystem load | Linux container with the engine, headless | **Not built yet** |
-| 3. Windows / Android / iOS builds | Platform-specific code compiles and packages | Windows, Android, macOS runners | **Not built yet** |
+| 1. Core tests | Audience logic, wire format, retry, consent, sessions | GitHub-hosted Linux, macOS, Windows; plus an ASan/UBSan job | **In place** (`.github/workflows/audience-core.yml`, `passport-core.yml`), now with a 60 second libFuzzer run on the Passport parsers (it has not run on GitHub; the targets link and run locally with a stub driver, not with libFuzzer) |
+| 2. Engine compile + Automation | Both modules build against real Unreal versions; settings and subsystem load | Linux container with the engine, headless | **Workflow written, never run, switched off** (`unreal-build.yml`, Linux container; runs the `Immutable.*` Automation tests against `Samples/ImmutableSample`) |
+| 3. Windows / Android / iOS builds | Platform-specific code compiles and packages | Windows, Android, macOS runners | **Workflow written, never run, switched off** (`unreal-build.yml`, self-hosted runners; packages both plugins with `BuildPlugin`, Windows and Mac also run the Automation tests). Android Java also compiles on every pull request in `android-java.yml` |
 | 4. Sample game + sandbox | A packaged game really sends events to the backend | Layer-2 image plus a test key | **Not built yet** |
 | 5. Real devices | iOS and Android behave | Device farm, nightly | **Not built yet** |
 
 Layer 1 needs no secrets, so pull requests from forks run it too.
+
+## Turning on layers 2 and 3
+
+`unreal-build.yml` is gated on repository variables so it cannot fail a pull request before the infrastructure exists.
+Set these under Settings, Secrets and variables, Actions.
+
+| Name | Kind | Meaning |
+| --- | --- | --- |
+| `UE_CI_ENABLED` | variable | `true` switches the jobs on |
+| `UE_VERSION` | variable | Engine version for the Linux container, default `5.5` |
+| `UE_LINUX_RUNNER` | variable | Runner label with about 60 GB free disk. `ubuntu-latest` is probably too small for the engine image. |
+| `EPIC_GHCR_USER`, `EPIC_GHCR_TOKEN` | secrets | A GitHub account linked to an Epic account (to pull `ghcr.io/epicgames/unreal-engine`) and a token with `read:packages`. Replace with the org-private image from the runbook below when it exists. |
+| `UE_MAC_ROOT`, `UE_IOS_ROOT`, `UE_WIN_ROOT`, `UE_ANDROID_ROOT` | variables | Engine install path on a self-hosted runner labelled `self-hosted`, the OS, and `unreal`. Leave one unset to skip that platform. |
+
+`.github/scripts/unreal-ci.sh <UE_ROOT> <platform>` does the work and can be run by hand. It packages each plugin, then
+(Linux, Mac, Windows) builds the sample project's editor target and runs `Automation RunTests Immutable`. It reads the
+Automation report instead of trusting the editor's exit code, and fails if fewer than 6 tests ran, which means the
+plugins did not load. Pull requests from forks are skipped, because they cannot read the secrets.
+
+**It was written from the UAT and container documentation and has never been run. Expect to fix paths, flags and
+permissions on the first real run; try Linux first.** The container job starts as root and drops to the image's `ue4`
+user for the engine, which differs from runbook step 3 (run as the runner's user ID): change one to match once the
+first run shows which works. Android and iOS only package. The sandbox harness needs a person to sign in, so it cannot
+run in CI.
 
 ## Run layer 1 locally
 
