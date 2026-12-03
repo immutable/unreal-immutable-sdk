@@ -14,6 +14,21 @@
 
 For setup instructions and API references, see the [official documentation](https://docs.immutable.com/docs/sdks/unreal/overview).
 
+## Repository layout (v2)
+
+v2 replaces the single JavaScript-bridge plugin of v1 with two native plugins and no embedded browser. Install the one you need; they are independent. v1 stays available at the last v1 release tag.
+
+| Path | What it is |
+| --- | --- |
+| `Plugins/ImmutableAudience` | Audience analytics and attribution. Native C++, no embedded browser. See its [README](Plugins/ImmutableAudience/README.md). |
+| `Plugins/ImmutablePassport` | Native Passport sign-in and zkEVM wallet, no embedded browser. **Work in progress, not usable yet.** See its [README](Plugins/ImmutablePassport/README.md) and the [plan](docs/native-passport-scope.md). |
+| `Tests/` | Engine-free tests for the Audience and Passport cores. See [Tests/README.md](Tests/README.md). |
+| `docs/` | Design notes and CI runbooks. |
+
+Installing by cloning this repository straight into a project's `Plugins/` folder no longer works,
+because the plugins moved one level down. Copy `Plugins/<name>` into your project's `Plugins/`
+folder, or use the release zips.
+
 ## Plugin Maintainers' Guide
 
 ### Prerequisites
@@ -42,34 +57,9 @@ To set up Chromium remote debugging, edit project build/launch configurations in
 
 Next, launch the game and then open a separate Chrome/Chromium browser and navigate to `chrome://inspect` where your app should be listed, sometimes intermittently or after a delay, under the `Remote Target #localhost` section.  Click `inspect` to launch the remote debugging session.
 
-### Testing & Reports
-
-<details>
-<summary>Windows (coming soon)</summary>
-</details>
-
-<details>
-<summary>Mac</summary>
-
-### UE 5.3
-![5.3-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.3-Mac.png)
-
-### UE 5.4
-![5.4-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.4-Mac.png)
-
-### UE 5.5
-![5.5-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.5-Mac.png)
-</details>
-
 ## Release Unreal Immutable SDK Plugin
 
 1. Release the plugin using GitHub releases. See https://github.com/immutable/unreal-immutable-sdk/releases
-## BLUI Plugin
-
-For Unreal Engine versions 4.26, 4.27, and 5.0, we use the BLUI plugin because Epic's WebBrowserWidget plugin is incompatible with this SDK due to its reliance on an older version of CEF.
-
-Please follow the [installation instructions](https://github.com/immutable/immutable-BLUI?tab=readme-ov-file#installation) to install the Immutable BLUI plugin.
-
 ## Contributing
 Thank you for your interest in contributing to our project! Here's a quick guide on how you can get started:
 

@@ -1,0 +1,28 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Immutable Audience",
+	"Description": "Analytics and attribution for Immutable Audience. Native C++, no webview.",
+	"Category": "Analytics",
+	"CreatedBy": "Immutable",
+	"CreatedByURL": "https://www.immutable.com",
+	"DocsURL": "https://docs.immutable.com/docs/products/audience",
+	"EnabledByDefault": false,
+	"CanContainContent": true,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "ImmutableAudienceCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ImmutableAudience",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

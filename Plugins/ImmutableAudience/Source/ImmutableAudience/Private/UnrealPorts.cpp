@@ -1,0 +1,120 @@
+#include "UnrealPorts.h"
+
+#include "HAL/FileManager.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+
+namespace ImmutableAudience
+{
+std::chrono::system_clock::time_point FUnrealClock::NowUtc() const
+{
+	// FDateTime ticks are 100 ns units since 0001-01-01; shift to the Unix epoch.
+	const int64 Ticks = (FDateTime::UtcNow() - FDateTime::FromUnixTimestamp(0)).GetTicks();
+	using Ticks100ns = std::chrono::duration<int64, std::ratio<1, 10000000>>;
+	return std::chrono::system_clock::time_point(std::chrono::duration_cast<std::chrono::system_clock::duration>(Ticks100ns(Ticks)));
+}
+
+std::string FUnrealIdGenerator::NewId()
+{
+	return ToStd(FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower));
+}
+
+FUnrealFileStore::FUnrealFileStore() : Root(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()))
+{
+}
+
+FString FUnrealFileStore::Resolve(const std::string& Path) const
+{
+	return FPaths::Combine(Root, FromStd(Path));
+}
+
+bool FUnrealFileStore::ReadAll(const std::string& Path, std::string* Out)
+{
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Resolve(Path)))
+	{
+		return false;
+	}
+	*Out = ToStd(Text);
+	return true;
+}
+
+bool FUnrealFileStore::WriteAtomic(const std::string& Path, const std::string& Data)
+{
+	const FString Final = Resolve(Path);
+	const FString Tmp = Final + TEXT(".tmp");
+	IFileManager& Files = IFileManager::Get();
+	Files.MakeDirectory(*FPaths::GetPath(Final), true);
+	if (!FFileHelper::SaveStringToFile(FromStd(Data), *Tmp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		return false;
+	}
+	// Replace = true: overwrite an existing file in one step so readers never see it missing.
+	return Files.Move(*Final, *Tmp, /*Replace*/ true, /*EvenIfReadOnly*/ true, /*Attributes*/ false, /*bDoNotRetryOrError*/ true);
+}
+
+bool FUnrealFileStore::Remove(const std::string& Path)
+{
+	return IFileManager::Get().Delete(*Resolve(Path), /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
+}
+
+bool FUnrealFileStore::Exists(const std::string& Path)
+{
+	const FString Full = Resolve(Path);
+	return IFileManager::Get().FileExists(*Full) || IFileManager::Get().DirectoryExists(*Full);
+}
+
+std::vector<std::string> FUnrealFileStore::List(const std::string& Dir)
+{
+	TArray<FString> Found;
+	IFileManager::Get().FindFiles(Found, *FPaths::Combine(Resolve(Dir), TEXT("*")), /*Files*/ true, /*Directories*/ false);
+	std::vector<std::string> Out;
+	Out.reserve(Found.Num());
+	for (const FString& Name : Found)
+	{
+		Out.push_back(ToStd(Name));
+	}
+	return Out;
+}
+
+void FUnrealHttpClient::Send(imtbl::audience::HttpRequest Request, std::function<void(imtbl::audience::HttpResponse)> Done)
+{
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = FHttpModule::Get().CreateRequest();
+	Http->SetURL(FromStd(Request.url));
+	Http->SetVerb(FromStd(Request.method));
+	for (const auto& Header : Request.headers)
+	{
+		Http->SetHeader(FromStd(Header.first), FromStd(Header.second));
+	}
+	Http->SetContentAsString(FromStd(Request.body));
+	Http->SetTimeout(30.0f);
+	Http->OnProcessRequestComplete().BindLambda(
+		[Done](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+		{
+			imtbl::audience::HttpResponse Out;
+			if (!bConnected || !Response.IsValid())
+			{
+				Out.network_error = true;
+				Out.error = "Request failed (offline, timeout or DNS)";
+			}
+			else
+			{
+				Out.status = Response->GetResponseCode();
+				Out.body = ToStd(Response->GetContentAsString());
+				Out.retry_after = ToStd(Response->GetHeader(TEXT("Retry-After")));
+			}
+			Done(std::move(Out));
+		});
+	if (!Http->ProcessRequest())
+	{
+		imtbl::audience::HttpResponse Out;
+		Out.network_error = true;
+		Out.error = "Could not start the request";
+		Done(std::move(Out));
+	}
+}
+} // namespace ImmutableAudience

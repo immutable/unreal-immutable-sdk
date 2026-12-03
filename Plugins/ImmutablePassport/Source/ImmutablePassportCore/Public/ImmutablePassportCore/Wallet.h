@@ -1,0 +1,95 @@
+#pragma once
+
+// Passport zkEVM wallet (milestone M2): an EIP-1193 style provider on top of AuthClient.
+//
+// What it does, and what it does not hold: no private key ever exists in this SDK. The wallet's owner key lives in
+// Magic's TEE and signs over REST, authorised by the Immutable ID token. Meta-transactions are built, hashed and
+// wrapped here (checked byte for byte against viem in Tests/passport), signed by the TEE, and submitted through
+// Immutable's relayer after Immutable's guardian has evaluated them.
+//
+// Behaviour follows ts-immutable-sdk packages/wallet (06508eb3a) with crossSdkBridgeEnabled = true, i.e. what the
+// legacy Unreal bridge does today: if the guardian says a transaction or message needs confirmation, the request is
+// rejected (-32003); there is no confirmation UI. Deliberate differences are listed in README.md.
+//
+// Single-threaded, callback-driven, like AuthClient. Requests that change state are not serialised: two concurrent
+// eth_sendTransaction calls race for the same nonce, as in the TS SDK.
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "ImmutablePassportCore/Auth.h"
+#include "ImmutablePassportCore/Ports.h"
+#include "ImmutablePassportCore/Value.h"
+
+namespace imtbl::passport {
+
+// EIP-1193 / JSON-RPC error codes, as the TS provider uses them.
+enum RpcCode : int {
+  kRpcUserRejected = 4001,
+  kRpcUnauthorized = 4100,
+  kRpcUnsupportedMethod = 4200,
+  kRpcServerError = -32000,
+  kRpcTransactionRejected = -32003,
+  kRpcTransactionReverted = -32015,
+  kRpcInvalidParams = -32602,
+  kRpcInternalError = -32603,
+};
+
+struct RpcError {
+  int code = 0;  // 0 = no error
+  std::string message;
+};
+
+struct RpcResult {
+  RpcError error;
+  Value result;
+  bool ok() const { return error.code == 0; }
+};
+
+struct WalletConfig {
+  std::string rpc_url;      // zkEVM JSON-RPC
+  std::string relayer_url;  // <relayer_url>/v1/transactions
+  std::string api_url;      // guardian, Passport and chain-list APIs
+  std::string tee_url = "https://tee.express.magiclabs.com";
+  // Immutable's public Magic identifiers (the same values ship in the TS SDK).
+  std::string magic_api_key = "pk_live_10F423798A540ED7";
+  std::string magic_provider_id = "aa80b860-8869-4f13-9000-6a6ad3d20017";
+  std::string fee_token_symbol = "IMX";  // token used to pay relayer fees
+  // Submit a wallet-deploying transaction before the first message signature (some verifiers need a deployed wallet).
+  bool force_scw_deploy_before_message_signature = false;
+  int relayer_poll_retries = 30;       // after the first attempt
+  double relayer_poll_interval_seconds = 1.0;
+
+  static WalletConfig Testnet();  // Immutable zkEVM Testnet (chain 13473)
+  static WalletConfig Mainnet();  // Immutable zkEVM (chain 13371)
+  bool Valid(std::string* why) const;  // all URLs must be https
+};
+
+class WalletClient {
+ public:
+  struct Deps {
+    IScheduler* scheduler;
+    IHttpClient* http;
+    AuthClient* auth;  // must outlive the WalletClient
+  };
+  WalletClient(Deps deps, WalletConfig config);
+  ~WalletClient();
+  WalletClient(const WalletClient&) = delete;
+  WalletClient& operator=(const WalletClient&) = delete;
+
+  // EIP-1193 request. `done` is called exactly once, except that destroying the client silences pending ones.
+  //
+  // Supported: eth_requestAccounts (registers the wallet on first use), eth_accounts, eth_chainId,
+  // eth_sendTransaction (returns the transaction hash), personal_sign, eth_signTypedData / eth_signTypedData_v4,
+  // im_addSessionActivity (no-op), and read-only passthrough: eth_getBalance, eth_getCode, eth_getTransactionCount,
+  // eth_getStorageAt, eth_call, eth_estimateGas, eth_gasPrice, eth_blockNumber, eth_getBlockByHash,
+  // eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionReceipt.
+  void Request(const std::string& method, const Value& params, std::function<void(RpcResult)> done);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
+}  // namespace imtbl::passport

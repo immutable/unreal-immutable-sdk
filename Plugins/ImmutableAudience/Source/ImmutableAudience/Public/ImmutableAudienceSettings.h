@@ -1,0 +1,54 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "ImmutableAudienceTypes.h"
+#include "ImmutableAudienceSettings.generated.h"
+
+/** Project Settings > Plugins > Immutable Audience. Stored in DefaultGame.ini. */
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Immutable Audience"))
+class IMMUTABLEAUDIENCE_API UImmutableAudienceSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	UImmutableAudienceSettings();
+
+	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
+
+	/** Publishable key from the Immutable Hub. Safe to ship in the game. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience")
+	FString PublishableKey;
+
+	/** Start the SDK when the game instance starts. Turn off to call Init yourself, for example after a consent screen. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience")
+	bool bAutoInit = true;
+
+	/** Consent used until the player chooses. A saved choice always wins. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience")
+	EImmutableConsentLevel DefaultConsent = EImmutableConsentLevel::None;
+
+	/** Where the game is sold: steam, epic, gog, itch, standalone. Lower-cased before sending. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience")
+	FString DistributionPlatform;
+
+	/** Tags events as test events so they stay out of production dashboards. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience")
+	bool bTestMode = false;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
+	int32 FlushIntervalSeconds = 5;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
+	int32 FlushSize = 20;
+
+	/** Overrides the API host. Leave empty for production. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	FString BaseUrl;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	bool bTrackFirstLaunch = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	bool bTrackAppUpdated = true;
+};

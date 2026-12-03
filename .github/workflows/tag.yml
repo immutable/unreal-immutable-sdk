@@ -16,29 +16,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
 
-      - name: Extract version from ImmutableDataTypes.h
+      - name: Read version from VERSION
         id: extract_version
         run: |
-          version=$(grep -oP '#define ENGINE_SDK_VERSION TEXT\("\K[0-9]+\.[0-9]+\.[0-9]+' Source/Immutable/Public/Immutable/ImmutableDataTypes.h)
+          version=$(tr -d '\r\n ' < VERSION)
 
-          if [[ -z "$version" ]]; then
-            echo "Error: Version not found in ImmutableDataTypes.h" >&2
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.alpha)?$ ]]; then
+            echo "Error: VERSION file is empty" >&2
             exit 1
           fi
 
           version=$(echo "$version" | tr -d '\r\n')
           
           echo "VERSION=${version}" >> "$GITHUB_ENV"
-
-      - name: Check TS SDK version exists in index.js
-        id: check_ts_sdk_version
-        run: |
-          version=$(grep -oP '"x-sdk-version":"ts-immutable-sdk-\K[0-9]+\.[0-9]+\.[0-9]+' ./Web/index.js | head -n 1)
-
-          if [[ -z "$version" ]]; then
-            echo "Error: TS SDK version not found in index.js" >&2
-            exit 1
-          fi
 
       - name: Create Tag
         uses: negz/create-tag@v1

@@ -1,0 +1,116 @@
+#pragma once
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ImmutableAudienceCore/EventQueue.h"
+#include "ImmutableAudienceCore/MessageBuilder.h"
+#include "ImmutableAudienceCore/Ports.h"
+#include "ImmutableAudienceCore/Session.h"
+#include "ImmutableAudienceCore/Stores.h"
+#include "ImmutableAudienceCore/Transport.h"
+#include "ImmutableAudienceCore/TypedEvents.h"
+#include "ImmutableAudienceCore/Types.h"
+
+namespace imtbl::audience {
+
+// The Audience client. Engine-independent and single-threaded: call everything, and
+// deliver every IHttpClient callback, on one thread. The owner calls Tick() regularly
+// (every frame is fine) to drive heartbeats, disk flushes and sends.
+class Client {
+ public:
+  struct Deps {
+    IClock& clock;
+    IIdGenerator& ids;
+    IFileStore& files;
+    IHttpClient& http;
+  };
+
+  explicit Client(Deps deps);
+  ~Client();
+  Client(const Client&) = delete;
+  Client& operator=(const Client&) = delete;
+
+  // Fails if publishable_key is empty. A second call while initialised is ignored.
+  Result Init(const Config& config);
+  bool initialized() const { return initialized_; }
+  ConsentLevel consent() const { return consent_; }
+  std::string AnonymousId();  // empty at consent None
+  std::string SessionId() const { return session_ ? session_->id() : std::string(); }
+
+  // Validation errors are returned, never thrown. Before Init, or below the needed
+  // consent, calls are silent no-ops that return Ok.
+  Result Track(const std::string& event_name, const Value& properties = Value());
+  Result Track(const Event& event) { return Track(event.name, event.properties); }
+  Result Identify(const std::string& user_id, IdentityType type, const Value& traits = Value());
+  Result Alias(const std::string& from_id, IdentityType from_type, const std::string& to_id, IdentityType to_type);
+
+  // Logs out: drops every unsent event (call Flush first to keep them), rotates the
+  // anonymous id and starts a new session. The device id is kept.
+  void Reset();
+  void SetConsent(ConsentLevel level);
+
+  // Sends everything queued, then calls done (also when offline or backing off).
+  void Flush(std::function<void()> done = nullptr);
+  // Ends the session and persists queued events. They are sent on the next launch, or
+  // call Flush first and Shutdown from its callback for a best-effort send.
+  void Shutdown();
+
+  void Tick();
+  void OnPause();
+  void OnResume();
+
+  // For tests and diagnostics.
+  std::size_t QueuedOnDisk() { return queue_ ? queue_->DiskCount() : 0; }
+
+ private:
+  struct ConsentSync {
+    std::string body;
+    int attempt = 0;
+    std::optional<std::chrono::system_clock::time_point> next_at;
+    bool in_flight = false;
+  };
+
+  void Log(const std::string& line) const;
+  void NotifyError(ErrorCode code, std::string message);
+  void EnqueueTrack(const std::string& name, const Value& props, const std::string& session_id,
+                    std::optional<std::chrono::system_clock::time_point> ts);
+  void EnqueueMessage(Value msg);
+  void TrackOrHold(const std::string& name, const Value& props);
+  void SendPending();
+  void SendNext();
+  void RunFlush();
+  void FinishFlush();
+  void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
+  void TickConsentSync();
+  std::unique_ptr<Session> MakeSession();
+
+  Deps d_;
+  Config config_;
+  bool initialized_ = false;
+  ConsentLevel consent_ = ConsentLevel::kNone;
+  std::string user_id_;
+  std::optional<IdentityType> identity_type_;
+
+  std::unique_ptr<ConsentStore> consent_store_;
+  std::unique_ptr<IdentityStore> identity_;
+  std::unique_ptr<EventQueue> queue_;
+  std::unique_ptr<Transport> transport_;
+  std::unique_ptr<Session> session_;
+  std::optional<BuilderEnv> env_;
+
+  std::vector<std::pair<std::string, Value>> pending_autocapture_;
+  std::vector<std::shared_ptr<ConsentSync>> consent_syncs_;
+  std::vector<std::function<void()>> flush_waiters_;
+  bool flushing_ = false;
+  bool in_flight_ = false;
+  bool more_pending_ = false;
+  std::chrono::system_clock::time_point last_drain_{}, next_send_{};
+  std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
+
+}  // namespace imtbl::audience
