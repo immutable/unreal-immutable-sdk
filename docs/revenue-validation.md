@@ -8,28 +8,16 @@ The `purchase` event is self-reported. Anyone who can call the SDK, or replay th
 key, can claim any `value` and `currency`. A client-side check is only a check by code the attacker controls, so
 validation has to run on a server that holds the store credentials.
 
-## Path A (preferred): the backend listens to the stores
+## Rollout
 
-The backend subscribes to **App Store Server Notifications V2** and **Google Play Real-time Developer Notifications**
-for each game. The client sends no receipt at all. It only has to let the backend join a store notification to a
-player:
+Start with Path B: it needs a server-side validator but no webhook setup per game. Games that want refunds,
+renewals and no forgeable client signal then opt in to Path A. The client supports both with no change, since
+the proof fields are optional and `GetPurchaseAccountId` is independent. Neither path trusts the game client: the
+publishable key is public, so validation must be server-side either way.
 
-1. The game calls `GetPurchaseAccountId` (core: `Client::PurchaseAccountId`), which returns the Audience anonymous
-   ID (empty at consent None).
-2. The game passes it to the store when it starts the purchase: Apple `appAccountToken` (must be a UUID, and the
-   anonymous ID is one) or Google `obfuscatedExternalAccountId` (up to 64 characters).
-3. Every store notification carries that token back. The backend validates the notification signature, looks up the
-   anonymous ID, and writes a **validated** purchase against that player.
+## Path B (start here): client-sent proof
 
-Why this is the better path: nothing forgeable crosses the client, there are no multi-KB receipts to send, refunds
-and renewals arrive for free, and no receipt or store account ID ever leaves the device.
-
-The client's `purchase` event is then an optimistic, unvalidated signal. The backend should treat the store
-notification as the source of truth and reconcile.
-
-## Path B: client-sent proof, for stores with no notifications
-
-Steam and Epic have order APIs but no push, so the backend needs an ID to look up. `PurchaseEvent` takes optional
+The backend looks the purchase up with the store, so it needs an ID to look up and no per-game webhook setup. It is also the only option for Steam and Epic, which have order APIs but no push. `PurchaseEvent` takes optional
 properties, all strings, each truncated to 256 characters (`kMaxFieldLength`):
 
 | Property | Meaning |
@@ -47,6 +35,25 @@ Anonymous-level tracking. Apple's signed JWS is several KB and is deliberately n
 ID and let the server fetch the rest from the App Store Server API.
 
 Blueprint: `TrackPurchaseWithProof`. C++ core: set the fields on `PurchaseEvent`.
+
+## Path A (upgrade): the backend listens to the stores
+
+The backend subscribes to **App Store Server Notifications V2** and **Google Play Real-time Developer Notifications**
+for each game. The client sends no receipt at all. It only has to let the backend join a store notification to a
+player:
+
+1. The game calls `GetPurchaseAccountId` (core: `Client::PurchaseAccountId`), which returns the Audience anonymous
+   ID (empty at consent None).
+2. The game passes it to the store when it starts the purchase: Apple `appAccountToken` (must be a UUID, and the
+   anonymous ID is one) or Google `obfuscatedExternalAccountId` (up to 64 characters).
+3. Every store notification carries that token back. The backend validates the notification signature, looks up the
+   anonymous ID, and writes a **validated** purchase against that player.
+
+Why this is the better path: nothing forgeable crosses the client, there are no multi-KB receipts to send, refunds
+and renewals arrive for free, and no receipt or store account ID ever leaves the device.
+
+The client's `purchase` event is then an optimistic, unvalidated signal. The backend should treat the store
+notification as the source of truth and reconcile.
 
 ## What the backend must decide
 

@@ -68,7 +68,7 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Revenue validation
 
-`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, see [docs/revenue-validation.md](../../docs/revenue-validation.md). In short: call `GetPurchaseAccountId` and pass it to the store as the buyer's account token (the backend then joins App Store and Google Play server notifications to the player), and optionally use `TrackPurchaseWithProof` for stores with no notifications. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
+`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, see [docs/revenue-validation.md](../../docs/revenue-validation.md). In short: start with `TrackPurchaseWithProof`, which sends the store's transaction ID or token for the backend to check with the store (Steam and Epic can only do this). Later, a game can also call `GetPurchaseAccountId` and pass the result to the store as the buyer's account token, so the backend can join App Store and Google Play server notifications to the player. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
 
 ## Delete my data, deep links
 
