@@ -44,9 +44,9 @@ The SDK sends `session_start`, `session_heartbeat`, `session_end`, `game_launch`
 
 | Level | What is sent |
 | --- | --- |
-| `None` | Nothing. The anonymous and device ids are deleted. |
-| `Anonymous` | Events with an anonymous id and a device id. |
-| `Full` | Also the user id after `Identify`. |
+| `None` | Nothing. The anonymous and device IDs are deleted. |
+| `Anonymous` | Events with an anonymous ID and a device ID. |
+| `Full` | Also the user ID after `Identify`. |
 
 Events captured before a downgrade keep the level they were captured at and are still sent.
 Mobile attribution (ATT, SKAdNetwork, GAID, install referrer) and desktop/console attribution

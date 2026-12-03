@@ -15,7 +15,7 @@ target_include_directories(passport_core PRIVATE ${CORE}/ThirdParty/xkcp)
 target_include_directories(passport_core PUBLIC ${CORE}/Public)
 # Warnings are errors for our C++ only; the vendored XKCP C code is compiled as shipped.
 if(MSVC)
-  target_compile_options(passport_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX>")
+  target_compile_options(passport_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/wd4324>")
 else()
   target_compile_options(passport_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror;-fno-exceptions>")
 endif()

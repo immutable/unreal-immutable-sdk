@@ -244,7 +244,7 @@ struct WalletClient::Impl {
     WithUser([cb](RpcError e, User u) {
       if (e.code != 0) return cb(e, User{}, Address{});
       if (!u.has_zkevm) return cb(E(kRpcUnauthorized, "Unauthorised - call eth_requestAccounts first"), User{}, Address{});
-      Address a;
+      Address a{};
       if (!ParseAddress(u.zkevm_eth_address, &a)) return cb(E(kRpcInternalError, "invalid wallet address in the ID token"), User{}, Address{});
       cb(RpcError{}, std::move(u), a);
     });
@@ -290,7 +290,7 @@ struct WalletClient::Impl {
     if (u.id_token.empty()) return cb(E(kRpcInternalError, "the sign-in response had no ID token"), Address{});
     Send("POST", cfg.tee_url + "/v1/wallet", TeeHeaders(u), "", G([this, cb, u, check](HttpJson j) {
            if (j.failed()) return cb(HttpFail("MagicTEE: Failed to initialise EOA", j), Address{});
-           Address a;
+           Address a{};
            if (!j.parsed || !ParseAddress(StrOr(j.body.Find("public_address")), &a))
              return cb(E(kRpcInternalError, "MagicTEE: invalid wallet address in response"), Address{});
            tee.set = true;
@@ -675,7 +675,7 @@ struct WalletClient::Impl {
 
   static Step RequireFromIsWallet(CtxP c, const char* message) {
     return [c, message](Next n) {
-      Address a;
+      Address a{};
       if (!ParseAddress(c->from, &a) || a != c->wallet) return n(E(kRpcInvalidParams, message));
       n(RpcError{});
     };

@@ -24,7 +24,7 @@ Without CMake: `Tests/core/run_local.sh` builds with the system compiler and run
 | `transport_test.cpp` | Every HTTP outcome: 2xx with rejections, 4xx, 5xx, 429 + Retry-After, offline, backoff schedule |
 | `client_test.cpp` | Init, consent rules, identify / alias / reset, consent sync retries, flush, restart, and the wire-contract check on every message type |
 
-`fakes.h` holds the clock, id, file and HTTP fakes. Add a golden fixture when you add a message
+`fakes.h` holds the clock, ID, file and HTTP fakes. Add a golden fixture when you add a message
 shape; the contract check in `client_test.cpp` lists what the backend schema requires.
 
 ## Passport core (`Tests/passport`)
