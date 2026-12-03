@@ -63,7 +63,7 @@ same data as the Unity SDK, with the same consent rules:
 Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
 `NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
 Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
-the iOS and Android providers have not been built in an engine, and the iOS branch has not been compiled at all
+the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
 (no iOS SDK on the author's machine). Desktop and console attribution are not built.
 
 ## Delete my data, deep links
