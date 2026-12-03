@@ -91,7 +91,9 @@ class WalletClient {
   //
   // Supported: eth_requestAccounts (registers the wallet on first use), eth_accounts, eth_chainId,
   // eth_sendTransaction (returns the transaction hash), personal_sign, eth_signTypedData / eth_signTypedData_v4,
-  // im_addSessionActivity (no-op), and read-only passthrough: eth_getBalance, eth_getCode, eth_getTransactionCount,
+  // im_addSessionActivity (no-op), im_getLinkedAddresses (params none, result: array of addresses),
+  // im_linkExternalWallet (params [{type, walletAddress, signature, nonce}], result: the linked wallet; needs a
+  // registered Passport wallet and an EIP-712 signature made by the external wallet), and read-only passthrough: eth_getBalance, eth_getCode, eth_getTransactionCount,
   // eth_getStorageAt, eth_call, eth_estimateGas, eth_gasPrice, eth_blockNumber, eth_getBlockByHash,
   // eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionReceipt.
   void SetConfirmationHandler(ConfirmationHandler handler);

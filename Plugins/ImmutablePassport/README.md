@@ -41,7 +41,9 @@ Deliberate differences from the TS SDK, all in the safe direction:
 | Typed-data JSON numbers beyond 2^53 | n/a (bigint) | rejected; pass large values as strings |
 | Nonce read errors | matches broader error text (including a generic one) as "wallet not deployed, nonce 0" | only "no data" or "execution reverted" |
 
-Not ported: session-activity tracking (`im_addSessionActivity` is a no-op), `im_signEjectionTransaction`, confirmation screens, `linkExternalWallet`. Concurrent `eth_sendTransaction` calls race for a nonce, as in the TS SDK.
+Linked wallets, through the same `Passport Wallet Request` node or `WalletRequest`: `im_getLinkedAddresses` (no params, returns the addresses linked to the account) and `im_linkExternalWallet` (params `[{"type":"io.metamask","walletAddress":"0x...","signature":"0x...","nonce":"..."}]`, returns the linked wallet). The game gets the EIP-712 signature and nonce from the external wallet itself: this SDK never holds that wallet's key. `type` is the wallet's EIP-6963 rdns, `External` or `WalletConnect`, never `Passport`. Linking needs a registered Passport wallet. Differences from the TS SDK: a signed-out `im_getLinkedAddresses` is an error rather than an empty list, and the server's error code (`ALREADY_LINKED`, `MAX_WALLETS_LINKED`, `DUPLICATE_NONCE`, `VALIDATION_ERROR`) is in the message. Endpoints (`GET /passport-profile/v1/user/info`, `POST /passport-profile/v2/linked-wallets`) are taken from the TS SDK's generated client and have only been tested against fakes.
+
+Not ported: session-activity tracking (`im_addSessionActivity` is a no-op), `im_signEjectionTransaction`, confirmation screens. Concurrent `eth_sendTransaction` calls race for a nonce, as in the TS SDK.
 
 Tests: `sh Tests/passport/run_local.sh`, or CMake (`cmake -S Tests/passport -B build -G Ninja && cmake --build build && ctest --test-dir build`; verified on macOS). 66 tests; clean under ASan and UBSan.
 

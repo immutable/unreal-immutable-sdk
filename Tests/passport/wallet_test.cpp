@@ -102,6 +102,10 @@ struct WRig {
   std::string last_tee_text, last_guardian_body, last_register_body, last_relayer_data;
   Value last_relayer_params, last_im_sign_params;
   int auth_token_calls = 0;
+  int link_status = 201;
+  std::string link_body = "{\"address\":\"0x00000000000000000000000000000000000000bb\",\"type\":\"io.metamask\"}";
+  Value last_link_body;
+  std::string last_link_auth;
 
   WRig() {
     SequenceSigner theirs;  // the relayer's co-signature: a single EOA part
@@ -182,6 +186,16 @@ struct WRig {
       Value v = Value::MakeObject();
       v.Set("signature", ToHex0x(sig));
       return Resp(200, v.ToJson());
+    }
+    if (u == "https://api.example.com/passport-profile/v1/user/info") {
+      calls.push_back("profile.info");
+      return Resp(200, "{\"sub\":\"auth0|1\",\"linked_addresses\":[\"0x00000000000000000000000000000000000000aa\"]}");
+    }
+    if (u == "https://api.example.com/passport-profile/v2/linked-wallets") {
+      calls.push_back("profile.link");
+      last_link_body = Body(r);
+      last_link_auth = r.headers.empty() ? "" : r.headers[0].second;
+      return Resp(link_status, link_body);
     }
     if (u == "https://rpc.example.com") {
       const Value b = Body(r);
@@ -381,6 +395,47 @@ TEST(Wallet_zero_fee_means_no_fee_transaction) {
   rig.fee_price = "0";
   CHECK_TRUE(rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()})).ok());
   CHECK_EQ(rig.last_relayer_data, ToHex0x(EncodeExecuteCall(WRig::ExpectedTxs(false), U256::FromU64(5), EncodeOwnerSignature(FixedSig()))));
+}
+
+static Value LinkParams(const std::string& type = "io.metamask", const std::string& addr = "0x00000000000000000000000000000000000000bb") {
+  Value o = Value::MakeObject();
+  o.Set("type", type).Set("walletAddress", addr).Set("signature", "0xsig").Set("nonce", "n1");
+  return Arr({o});
+}
+
+TEST(Wallet_linked_addresses_and_link_external_wallet) {
+  WRig rig;
+  rig.Login();
+  RpcResult r = rig.Call("im_getLinkedAddresses", Value::MakeArray());
+  CHECK_TRUE(r.ok());
+  CHECK_EQ(r.result.AsArray()->size(), static_cast<std::size_t>(1));
+
+  r = rig.Call("im_linkExternalWallet", LinkParams());
+  CHECK_TRUE(r.ok());
+  CHECK_EQ(*r.result.Find("type")->AsString(), std::string("io.metamask"));
+  CHECK_EQ(*rig.last_link_body.Find("wallet_address")->AsString(), std::string("0x00000000000000000000000000000000000000bb"));
+  CHECK_EQ(*rig.last_link_body.Find("nonce")->AsString(), std::string("n1"));
+  CHECK_TRUE(rig.last_link_auth.rfind("Bearer ", 0) == 0);
+
+  // Validation happens before any request.
+  rig.calls.clear();
+  CHECK_EQ(rig.Call("im_linkExternalWallet", LinkParams("Passport")).error.code, static_cast<int>(kRpcInvalidParams));
+  CHECK_EQ(rig.Call("im_linkExternalWallet", LinkParams("io.metamask", "0x12")).error.code, static_cast<int>(kRpcInvalidParams));
+  CHECK_EQ(rig.Call("im_linkExternalWallet", Value::MakeArray()).error.code, static_cast<int>(kRpcInvalidParams));
+  CHECK_EQ(rig.Count("profile.link"), 0);
+
+  // The server's reason is surfaced.
+  rig.link_status = 409;
+  rig.link_body = "{\"code\":\"ALREADY_LINKED\",\"message\":\"wallet is already linked\"}";
+  r = rig.Call("im_linkExternalWallet", LinkParams());
+  CHECK_TRUE(!r.ok());
+  CHECK_TRUE(r.error.message.find("ALREADY_LINKED") != std::string::npos);
+
+  // No registered Passport wallet: refused before any request.
+  WRig unreg;
+  unreg.Login(false);
+  CHECK_EQ(unreg.Call("im_linkExternalWallet", LinkParams()).error.code, static_cast<int>(kRpcUnauthorized));
+  CHECK_EQ(unreg.Count("profile.link"), 0);
 }
 
 TEST(Wallet_guardian_refusal_stops_before_signing) {

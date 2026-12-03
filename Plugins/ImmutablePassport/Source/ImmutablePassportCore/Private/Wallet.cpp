@@ -914,6 +914,56 @@ struct WalletClient::Impl {
     return v;
   }
 
+  // ---------------------------------------------------------------- linked wallets (Passport profile API)
+
+  static std::string ApiErrorText(const HttpJson& j) {
+    if (j.net.code != 0) return j.net.message;
+    if (j.parsed && j.body.IsObject()) {
+      const std::string code = StrOr(j.body.Find("code")), msg = StrOr(j.body.Find("message"));
+      if (!msg.empty()) return code.empty() ? msg : code + ": " + msg;
+    }
+    return "HTTP error " + std::to_string(j.status);
+  }
+
+  // GET /passport-profile/v1/user/info -> linked_addresses. The TS SDK returns [] when nobody is signed in; here it is
+  // an error, so "no linked wallets" and "not signed in" cannot be confused.
+  void GetLinkedAddresses(Done done) {
+    WithUser([this, done](RpcError e, User u) {
+      if (e.code != 0) return done(Fail(e));
+      Send("GET", cfg.api_url + "/passport-profile/v1/user/info", {{"Authorization", "Bearer " + u.access_token}}, "",
+           [done](HttpJson j) {
+             if (j.failed()) return done(Err(kRpcInternalError, "could not get linked addresses: " + ApiErrorText(j)));
+             const Value* list = j.parsed ? j.body.Find("linked_addresses") : nullptr;
+             if (!list || !list->IsArray()) return done(Err(kRpcInternalError, "the profile response had no linked_addresses"));
+             done(Ok(*list));
+           });
+    });
+  }
+
+  // POST /passport-profile/v2/linked-wallets. The caller supplies the external wallet's EIP-712 signature and nonce;
+  // this SDK never holds that wallet's key. Params: [{type, walletAddress, signature, nonce}].
+  void LinkExternalWallet(const Value::Array& p, Done done) {
+    if (p.empty() || !p[0].IsObject()) return done(Err(kRpcInvalidParams, "expected [{type, walletAddress, signature, nonce}]"));
+    const std::string type = StrOr(p[0].Find("type")), address = StrOr(p[0].Find("walletAddress")),
+                      signature = StrOr(p[0].Find("signature")), nonce = StrOr(p[0].Find("nonce"));
+    Address a{};
+    if (type.empty() || type.size() > 32 || type == "Passport" || type == "com.immutable.passport")
+      return done(Err(kRpcInvalidParams, "type must be 1 to 32 characters and not Passport (use the wallet's EIP-6963 rdns, \"External\" or \"WalletConnect\")"));
+    if (!ParseAddress(address, &a)) return done(Err(kRpcInvalidParams, "walletAddress is not a valid address"));
+    if (signature.empty() || nonce.empty()) return done(Err(kRpcInvalidParams, "signature and nonce are required"));
+    WithUser([this, type, address, signature, nonce, done](RpcError e, User u) {
+      if (e.code != 0) return done(Fail(e));
+      if (!u.has_zkevm) return done(Err(kRpcUnauthorized, "User has not been registered on Immutable zkEVM"));
+      Value body = Value::MakeObject();
+      body.Set("type", type).Set("wallet_address", address).Set("signature", signature).Set("nonce", nonce);
+      Send("POST", cfg.api_url + "/passport-profile/v2/linked-wallets",
+           Json({{"Authorization", "Bearer " + u.access_token}}), body.ToJson(), [done](HttpJson j) {
+             if (j.failed()) return done(Err(kRpcInternalError, "link wallet failed: " + ApiErrorText(j)));
+             done(Ok(j.parsed ? j.body : Value()));
+           });
+    });
+  }
+
   void Request(const std::string& method, const Value& params_in, Done done) {
     if (!config_error.empty()) return done(Err(kRpcInternalError, "invalid wallet configuration: " + config_error));
     static const Value::Array kNone;
@@ -935,6 +985,8 @@ struct WalletClient::Impl {
     if (method == "eth_chainId") {
       return WithChain([done](RpcError e, U256 c) { done(e.code ? Fail(e) : Ok(Value(c.ToHex()))); });
     }
+    if (method == "im_getLinkedAddresses") return GetLinkedAddresses(std::move(done));
+    if (method == "im_linkExternalWallet") return LinkExternalWallet(p, std::move(done));
     if (method == "im_addSessionActivity") return done(Ok(Value()));  // not implemented; harmless to skip
     if (method == "eth_getBalance" || method == "eth_getCode" || method == "eth_getTransactionCount")
       return Passthrough(method, WithBlock(p, 1), std::move(done));
