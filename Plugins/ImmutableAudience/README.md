@@ -66,6 +66,13 @@ Play Install Referrer and advertising-ID libraries. The consent logic is tested 
 the iOS and Android providers have not been built in an engine, and the iOS branch has not been compiled at all
 (no iOS SDK on the author's machine). Desktop and console attribution are not built.
 
+## Delete my data, deep links
+
+- `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
+- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them itself. The event name is pending backend confirmation.
+- Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
+- `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
+
 ## Behaviour to know
 
 - Events are buffered, written to `Saved/imtbl_audience/queue/`, and sent every 5 seconds

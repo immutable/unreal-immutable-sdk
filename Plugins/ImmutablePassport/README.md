@@ -4,6 +4,10 @@ Passport for Unreal (native, no webview): sign-in and the zkEVM wallet, with no 
 
 Plan, design and open questions: [docs/native-passport-scope.md](../../docs/native-passport-scope.md).
 
+## Blueprint and C++ calling styles
+
+Blueprint: the `Passport Login` and `Passport Wallet Request` async nodes give Success and Failed exec pins. C++: `WalletRequestWithCallback` answers one call through its own delegate. The subsystem's `OnLoginComplete` and `OnWalletResponse` events still fire. None of this has been built in an engine.
+
 ## What exists
 
 `ImmutablePassportCore` is an engine-free C++17 core. Everything below is tested against fakes and against viem, **not** against the real Immutable, Magic or relayer services, and not in an engine.
