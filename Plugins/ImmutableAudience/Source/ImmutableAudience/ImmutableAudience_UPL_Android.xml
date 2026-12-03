@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreal Plugin Language: Android advertising ID and Play Install Referrer for Audience attribution.
+     Only active when "Enable Mobile Attribution" is on in Project Settings > Immutable Audience, so a game that
+     does not use it carries neither the dependencies nor the AD_ID permission. Never built in an engine yet. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <init>
+    <setBoolFromProperty result="Enabled" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bEnableMobileAttribution" default="false"/>
+  </init>
+
+  <prebuildCopies>
+    <if condition="Enabled">
+      <true>
+        <copyDir src="$S(PluginDir)/Private/Android/Java" dst="$S(BuildDir)/src/com/immutable/audience"/>
+      </true>
+    </if>
+  </prebuildCopies>
+
+  <buildGradleAdditions>
+    <if condition="Enabled">
+      <true>
+        <insert>
+          dependencies {
+            implementation 'com.android.installreferrer:installreferrer:2.2'
+            implementation 'com.google.android.gms:play-services-ads-identifier:18.0.1'
+          }
+        </insert>
+      </true>
+    </if>
+  </buildGradleAdditions>
+
+  <proguardAdditions>
+    <if condition="Enabled">
+      <true>
+        <insert>
+          -keep class com.immutable.audience.** { *; }
+        </insert>
+      </true>
+    </if>
+  </proguardAdditions>
+
+  <androidManifestUpdates>
+    <if condition="Enabled">
+      <true>
+        <!-- Needed on Android 13+ to read the advertising ID. -->
+        <addPermission android:name="com.google.android.gms.permission.AD_ID"/>
+      </true>
+    </if>
+  </androidManifestUpdates>
+</root>

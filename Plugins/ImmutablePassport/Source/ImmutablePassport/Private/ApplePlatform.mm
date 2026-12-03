@@ -4,6 +4,39 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
+#import <AuthenticationServices/AuthenticationServices.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
+#import <AppKit/AppKit.h>
+#endif
+
+// Supplies the window the system sign-in sheet attaches to.
+@interface ImmutablePassportAnchor : NSObject <ASWebAuthenticationPresentationContextProviding>
+@end
+@implementation ImmutablePassportAnchor
+- (ASPresentationAnchor)presentationAnchorForWebAuthenticationSession:(ASWebAuthenticationSession*)session
+{
+#if TARGET_OS_IOS
+	for (UIScene* Scene in UIApplication.sharedApplication.connectedScenes)
+	{
+		if ([Scene isKindOfClass:UIWindowScene.class] && Scene.activationState == UISceneActivationStateForegroundActive)
+		{
+			for (UIWindow* Window in ((UIWindowScene*)Scene).windows)
+			{
+				if (Window.isKeyWindow)
+				{
+					return Window;
+				}
+			}
+		}
+	}
+	return nil;
+#else
+	return NSApp.keyWindow ?: NSApp.windows.firstObject;
+#endif
+}
+@end
 
 namespace ImmutablePassportPlatform
 {
@@ -65,6 +98,53 @@ bool AppleKeychainSet(const std::string& Key, const std::string& Value)
 	// Readable after the first unlock, never migrated to another device or backup.
 	Query[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
 	return SecItemAdd((__bridge CFDictionaryRef)Query, nullptr) == errSecSuccess;
+}
+
+namespace
+{
+// The system holds the session only weakly while it is on screen; keep it until it finishes.
+ASWebAuthenticationSession* GSession = nil;
+ImmutablePassportAnchor* GAnchor = nil;
+} // namespace
+
+bool AppleStartLoginSession(const std::string& Url, const std::string& CallbackScheme, std::function<void(std::string, bool)> Done)
+{
+	NSURL* Page = [NSURL URLWithString:[NSString stringWithUTF8String:Url.c_str()]];
+	if (!Page || ![Page.scheme isEqualToString:@"https"] || CallbackScheme.empty())
+	{
+		return false;
+	}
+	if (GSession)
+	{
+		[GSession cancel];
+		GSession = nil;
+	}
+	GAnchor = [ImmutablePassportAnchor new];
+	ASWebAuthenticationSession* Session = [[ASWebAuthenticationSession alloc]
+		initWithURL:Page
+		callbackURLScheme:[NSString stringWithUTF8String:CallbackScheme.c_str()]
+		completionHandler:^(NSURL* Callback, NSError* Error) {
+			GSession = nil;
+			if (Callback)
+			{
+				Done(std::string(Callback.absoluteString.UTF8String), false);
+			}
+			else
+			{
+				// Cancelled by the player, or failed: either way the login did not finish.
+				Done(std::string(), Error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin);
+			}
+		}];
+	Session.presentationContextProvider = GAnchor;
+	// Shared cookies: the player's saved sessions and passkeys are the point of the system browser.
+	Session.prefersEphemeralWebBrowserSession = NO;
+	GSession = Session;
+	if (![Session start])
+	{
+		GSession = nil;
+		return false;
+	}
+	return true;
 }
 
 bool AppleKeychainErase(const std::string& Key)

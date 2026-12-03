@@ -12,6 +12,8 @@ struct FakeProvider : IAttributionProvider {
   std::optional<GaidInfo> gaid;
   std::optional<std::string> referrer;
   bool skan_ok = true;
+  int refreshes = 0;
+  void Refresh() override { ++refreshes; }
   int skan_calls = 0, idfa_calls = 0, gaid_calls = 0, referrer_calls = 0, clears = 0;
   int AttStatus() override { return att; }
   std::optional<std::string> Idfa() override { ++idfa_calls; return idfa; }
@@ -50,7 +52,7 @@ TEST(attribution_anonymous_sends_att_status_and_skan_but_no_ad_ids) {
   CHECK_EQ(Prop(v, "att_status"), "authorized");
   CHECK_TRUE(v.Find("skan_registered") != nullptr);
   CHECK_TRUE(v.Find("idfa") == nullptr && v.Find("gaid") == nullptr && v.Find("gaid_limit_ad_tracking") == nullptr);
-  CHECK_EQ(p.idfa_calls + p.gaid_calls, 0);  // never even asked
+  CHECK_EQ(p.idfa_calls + p.gaid_calls + p.refreshes, 0);  // never even asked, nothing fetched
   CHECK_TRUE(!a.InstallReferrerProperties(ConsentLevel::kAnonymous).has_value());
   CHECK_EQ(p.referrer_calls, 0);
 }
@@ -65,6 +67,7 @@ TEST(attribution_full_sends_idfa_only_when_authorized) {
   CHECK_EQ(p.idfa_calls, 0);
   p.att = 3;
   CHECK_EQ(Prop(a.LaunchProperties(ConsentLevel::kFull), "idfa"), "IDFA");
+  CHECK_EQ(p.refreshes, 2);  // Full refreshes for next launch
 }
 
 TEST(attribution_skan_registers_once_and_only_on_success) {

@@ -12,6 +12,9 @@ void AppleSha256(const std::uint8_t* Data, std::size_t Len, std::uint8_t Out[32]
 bool AppleKeychainGet(const std::string& Key, std::string* Out);
 bool AppleKeychainSet(const std::string& Key, const std::string& Value);
 bool AppleKeychainErase(const std::string& Key);
+// ASWebAuthenticationSession (custom-scheme callback only). Done(url, cancelled) runs on the main thread:
+// url is the callback URL, or empty with cancelled=true when the player dismissed the sheet. False if it could not start.
+bool AppleStartLoginSession(const std::string& Url, const std::string& CallbackScheme, std::function<void(std::string, bool)> Done);
 #endif
 
 #if PLATFORM_ANDROID

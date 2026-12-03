@@ -51,4 +51,12 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	bool bTrackAppUpdated = true;
+
+	/**
+	 * iOS: sends ATT status and SKAdNetwork registration (Anonymous and Full), plus the IDFA when ATT is authorized (Full).
+	 * Android: sends the advertising ID and install referrer (Full), from the launch after they are fetched.
+	 * Never prompts for ATT. Off by default; on Android it also adds the AD_ID permission and two Play dependencies.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
+	bool bEnableMobileAttribution = false;
 };

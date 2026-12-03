@@ -34,6 +34,8 @@ class IAttributionProvider {
   virtual std::optional<std::string> InstallReferrer() = 0;
   // Registers SKAdNetwork. True if it registered now. Called at most once per install.
   virtual bool RegisterSkan() = 0;
+  // Called at Init when consent is Full: start fetching values for the NEXT launch (they arrive too late for this one).
+  virtual void Refresh() {}
   // Drop cached advertising IDs and the referrer (consent fell below Full).
   virtual void ClearAdIds() = 0;
 };

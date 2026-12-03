@@ -1,5 +1,6 @@
 #include "ImmutablePassportSubsystem.h"
 
+#include "Async/Async.h"
 #include "Containers/Ticker.h"
 #include "HAL/PlatformProcess.h"
 #include "ImmutablePassportCore/Auth.h"
@@ -108,9 +109,33 @@ void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	}
 	Wallet = MakeUnique<imtbl::passport::WalletClient>(
 		imtbl::passport::WalletClient::Deps{&Ports->Scheduler, &Ports->Http, Client.Get()}, WalletConfig);
+	Wallet->SetConfirmationHandler([this](const imtbl::passport::ConfirmationRequest& Request, std::function<void(bool)> Answer)
+	{
+		// No listener: keep the safe default and reject, rather than leave the request hanging.
+		if (!OnConfirmationRequested.IsBound())
+		{
+			Answer(false);
+			return;
+		}
+		if (PendingConfirmation)
+		{
+			PendingConfirmation(false);  // a newer request replaces one nobody answered
+		}
+		PendingConfirmation = [Answer = std::move(Answer)](bool bApproved) { Answer(bApproved); };
+		OnConfirmationRequested.Broadcast(Request.is_transaction);
+	});
 #if PLATFORM_ANDROID
 	SetRedirectTarget(this);
 #endif
+}
+
+void UImmutablePassportSubsystem::RespondToConfirmation(bool bApproved)
+{
+	if (TFunction<void(bool)> Pending = MoveTemp(PendingConfirmation))
+	{
+		PendingConfirmation = nullptr;
+		Pending(bApproved);
+	}
 }
 
 void UImmutablePassportSubsystem::Deinitialize()
@@ -118,6 +143,7 @@ void UImmutablePassportSubsystem::Deinitialize()
 #if PLATFORM_ANDROID
 	SetRedirectTarget(nullptr);
 #endif
+	PendingConfirmation = nullptr;
 	Wallet.Reset();  // late HTTP and timer callbacks are ignored by the core
 	Client.Reset();
 	Ports.Reset();
@@ -166,6 +192,30 @@ bool UImmutablePassportSubsystem::Login(EImmutablePassportLoginMethod Method, co
 	if (!AndroidOpenLoginBrowser(ToStd(Url)))
 	{
 		LaunchError = TEXT("could not start the Custom Tab");
+	}
+#elif PLATFORM_APPLE
+	{
+		// The system sign-in sheet hands the redirect straight back, so no deep-link plumbing is needed.
+		const FString RedirectUri = GetDefault<UImmutablePassportSettings>()->RedirectUri;
+		int32 SchemeEnd = INDEX_NONE;
+		RedirectUri.FindChar(TEXT(':'), SchemeEnd);
+		const std::string Scheme = SchemeEnd > 0 ? ToStd(RedirectUri.Left(SchemeEnd)) : std::string();
+		TWeakObjectPtr<UImmutablePassportSubsystem> Weak(this);
+		if (!AppleStartLoginSession(ToStd(Url), Scheme, [Weak](std::string Callback, bool /*bCancelled*/)
+		{
+			const FString Redirect = FromStd(Callback);
+			AsyncTask(ENamedThreads::GameThread, [Weak, Redirect]()
+			{
+				if (UImmutablePassportSubsystem* Self = Weak.Get())
+				{
+					// Dismissed or failed: no redirect, so the pending login is abandoned.
+					Redirect.IsEmpty() ? Self->HandleLoginAbandoned() : Self->HandleRedirect(Redirect);
+				}
+			});
+		}))
+		{
+			LaunchError = TEXT("could not start the sign-in session (the redirect URI needs a custom scheme)");
+		}
 	}
 #else
 	FPlatformProcess::LaunchURL(*Url, nullptr, &LaunchError);

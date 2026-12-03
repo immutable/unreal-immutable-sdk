@@ -5,6 +5,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
+#include "AttributionProviders.h"
 #include "ImmutableAudienceSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
@@ -24,6 +25,7 @@ struct UImmutableAudienceSubsystem::FImpl
 	FUnrealIdGenerator Ids;
 	FUnrealFileStore Files;
 	FUnrealHttpClient Http;
+	std::unique_ptr<core::IAttributionProvider> Attribution;  // before Client: outlives it
 	core::Client Client{core::Client::Deps{Clock, Ids, Files, Http}};
 };
 
@@ -186,6 +188,12 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.base_url = ToStd(Settings->BaseUrl);
 	Config.autocapture_first_launch = Settings->bTrackFirstLaunch;
 	Config.autocapture_app_updated = Settings->bTrackAppUpdated;
+	if (Settings->bEnableMobileAttribution)
+	{
+		Impl->Attribution = MakePlatformAttribution();  // null where the platform has none
+		Config.enable_mobile_attribution = Impl->Attribution != nullptr;
+		Config.attribution = Impl->Attribution.get();
+	}
 
 	// Mirrors the Unity SDK's launch context. PENDING BACKEND CONFIRMATION: "engine_version".
 	Config.launch_properties.Set("platform", ToStd(FString(FPlatformProperties::IniPlatformName())));
@@ -319,6 +327,14 @@ void UImmutableAudienceSubsystem::Reset()
 	if (Impl.IsValid())
 	{
 		Impl->Client.Reset();
+	}
+}
+
+void UImmutableAudienceSubsystem::NotifyTrackingAuthorizationChanged()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.NotifyTrackingAuthorization();
 	}
 }
 
