@@ -4,7 +4,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 core="$here/../../Plugins/ImmutableAudience/Source/ImmutableAudienceCore"
 out=${TMPDIR:-/tmp}/imtbl_core_tests
-srcs=$(ls "$core"/Private/*.cpp | grep -v 'ImmutableAudienceCoreModule\.cpp')
+for f in "$core"/Private/*.cpp; do
+  case $f in *ImmutableAudienceCoreModule.cpp) ;; *) set -- "$@" "$f" ;; esac
+done
 ${CXX:-c++} -std=c++17 -Wall -Wextra -Werror -fno-exceptions -I"$core/Public" \
-  -DFIXTURES_DIR="\"$here/../fixtures\"" $srcs "$here"/*.cpp -o "$out"
+  -DFIXTURES_DIR="\"$here/../fixtures\"" "$@" "$here"/*.cpp -o "$out"
 "$out"

@@ -61,7 +61,7 @@ No crypto is hand-rolled. SHA-256 and random bytes come from the platform:
 | Android | engine OpenSSL | `/dev/urandom` | Android Keystore: a non-exportable AES-256-GCM key (StrongBox when available) encrypts the token; ciphertext in app-private prefs. **Written, never compiled or run.** |
 | Linux | engine OpenSSL | `/dev/urandom` | **None: fails closed**, so login fails rather than store the token unprotected. |
 
-The only other SHA-256 in the repo is a test-only reference in `Tests/passport/test_sha256.h`, checked against FIPS 180-4 vectors.
+The only other SHA-256 in the repository is a test-only reference in `Tests/passport/test_sha256.h`, checked against FIPS 180-4 vectors.
 
 ## What does not exist yet
 
@@ -70,5 +70,5 @@ The only other SHA-256 in the repo is a test-only reference in `Tests/passport/t
 - **External security review.** This is wallet code that moves money; it must not ship before one.
 - Linux secure store.
 - Android has never been built: the Java (Keystore, Custom Tab, redirect activity), the UPL and the JNI glue are unverified. Not built: Custom Tab dismissal detection (a dismissed tab leaves the login pending until it times out or a new one starts), and iOS/Mac hardened login sessions.
-- Redirect capture: Android has it (a redirect activity registered from `AndroidRedirectScheme` / `AndroidRedirectHost` in settings, feeding `HandleRedirect`; set the host for a verified https App Link, which beats a custom scheme that another app can claim). On other platforms the app must call `HandleRedirect` with the URL it receives; iOS Universal Links and ASWebAuthenticationSession are not built.
+- Redirect capture: Android has it (a redirect activity registered from `AndroidRedirectScheme` / `AndroidRedirectHost` in settings, feeding `HandleRedirect`; set the host for a verified HTTPS App Link, which beats a custom scheme that another app can claim). On other platforms the app must call `HandleRedirect` with the URL it receives; iOS Universal Links and ASWebAuthenticationSession are not built.
 - Consoles (milestone M3).

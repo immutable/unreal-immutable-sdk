@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "check.h"
 #include "fakes.h"
 

@@ -1,5 +1,6 @@
 // WalletClient against fake services. Digests and encodings are computed with the Eth functions that
 // eth_test.cpp pins to viem, so these tests check that the right bytes go to the right service in the right order.
+#include <algorithm>
 #include <deque>
 
 #include "ImmutablePassportCore/Eth.h"
