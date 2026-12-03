@@ -200,6 +200,13 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		}
 		const bool bSteam = IOnlineSubsystem::DoesInstanceExist(FName(TEXT("STEAM")));
 		Config.distribution_platform = core::PickDistributionPlatform(bSteam, Args);
+#if defined(PLATFORM_PS5) && PLATFORM_PS5
+		Config.distribution_platform = "playstation";  // new wire value, pending backend confirmation
+#elif (defined(PLATFORM_XSX) && PLATFORM_XSX) || (defined(PLATFORM_XBOXONE) && PLATFORM_XBOXONE)
+		Config.distribution_platform = "xbox";  // new wire value, pending backend confirmation
+#elif defined(PLATFORM_SWITCH) && PLATFORM_SWITCH
+		Config.distribution_platform = "switch";  // new wire value, pending backend confirmation
+#endif
 	}
 	Config.test_mode = Settings->bTestMode;
 	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;

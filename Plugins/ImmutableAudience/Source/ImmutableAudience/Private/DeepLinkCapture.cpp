@@ -1,6 +1,10 @@
 #include "DeepLinkCapture.h"
 
+#include <string>
+#include <vector>
+
 #include "Async/Async.h"
+#include "ImmutableAudienceCore/DeepLink.h"
 #include "Misc/CommandLine.h"
 #include "UnrealPorts.h"
 
@@ -46,6 +50,17 @@ void StartDeepLinkCapture(TFunction<void(const FString&)> OnUrl)
 		{
 			Deliver(Part.TrimQuotes());
 		}
+	}
+	// A launcher or shortcut may pass campaign data as -utm_source=x. Only allow-listed arguments are read.
+	std::vector<std::string> Args;
+	for (const FString& Part : Parts)
+	{
+		Args.push_back(TCHAR_TO_UTF8(*Part.TrimQuotes()));
+	}
+	const std::string LaunchUrl = imtbl::audience::LaunchArgsAsUrl(Args);
+	if (!LaunchUrl.empty())
+	{
+		Deliver(UTF8_TO_TCHAR(LaunchUrl.c_str()));
 	}
 #endif
 #if PLATFORM_IOS

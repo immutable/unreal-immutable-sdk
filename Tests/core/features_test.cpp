@@ -128,6 +128,19 @@ TEST(deep_link_sends_only_allow_listed_campaign_parameters) {
   CHECK_TRUE(!DeepLinkProperties("mygame://open?utm_source=&utm_medium", ConsentLevel::kFull).has_value());
 }
 
+TEST(launch_args_become_a_campaign_url_with_only_allow_listed_arguments) {
+  const std::string url = LaunchArgsAsUrl({"-utm_source=steam page", "-AUTH_TOKEN=SECRET", "gclid=G1", "-utm_medium=", "-windowed", "-utm_campaign=a&b=c"});
+  CHECK_TRUE(url.find("SECRET") == std::string::npos && url.find("windowed") == std::string::npos);
+  auto full = DeepLinkProperties(url, ConsentLevel::kFull);
+  CHECK_TRUE(full.has_value());
+  CHECK_EQ(*full->Find("utm_source")->AsString(), "steam page");
+  CHECK_EQ(*full->Find("utm_campaign")->AsString(), "a&b=c");  // encoded, so it cannot inject a parameter
+  CHECK_EQ(*full->Find("gclid")->AsString(), "G1");
+  CHECK_TRUE(full->Find("b") == nullptr && full->Find("utm_medium") == nullptr);
+  CHECK_TRUE(DeepLinkProperties(url, ConsentLevel::kAnonymous)->Find("gclid") == nullptr);
+  CHECK_EQ(LaunchArgsAsUrl({"-AUTH_TOKEN=SECRET", "-windowed"}), std::string());
+}
+
 TEST(client_tracks_a_deep_link_as_an_event) {
   Rig r;
   CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kAnonymous, 0)).ok);
