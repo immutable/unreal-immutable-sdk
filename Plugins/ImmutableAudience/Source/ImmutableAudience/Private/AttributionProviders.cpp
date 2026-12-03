@@ -8,5 +8,6 @@
 namespace ImmutableAudience
 {
 std::unique_ptr<imtbl::audience::IAttributionProvider> MakePlatformAttribution() { return nullptr; }
+bool RequestTrackingPrompt(std::function<void(int)>) { return false; }
 } // namespace ImmutableAudience
 #endif

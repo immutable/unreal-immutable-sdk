@@ -6,6 +6,10 @@
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
+#include "Async/Async.h"
+#include "ImmutableAudienceCore/Distribution.h"
+#include "OnlineSubsystem.h"
+#include "Interfaces/OnlineIdentityInterface.h"
 #include "ImmutableAudienceSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
@@ -182,6 +186,19 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.consent = ToCore(Consent);
 	Config.library_version = ToStd(PluginVersion());
 	Config.distribution_platform = ToStd(Settings->DistributionPlatform);
+	if (Config.distribution_platform.empty())
+	{
+		// Not set explicitly: detect Steam or the Epic launcher, as the Unity SDK does.
+		std::vector<std::string> Args;
+		TArray<FString> Parts;
+		FString(FCommandLine::Get()).ParseIntoArray(Parts, TEXT(" "), true);
+		for (const FString& Part : Parts)
+		{
+			Args.push_back(ToStd(Part));
+		}
+		const bool bSteam = IOnlineSubsystem::DoesInstanceExist(FName(TEXT("STEAM")));
+		Config.distribution_platform = core::PickDistributionPlatform(bSteam, Args);
+	}
 	Config.test_mode = Settings->bTestMode;
 	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;
 	Config.flush_size = Settings->FlushSize;
@@ -213,7 +230,12 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.on_log = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Verbose, TEXT("%s"), *FromStd(Line)); };
 
 	(void)bFromSettings;
-	return Report(Impl->Client.Init(Config), TEXT("Init"));
+	const bool bOk = Report(Impl->Client.Init(Config), TEXT("Init"));
+	if (bOk)
+	{
+		TryIdentifySteamUser();
+	}
+	return bOk;
 }
 
 bool UImmutableAudienceSubsystem::IsInitialized() const
@@ -329,6 +351,46 @@ void UImmutableAudienceSubsystem::Reset()
 	{
 		Impl->Client.Reset();
 	}
+}
+
+void UImmutableAudienceSubsystem::TryIdentifySteamUser()
+{
+	// Same as the Unity SDK: at Full consent, identify the signed-in Steam user. The core ignores it below Full.
+	if (Impl->Client.consent() != core::ConsentLevel::kFull || !IOnlineSubsystem::DoesInstanceExist(FName(TEXT("STEAM"))))
+	{
+		return;
+	}
+	IOnlineSubsystem* Steam = IOnlineSubsystem::Get(FName(TEXT("STEAM")));
+	const IOnlineIdentityPtr Identity = Steam ? Steam->GetIdentityInterface() : nullptr;
+	const FUniqueNetIdPtr Id = Identity.IsValid() ? Identity->GetUniquePlayerId(0) : nullptr;
+	if (Id.IsValid() && Id->IsValid())
+	{
+		Impl->Client.Identify(ToStd(Id->ToString()), core::IdentityType::kSteam);
+	}
+}
+
+bool UImmutableAudienceSubsystem::RequestTrackingAuthorization()
+{
+	if (!Impl.IsValid())
+	{
+		return false;
+	}
+	if (!GetDefault<UImmutableAudienceSettings>()->bEnableMobileAttribution)
+	{
+		UE_LOG(LogImmutableAudience, Warning, TEXT("RequestTrackingAuthorization: mobile attribution is off, so the answer will not be used."));
+	}
+	TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
+	return RequestTrackingPrompt([Weak](int Status)
+	{
+		AsyncTask(ENamedThreads::GameThread, [Weak, Status]()
+		{
+			if (UImmutableAudienceSubsystem* Self = Weak.Get())
+			{
+				Self->OnTrackingPromptResult.Broadcast(FromStd(core::AttStatusToString(Status)));
+				Self->Impl->Client.NotifyTrackingAuthorization(Status);
+			}
+		});
+	});
 }
 
 void UImmutableAudienceSubsystem::EraseAndStop()

@@ -10,7 +10,7 @@ public class ImmutableAudience : ModuleRules
 		bUseUnity = false;
 
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableAudienceCore" });
-		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects" });
+		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem" });  // OnlineSubsystem: Steam detection and ID only
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{

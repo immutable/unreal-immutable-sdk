@@ -70,8 +70,21 @@ public:
 
 #if TARGET_OS_IOS
 std::unique_ptr<IAttributionProvider> MakePlatformAttribution() { return std::make_unique<FAppleAttribution>(); }
+
+bool RequestTrackingPrompt(std::function<void(int)> Done)
+{
+	if (@available(iOS 14, *))
+	{
+		[ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus Status) {
+			dispatch_async(dispatch_get_main_queue(), ^{ Done(static_cast<int>(Status)); });
+		}];
+		return true;
+	}
+	return false;
+}
 #else
 // macOS has no ATT or SKAdNetwork flow worth reporting; the desktop story is separate.
 std::unique_ptr<IAttributionProvider> MakePlatformAttribution() { return nullptr; }
+bool RequestTrackingPrompt(std::function<void(int)>) { return false; }
 #endif
 } // namespace ImmutableAudience

@@ -98,6 +98,7 @@ private:
 } // namespace
 
 std::unique_ptr<IAttributionProvider> MakePlatformAttribution() { return std::make_unique<FAndroidAttribution>(); }
+bool RequestTrackingPrompt(std::function<void(int)>) { return false; }
 } // namespace ImmutableAudience
 
 #endif // PLATFORM_ANDROID

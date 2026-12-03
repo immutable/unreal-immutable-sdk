@@ -73,6 +73,12 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
+## Distribution platform and Steam
+
+If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. Neither has been compiled in an engine.
+
+`RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
+
 ## Behaviour to know
 
 - Events are buffered, written to `Saved/imtbl_audience/queue/`, and sent every 5 seconds

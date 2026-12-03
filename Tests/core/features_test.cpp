@@ -1,5 +1,6 @@
 #include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/DeepLink.h"
+#include "ImmutableAudienceCore/Distribution.h"
 #include "check.h"
 #include "fakes.h"
 
@@ -136,4 +137,15 @@ TEST(client_tracks_a_deep_link_as_an_event) {
   const auto msgs = SentMessages(r.http);
   CHECK_EQ(Labels(msgs), std::string("session_start,game_launch,deep_link_opened"));
   for (const auto& m : msgs) CHECK_TRUE(m.ToJson().find("SECRET") == std::string::npos);
+}
+
+TEST(distribution_platform_detection) {
+  using imtbl::audience::PickDistributionPlatform;
+  CHECK_EQ(PickDistributionPlatform(false, {}), "");
+  CHECK_EQ(PickDistributionPlatform(true, {"Game.exe"}), "steam");
+  CHECK_EQ(PickDistributionPlatform(false, {"Game.exe", "-EpicPortal"}), "epic");
+  CHECK_EQ(PickDistributionPlatform(false, {"-EPICAPP=abc"}), "epic");
+  CHECK_EQ(PickDistributionPlatform(false, {"-epicenv=Prod"}), "epic");
+  CHECK_EQ(PickDistributionPlatform(true, {"-EpicPortal"}), "epic");   // Epic wins, as in Unity
+  CHECK_EQ(PickDistributionPlatform(false, {"-epicportalx", "-epicapp"}), "");  // exact forms only
 }

@@ -11,6 +11,8 @@ namespace imtbl::audience
 class Client;
 }
 
+/** Result of the iOS tracking prompt: notDetermined, restricted, denied or authorized. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FImmutableAudienceOnTrackingPrompt, const FString&, Status);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableAudienceOnError, EImmutableAudienceErrorCode, Code, const FString&, Message);
 
 /**
@@ -92,6 +94,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool HandleDeepLink(const FString& Url);
 
+	/** iOS 14+: shows Apple's tracking prompt (your Info.plist needs NSUserTrackingUsageDescription), then reports the answer on OnTrackingPromptResult and sends tracking_authorization_changed. The SDK never shows the prompt by itself. Returns false where there is no prompt. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool RequestTrackingAuthorization();
+
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
+	FImmutableAudienceOnTrackingPrompt OnTrackingPromptResult;
+
 	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void NotifyTrackingAuthorizationChanged();
@@ -108,6 +117,7 @@ public:
 	FImmutableAudienceOnError OnError;
 
 private:
+	void TryIdentifySteamUser();
 	bool StartClient(const FString& Key, EImmutableConsentLevel Consent, bool bFromSettings);
 	void BindLifecycle();
 	void UnbindLifecycle();
