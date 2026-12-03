@@ -23,8 +23,10 @@ bool AndroidKeystoreGet(const std::string& Key, std::string* Out);
 bool AndroidKeystoreSet(const std::string& Key, const std::string& Value);
 bool AndroidKeystoreErase(const std::string& Key);
 bool AndroidOpenLoginBrowser(const std::string& Url);
-void SetRedirectTarget(class UImmutablePassportSubsystem* Target);
 #endif
+
+// Where platform code delivers a redirect or an abandoned login (Android only; a no-op elsewhere).
+namespace ImmutablePassportPlatform { void SetRedirectTarget(class UImmutablePassportSubsystem* Target); }
 
 inline FString FromStd(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 inline std::string ToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }
@@ -73,4 +75,12 @@ class FUnrealHttpClient final : public imtbl::passport::IHttpClient
 public:
 	void Send(imtbl::passport::HttpRequest Request, std::function<void(imtbl::passport::HttpResponse)> Done) override;
 };
+
+/**
+ * Opens the sign-in page. Returns an empty string on success, otherwise why it could not.
+ * Android: a Custom Tab; the redirect comes back through PassportRedirectActivity, not these callbacks.
+ * Apple: the system sign-in sheet; exactly one of OnRedirect / OnAbandoned runs, on the game thread.
+ * Elsewhere: the default browser; the app forwards the redirect to HandleRedirect itself.
+ */
+FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<void(const FString&)> OnRedirect, TFunction<void()> OnAbandoned);
 } // namespace ImmutablePassportPlatform

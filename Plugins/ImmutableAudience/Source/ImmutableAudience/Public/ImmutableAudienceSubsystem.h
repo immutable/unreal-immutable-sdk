@@ -48,7 +48,7 @@ public:
 
 	/** Sends a custom event. Values are strings; use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);
+	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);  // string values only; use TrackJson for numbers and booleans
 
 	/** Sends a custom event with properties given as a JSON object, for example {"level":3,"won":true}. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
@@ -83,6 +83,14 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void SetConsent(EImmutableConsentLevel Level);
+
+	/** Delete my data: consent becomes None, identifiers are deleted and every unsent event is dropped. Call Flush first to keep queued events. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	void EraseAndStop();
+
+	/** Forward links that open the app. Sends only allow-listed campaign parameters (UTM; ad-network click IDs at Full consent), never the URL. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool HandleDeepLink(const FString& Url);
 
 	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")

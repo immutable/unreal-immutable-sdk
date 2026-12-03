@@ -59,4 +59,8 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
 	bool bEnableMobileAttribution = false;
+
+	/** iOS: hold game_launch up to this many seconds while the ATT prompt is unanswered, so it can carry the answer. 0 sends at once. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile", meta = (ClampMin = "0", ClampMax = "10", EditCondition = "bEnableMobileAttribution"))
+	float AttWaitSeconds = 0.f;
 };

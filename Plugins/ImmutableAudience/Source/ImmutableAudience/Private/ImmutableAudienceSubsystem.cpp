@@ -193,6 +193,7 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Impl->Attribution = MakePlatformAttribution();  // null where the platform has none
 		Config.enable_mobile_attribution = Impl->Attribution != nullptr;
 		Config.attribution = Impl->Attribution.get();
+		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
 
 	// Mirrors the Unity SDK's launch context. PENDING BACKEND CONFIRMATION: "engine_version".
@@ -328,6 +329,19 @@ void UImmutableAudienceSubsystem::Reset()
 	{
 		Impl->Client.Reset();
 	}
+}
+
+void UImmutableAudienceSubsystem::EraseAndStop()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.EraseAndStop();
+	}
+}
+
+bool UImmutableAudienceSubsystem::HandleDeepLink(const FString& Url)
+{
+	return Impl.IsValid() && Report(Impl->Client.TrackDeepLink(ToStd(Url)), TEXT("HandleDeepLink"));
 }
 
 void UImmutableAudienceSubsystem::NotifyTrackingAuthorizationChanged()
