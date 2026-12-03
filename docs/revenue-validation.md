@@ -66,6 +66,25 @@ notification as the source of truth and reconcile.
 5. **Consent changes:** a player who moves to None has their anonymous ID reset, so later notifications for old
    purchases no longer join. Decide whether that is acceptable.
 
+## Future: app pairing and attestation (2.1 or later, not built)
+
+The store data already pins a purchase to the right app, and the backend can enforce that. Stronger pairing between a
+publishable key and an app is deliberately left for later, and can be added without a breaking change:
+
+- **App allow-list.** The backend registers a bundle ID, package name or Steam app ID against each key and rejects
+  a mismatch. Client side that is one new optional `Config` field (for example `app_id`) sent in the message
+  `context`, which already accepts extra members. It is self-reported, so it only stops casual reuse of a leaked key.
+  For purchases, check the `bundleId` in Apple's signed transaction or the package name in Google's purchase against
+  the app registered for the key. That check cannot be forged without a real purchase and needs no client change.
+- **Attestation.** Apple App Attest or DeviceCheck, Google Play Integrity, Steam session tickets, Epic EOS tokens.
+  Follow the `IAttributionProvider` pattern: a new optional provider pointer on `Config` (null by default, platform
+  glue supplies it), and the token goes out in a request header or the message `context`. Costs: platform glue per
+  store, a token exchange on the event path, and no device-free way to test it.
+
+Why this is non-breaking: `Config` is a struct of defaulted members and the Unreal settings are `UPROPERTY`
+additions, so a new optional field changes nothing for existing callers. Old clients never send it, so the backend
+has to treat the app identifier and attestation as optional until it chooses to require them.
+
 ## Not built
 
 Reading the purchase from StoreKit or Play Billing is the game's store integration, not this SDK. There is no
