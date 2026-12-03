@@ -54,7 +54,7 @@ Same shape as the Audience plugin, for the same reasons.
 - **Engine-free core** (`namespace imtbl::passport`, C++17, `-fno-exceptions -fno-rtti`, single-threaded, `Tick()`-driven) with ports: `IHttpClient`, `IClock`, `IRandom`, `ISecureStore`, `IBrowserSession`. Runs in CI on hosted Linux/macOS/Windows with sanitizers, with no engine.
 - **One public API.** The Unreal layer implements the existing `UImmutablePassport` surface (same Blueprint async actions), so moving from bridge to native is a setting, not a rewrite. An `IPassportBackend` interface has two implementations: bridge and native.
 - **Three milestones, shippable separately:**
-  - **M1, identity only:** login, logout, tokens, refresh, email, passport id. No wallet crypto. Low risk, and enough for customers who only need a verified identity.
+  - **M1, identity only:** login, logout, tokens, refresh, email, passport ID. No wallet crypto. Low risk, and enough for customers who only need a verified identity.
   - **M2, wallet:** registration, balance/reads, send transaction, typed data, personal sign, guardian-reject parity. This is the part that needs the security review.
   - **M3, consoles/Linux:** only after the backend confirms a device-code flow (open question 2).
 
@@ -63,7 +63,7 @@ Same shape as the Audience plugin, for the same reasons.
 - Parse the redirect properly: percent-decode, handle `error` and `error_description`, reject duplicate parameters. The legacy C++ does neither: it splits on `?` and `&` by hand (`ImmutablePassport.cpp:613-640`) and patches the auth URL with `Replace(" ", "+")` (line 466).
 - Validate `iss`, `aud`, `exp` on the ID token. OIDC Core 3.1.3.7 permits skipping the signature check for tokens received directly from the token endpoint over TLS, which is the case here; the TS SDK skips all checks, so this is stricter than the reference.
 - Refresh token in the OS keystore only: Keychain (`AfterFirstUnlockThisDeviceOnly`), Android Keystore-wrapped blob, DPAPI on Windows. Access and ID tokens held in memory only. Never log tokens or request bodies.
-- Redirect URI: prefer claimed https links (App Links, Universal Links) over custom schemes on mobile, and loopback with an ephemeral port on desktop (RFC 8252 sections 7.2 and 7.3). Both depend on what the auth server allows per client (open question 1).
+- Redirect URI: prefer claimed HTTPS links (App Links, Universal Links) over custom schemes on mobile, and loopback with an ephemeral port on desktop (RFC 8252 sections 7.2 and 7.3). Both depend on what the auth server allows per client (open question 1).
 - Single-flight refresh with rotation handling and a skew margin; a failed refresh must not log the user out on a transient network error.
 - Crypto: vendor one small audited keccak implementation; use platform SHA-256 and CSPRNG; **golden vectors generated from the TS SDK** for every digest (see testing).
 - External security review before M2 ships. Book it early; lead time is outside our control.
@@ -91,7 +91,7 @@ M1 alone is about 6 to 9 weeks. Consoles are not estimated: they depend on open 
 
 ## 6. Open questions that gate the plan
 
-1. **Redirect policy per client.** Does the auth server accept loopback redirects with an arbitrary port, and https claimed links? Which redirect URIs do customers register in Hub today?
+1. **Redirect policy per client.** Does the auth server accept loopback redirects with an arbitrary port, and HTTPS claimed links? Which redirect URIs do customers register in Hub today?
 2. **Console login.** I found no device-code flow in `auth`, `wallet`, `game-bridge` or `passport` (grepped for device code and device authorization). Without one there is no console login. Does the auth tenant support RFC 8628?
 3. **Magic TEE for native clients.** The TEE call is authorised by the Immutable ID token. Is that contract stable and supported for non-browser callers, and are there rate or origin restrictions? The bridge sends a fake referrer (`imtblgamesdk.local`) for the RPC.
 4. **Migration.** Existing users' tokens sit in CEF IndexedDB and cannot be read natively. Assume one forced re-login on switch. Is that acceptable?
