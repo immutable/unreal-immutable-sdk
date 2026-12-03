@@ -42,6 +42,8 @@ struct IMMUTABLEPASSPORT_API FImmutablePassportUser
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FImmutablePassportUserDelegate, bool, bSuccess, const FString&, Error, const FImmutablePassportUser&, User);
 /** RequestId is the id returned by the call this answers. On failure ErrorCode is an EIP-1193 / JSON-RPC code (e.g. -32003 = rejected by the guardian, 4100 = not signed in or no wallet). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FImmutablePassportWalletDelegate, int32, RequestId, bool, bSuccess, const FString&, ResultJson, int32, ErrorCode, const FString&, ErrorMessage);
+/** The guardian wants the player to confirm a request. Show your own UI, then call RespondToConfirmation. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FImmutablePassportConfirmationDelegate, bool, bIsTransaction);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutablePassportStatusDelegate, bool, bSuccess, const FString&, Error);
 
 namespace imtbl::passport { class AuthClient; class WalletClient; }
@@ -135,8 +137,16 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportUserDelegate OnUserReady;
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportStatusDelegate OnLogoutComplete;
 
+	/** Fires when the guardian asks for confirmation. If nothing is bound, such requests are rejected (-32003). Answer once with RespondToConfirmation. */
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport|Wallet") FImmutablePassportConfirmationDelegate OnConfirmationRequested;
+
+	/** Answer to OnConfirmationRequested: true continues the request, false rejects it. Ignored if nothing is waiting. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	void RespondToConfirmation(bool bApproved);
+
 private:
 	bool bLoginPending = false;
+	TFunction<void(bool)> PendingConfirmation;
 	struct FPorts;
 	TUniquePtr<FPorts> Ports;
 	TUniquePtr<imtbl::passport::AuthClient> Client;

@@ -49,8 +49,22 @@ The SDK sends `session_start`, `session_heartbeat`, `session_end`, `game_launch`
 | `Full` | Also the user ID after `Identify`. |
 
 Events captured before a downgrade keep the level they were captured at and are still sent.
-Mobile attribution (ATT, SKAdNetwork, GAID, install referrer) and desktop/console attribution
-are not in this release.
+Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send the
+same data as the Unity SDK, with the same consent rules:
+
+| Data | None | Anonymous | Full |
+| --- | --- | --- | --- |
+| `att_status` and `skan_registered` on `game_launch` (iOS) | no | yes | yes |
+| `idfa` on `game_launch` (iOS, ATT authorized) | no | no | yes |
+| `gaid`, `gaid_limit_ad_tracking` on `game_launch` (Android) | no | no | yes, from the second launch |
+| `install_referrer_received` (Android), once per install | no | no | yes, usually from the second launch |
+| `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
+
+Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
+`NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
+Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
+the iOS and Android providers have not been built in an engine, and the iOS branch has not been compiled at all
+(no iOS SDK on the author's machine). Desktop and console attribution are not built.
 
 ## Behaviour to know
 

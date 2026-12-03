@@ -1,3 +1,4 @@
+using System.IO;
 using UnrealBuildTool;
 
 public class ImmutableAudience : ModuleRules
@@ -10,5 +11,16 @@ public class ImmutableAudience : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableAudienceCore" });
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects" });
+
+		if (Target.Platform == UnrealTargetPlatform.IOS)
+		{
+			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
+			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
+		}
+		else if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			PrivateDependencyModuleNames.Add("Launch");
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutableAudience_UPL_Android.xml"));
+		}
 	}
 }

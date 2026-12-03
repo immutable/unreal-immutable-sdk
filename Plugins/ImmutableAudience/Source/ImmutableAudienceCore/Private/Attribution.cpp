@@ -45,6 +45,7 @@ Value Attribution::LaunchProperties(ConsentLevel consent) {
     }
   }
   if (!CanIdentify(consent)) return props;
+  p_.Refresh();
 
   if (status == 3) {
     if (auto idfa = p_.Idfa(); idfa && !idfa->empty()) props.Set("idfa", *idfa);

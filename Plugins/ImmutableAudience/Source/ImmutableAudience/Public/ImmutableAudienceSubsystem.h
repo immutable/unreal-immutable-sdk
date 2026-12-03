@@ -84,6 +84,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void SetConsent(EImmutableConsentLevel Level);
 
+	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	void NotifyTrackingAuthorizationChanged();
+
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	EImmutableConsentLevel GetConsent() const;
 
