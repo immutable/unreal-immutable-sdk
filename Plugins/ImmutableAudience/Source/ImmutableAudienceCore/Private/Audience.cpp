@@ -49,6 +49,21 @@ std::unique_ptr<Session> Client::MakeSession() {
       });
 }
 
+void Client::EnqueueGameLaunch() {
+  launch_pending_ = false;
+  if (!CanTrack(consent_)) return;
+  Value props = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
+  if (!config_.distribution_platform.empty()) props.Set("distribution_platform", config_.distribution_platform);
+  // Attribution keys win over anything the app put in launch_properties.
+  if (attribution_) {
+    const Value attr = attribution_->LaunchProperties(consent_);
+    if (const Value::Object* o = attr.AsObject()) {
+      for (const auto& m : *o) props.Set(m.first, m.second);
+    }
+  }
+  EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), SessionId(), std::nullopt);
+}
+
 Result Client::Init(const Config& config) {
   if (config.publishable_key.empty()) return Result::Fail("publishable_key is required");
   if (initialized_) {
@@ -85,16 +100,12 @@ Result Client::Init(const Config& config) {
   }
 
   if (CanTrack(consent_)) {
-    Value props = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
-    if (!config_.distribution_platform.empty()) props.Set("distribution_platform", config_.distribution_platform);
-    // Attribution keys win over anything the app put in launch_properties.
-    if (attribution_) {
-      const Value attr = attribution_->LaunchProperties(consent_);
-      if (const Value::Object* o = attr.AsObject()) {
-        for (const auto& m : *o) props.Set(m.first, m.second);
-      }
+    if (attribution_ && config_.att_wait_seconds > 0 && config_.attribution->AttStatus() == 0) {
+      launch_pending_ = true;  // released by Tick, an answer, or the deadline
+      launch_deadline_ = d_.clock.NowUtc() + std::chrono::milliseconds(static_cast<long long>(config_.att_wait_seconds * 1000));
+    } else {
+      EnqueueGameLaunch();
     }
-    EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), SessionId(), std::nullopt);
   }
 
   // The version is recorded at every consent level and with the groups switched off, so
@@ -114,13 +125,17 @@ Result Client::Init(const Config& config) {
   }
   if (attribution_) {
     if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
-    NotifyTrackingAuthorization();
+    if (!launch_pending_) NotifyTrackingAuthorization();
   }
   return Result::Ok();
 }
 
 void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
   if (!initialized_ || !attribution_) return;
+  if (launch_pending_) {  // the awaited answer: game_launch carries it
+    EnqueueGameLaunch();
+    return;
+  }
   if (auto change = attribution_->TrackingChange(consent_, known_status)) {
     EnqueueTrack("tracking_authorization_changed", *change, SessionId(), std::nullopt);
   }
@@ -271,6 +286,19 @@ void Client::SetConsent(ConsentLevel level) {
   StartConsentSync(level, anonymous_id);
 }
 
+void Client::EraseAndStop() {
+  if (!initialized_) return;
+  launch_pending_ = false;
+  SetConsent(ConsentLevel::kNone);
+  queue_->PurgeAll();
+}
+
+Result Client::TrackDeepLink(const std::string& url) {
+  if (!initialized_ || !CanTrack(consent_)) return Result::Ok();
+  if (auto props = DeepLinkProperties(url, consent_)) EnqueueTrack("deep_link_opened", *props, SessionId(), std::nullopt);
+  return Result::Ok();
+}
+
 void Client::StartConsentSync(ConsentLevel level, const std::string& anonymous_id) {
   Value body = Value::MakeObject();
   body.Set("status", ToString(level)).Set("source", kConsentSource);
@@ -362,6 +390,7 @@ void Client::SendNext() {
 
 void Client::Tick() {
   if (!initialized_) return;
+  if (launch_pending_ && (d_.clock.NowUtc() >= launch_deadline_ || config_.attribution->AttStatus() != 0)) EnqueueGameLaunch();
   if (session_) session_->Tick();
   TickConsentSync();
   const auto now = d_.clock.NowUtc();

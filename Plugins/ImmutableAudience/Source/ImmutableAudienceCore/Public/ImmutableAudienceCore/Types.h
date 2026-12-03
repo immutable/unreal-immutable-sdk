@@ -58,6 +58,8 @@ struct Config {
   // Mobile attribution: off unless switched on AND the platform layer supplies a provider (not owned).
   bool enable_mobile_attribution = false;
   class IAttributionProvider* attribution = nullptr;
+  // iOS: hold game_launch up to this long while the ATT prompt is unanswered, so it can carry the answer. 0 = send at once.
+  double att_wait_seconds = 0;
   bool autocapture_first_launch = true;
   bool autocapture_app_updated = true;
   std::function<void(const AudienceError&)> on_error;

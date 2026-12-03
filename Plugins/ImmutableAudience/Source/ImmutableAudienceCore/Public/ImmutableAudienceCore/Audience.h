@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ImmutableAudienceCore/Attribution.h"
+#include "ImmutableAudienceCore/DeepLink.h"
 #include "ImmutableAudienceCore/EventQueue.h"
 #include "ImmutableAudienceCore/MessageBuilder.h"
 #include "ImmutableAudienceCore/Ports.h"
@@ -54,6 +55,12 @@ class Client {
   // anonymous id and starts a new session. The device id is kept.
   void Reset();
   void SetConsent(ConsentLevel level);
+  // "Stop and forget": consent becomes None (the backend is told), identifiers are deleted and every unsent
+  // event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued events.
+  void EraseAndStop();
+  // A link opened the app. Sends deep_link_opened with the allow-listed campaign parameters only (see
+  // DeepLink.h); nothing is sent when the link has none. PENDING BACKEND CONFIRMATION: the event name.
+  Result TrackDeepLink(const std::string& url);
   // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
   void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
 
@@ -86,6 +93,7 @@ class Client {
   void TrackOrHold(const std::string& name, const Value& props);
   void SendPending();
   void SendNext();
+  void EnqueueGameLaunch();
   void RunFlush();
   void FinishFlush();
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
@@ -103,6 +111,9 @@ class Client {
   std::unique_ptr<IdentityStore> identity_;
   std::unique_ptr<EventQueue> queue_;
   std::unique_ptr<Attribution> attribution_;
+  // game_launch held back while the iOS ATT prompt is unanswered (Config::att_wait_seconds).
+  bool launch_pending_ = false;
+  std::chrono::system_clock::time_point launch_deadline_;
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;
