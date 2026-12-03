@@ -55,6 +55,9 @@ struct Config {
   Value launch_properties = Value::MakeObject();
   // Extra members merged into every message's "context" (engine, OS, ...).
   Value context = Value::MakeObject();
+  // Mobile attribution: off unless switched on AND the platform layer supplies a provider (not owned).
+  bool enable_mobile_attribution = false;
+  class IAttributionProvider* attribution = nullptr;
   bool autocapture_first_launch = true;
   bool autocapture_app_updated = true;
   std::function<void(const AudienceError&)> on_error;
