@@ -84,9 +84,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
 	void HandleRedirect(const FString& Url);
 
-	/** Call when the user closes the browser without finishing. */
+	/** Drops the pending login without telling anyone. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
 	void CancelLogin();
+
+	/** The player left the browser without finishing: cancels the pending login and fires OnLoginComplete(false). Android calls this itself; elsewhere call it if you can tell. Does nothing if no login is pending. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	void HandleLoginAbandoned();
 
 	/** Returns the current user with fresh tokens, refreshing if needed. Result on OnUserReady. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
@@ -132,6 +136,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportStatusDelegate OnLogoutComplete;
 
 private:
+	bool bLoginPending = false;
 	struct FPorts;
 	TUniquePtr<FPorts> Ports;
 	TUniquePtr<imtbl::passport::AuthClient> Client;
