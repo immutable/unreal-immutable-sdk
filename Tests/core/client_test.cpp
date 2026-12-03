@@ -146,6 +146,36 @@ TEST(typed_events_build_and_validate) {
            std::string(R"({"currency":"USD","value":"9.99","quantity":2})"));
 }
 
+TEST(purchase_proof_ids_need_full_consent_and_store_is_validated) {
+  PurchaseEvent p;
+  p.currency = "USD";
+  p.value = "9.99";
+  p.store = "apple";
+  p.original_transaction_id = "2000000123";
+  p.purchase_token = "tok";
+  Event e;
+  CHECK_TRUE(p.Build(&e).ok);
+  Rig anon;
+  anon.Init(ConsentLevel::kAnonymous);
+  CHECK_TRUE(anon.client.Track(e).ok);
+  const auto anon_msgs = anon.Sent();
+  const Value* props = Find(anon_msgs, "purchase")->Find("properties");
+  CHECK_TRUE(props->Find("store") != nullptr);
+  CHECK_TRUE(props->Find("purchase_token") == nullptr);
+  CHECK_TRUE(props->Find("original_transaction_id") == nullptr);
+  CHECK_TRUE(!anon.client.PurchaseAccountId().empty());
+  Rig full;
+  full.Init(ConsentLevel::kFull);
+  CHECK_TRUE(full.client.Track(e).ok);
+  const auto full_msgs = full.Sent();
+  CHECK_TRUE(Find(full_msgs, "purchase")->Find("properties")->Find("purchase_token") != nullptr);
+  p.store = "amazon";
+  CHECK_TRUE(!p.Build(&e).ok);
+  Rig none;
+  none.Init(ConsentLevel::kNone);
+  CHECK_TRUE(none.client.PurchaseAccountId().empty());
+}
+
 TEST(track_before_init_and_after_shutdown_is_a_silent_no_op) {
   Rig r;
   CHECK_TRUE(r.client.Track("early").ok);

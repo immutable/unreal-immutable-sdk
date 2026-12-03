@@ -69,6 +69,16 @@ Result PurchaseEvent::Build(Event* out) const {
   SetIf(e.properties, "item_name", item_name);
   if (quantity) e.properties.Set("quantity", *quantity);
   SetIf(e.properties, "transaction_id", transaction_id);
+  if (!store.empty()) {
+    if (store != "apple" && store != "google" && store != "steam" && store != "epic") {
+      return Result::Fail("Purchase.store must be one of apple, google, steam, epic");
+    }
+    e.properties.Set("store", store);
+  }
+  SetIf(e.properties, "product_id", product_id);
+  SetIf(e.properties, "environment", environment);
+  SetIf(e.properties, "original_transaction_id", original_transaction_id);
+  SetIf(e.properties, "purchase_token", purchase_token);
   *out = std::move(e);
   return Result::Ok();
 }

@@ -1,37 +1,65 @@
-# Revenue validation: what it needs
+# Revenue validation: the contract the SDK is built to
 
-**Status: proposal. Nothing is built, because the blocking piece is backend, not client.**
+**Status: client built, backend does not exist. Every field name below is a proposal pending backend confirmation.**
 
 ## The problem
 
-The `purchase` event is self-reported. Anyone who can call the SDK (or replay the HTTP request with a publishable
-key) can claim any `value` and `currency`. Attribution vendors close this with *validate and log*: the client sends
-proof of the store purchase, and the server checks it with Apple or Google before counting the revenue.
+The `purchase` event is self-reported. Anyone who can call the SDK, or replay the HTTP request with the publishable
+key, can claim any `value` and `currency`. A client-side check is only a check by code the attacker controls, so
+validation has to run on a server that holds the store credentials.
 
-## Why the client cannot do it alone
+## Path A (preferred): the backend listens to the stores
 
-A client-side check is only a check by the code the attacker controls. Validation has to happen on a server that holds
-the store credentials (App Store Server API key, Google Play Developer API service account).
+The backend subscribes to **App Store Server Notifications V2** and **Google Play Real-time Developer Notifications**
+for each game. The client sends no receipt at all. It only has to let the backend join a store notification to a
+player:
 
-## What the backend would have to accept
+1. The game calls `GetPurchaseAccountId` (core: `Client::PurchaseAccountId`), which returns the Audience anonymous
+   ID (empty at consent None).
+2. The game passes it to the store when it starts the purchase: Apple `appAccountToken` (must be a UUID, and the
+   anonymous ID is one) or Google `obfuscatedExternalAccountId` (up to 64 characters).
+3. Every store notification carries that token back. The backend validates the notification signature, looks up the
+   anonymous ID, and writes a **validated** purchase against that player.
 
-| Store | Proof to send | Server checks with |
-| --- | --- | --- |
-| Apple | StoreKit 2 transaction ID (and the signed JWS if it is kept) | App Store Server API |
-| Google Play | `purchaseToken` plus `productId` and package name | Play Developer API |
-| Steam / Epic | the order or transaction ID | their order APIs |
+Why this is the better path: nothing forgeable crosses the client, there are no multi-KB receipts to send, refunds
+and renewals arrive for free, and no receipt or store account ID ever leaves the device.
 
-Open points for the backend team:
+The client's `purchase` event is then an optimistic, unvalidated signal. The backend should treat the store
+notification as the source of truth and reconcile.
 
-1. **Field names and a `validated` flag** on the purchase message. The current contract has `transaction_id` only.
-2. **Size.** The documented backend field limit is 256 characters (`kMaxFieldLength`). Apple's signed transaction is
-   several KB, so it needs either a larger field or the transaction ID alone with the server fetching the rest.
-3. **Who owns store credentials** per game, and where they are configured.
-4. **What a failed validation does:** drop the event, or keep it flagged unvalidated.
-5. **Privacy:** receipts identify a purchase and an Apple/Google account, so they should follow the Full-consent rule.
+## Path B: client-sent proof, for stores with no notifications
 
-## Client work once that exists
+Steam and Epic have order APIs but no push, so the backend needs an ID to look up. `PurchaseEvent` takes optional
+properties, all strings, each truncated to 256 characters (`kMaxFieldLength`):
 
-Small: optional `store` and `receipt` (or token) fields on `PurchaseEvent`, gated on Full consent, with tests in the
-core. The platform pieces that read a StoreKit or Play Billing purchase belong to the game's store integration, not
-this SDK.
+| Property | Meaning |
+| --- | --- |
+| `store` | `apple`, `google`, `steam` or `epic`. Anything else is rejected by the SDK. |
+| `product_id` | The store's product identifier. |
+| `transaction_id` | Existing property. The store transaction or order ID. |
+| `original_transaction_id` | Apple: ties renewals to the first purchase. **Full consent only.** |
+| `purchase_token` | Google Play purchase token. **Full consent only.** |
+| `environment` | `production` or `sandbox`, so test purchases never count as revenue. |
+
+`original_transaction_id` and `purchase_token` identify a store account, so `Client::Track` removes them from a
+`purchase` event below Full consent. `store`, `product_id` and `environment` are not personal and follow ordinary
+Anonymous-level tracking. Apple's signed JWS is several KB and is deliberately not supported: send the transaction
+ID and let the server fetch the rest from the App Store Server API.
+
+Blueprint: `TrackPurchaseWithProof`. C++ core: set the fields on `PurchaseEvent`.
+
+## What the backend must decide
+
+1. **Field names and a `validated` flag** on the stored purchase. Everything above is a proposal.
+2. **Who owns store credentials** per game (App Store Server API key, Play service account) and where they are
+   configured.
+3. **Failed validation:** drop the event, or keep it flagged unvalidated.
+4. **Path A needs the join:** the anonymous ID must be queryable from a store notification, including after the
+   player gives Full consent and is identified.
+5. **Consent changes:** a player who moves to None has their anonymous ID reset, so later notifications for old
+   purchases no longer join. Decide whether that is acceptable.
+
+## Not built
+
+Reading the purchase from StoreKit or Play Billing is the game's store integration, not this SDK. There is no
+receipt validation in the client and there never should be.

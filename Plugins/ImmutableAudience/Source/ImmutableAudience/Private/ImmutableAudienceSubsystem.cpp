@@ -297,6 +297,26 @@ bool UImmutableAudienceSubsystem::TrackPurchase(const FString& Currency, const F
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchase")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchase"));
 }
 
+bool UImmutableAudienceSubsystem::TrackPurchaseWithProof(const FString& Currency, const FString& Value, const FString& Store, const FString& ProductId, const FString& TransactionId, const FString& OriginalTransactionId, const FString& PurchaseToken, const FString& Environment)
+{
+	core::PurchaseEvent E;
+	E.currency = ToStd(Currency);
+	E.value = ToStd(Value);
+	E.store = ToStd(Store);
+	E.product_id = ToStd(ProductId);
+	E.transaction_id = ToStd(TransactionId);
+	E.original_transaction_id = ToStd(OriginalTransactionId);
+	E.purchase_token = ToStd(PurchaseToken);
+	E.environment = ToStd(Environment);
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchaseWithProof")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchaseWithProof"));
+}
+
+FString UImmutableAudienceSubsystem::GetPurchaseAccountId() const
+{
+	return Impl.IsValid() ? FromStd(Impl->Client.PurchaseAccountId()) : FString();
+}
+
 bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec)
 {
 	core::ProgressionEvent E;

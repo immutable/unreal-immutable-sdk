@@ -141,6 +141,8 @@ void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
   }
 }
 
+std::string Client::PurchaseAccountId() { return AnonymousId(); }
+
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
 
 void Client::EnqueueMessage(Value msg) {
@@ -192,6 +194,14 @@ Result Client::Track(const std::string& event_name, const Value& properties) {
     if (!missing.empty()) return Result::Fail("'" + event_name + "' is missing required properties: " + missing);
   }
   if (!CanTrack(consent_)) return Result::Ok();
+  if (event_name == "purchase" && !CanIdentify(consent_)) {
+    // Store proof IDs identify a store account: Full consent only.
+    Value stripped = properties;
+    stripped.Erase("purchase_token");
+    stripped.Erase("original_transaction_id");
+    EnqueueTrack(event_name, stripped, SessionId(), std::nullopt);
+    return Result::Ok();
+  }
   EnqueueTrack(event_name, properties, SessionId(), std::nullopt);
   return Result::Ok();
 }

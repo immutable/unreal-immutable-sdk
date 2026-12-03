@@ -59,6 +59,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId);
 
+	/**
+	 * Purchase with store proof for server-side revenue validation. Store is "apple", "google", "steam" or "epic".
+	 * OriginalTransactionId and PurchaseToken are sent at Full consent only. Field names are pending backend confirmation.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackPurchaseWithProof(const FString& Currency, const FString& Value, const FString& Store, const FString& ProductId, const FString& TransactionId, const FString& OriginalTransactionId, const FString& PurchaseToken, const FString& Environment);
+
+	/**
+	 * Pass this to the store when starting a purchase (Apple appAccountToken must be a UUID: use it as is, Google
+	 * obfuscatedExternalAccountId takes any string up to 64 characters) so the backend can match store notifications
+	 * to this player. Empty at consent None.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience|Events")
+	FString GetPurchaseAccountId() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec);
 

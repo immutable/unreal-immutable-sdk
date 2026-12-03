@@ -66,6 +66,10 @@ Play Install Referrer and advertising-ID libraries. The consent logic is tested 
 the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
 (no iOS SDK on the author's machine). Desktop and console attribution are not built.
 
+## Revenue validation
+
+`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, see [docs/revenue-validation.md](../../docs/revenue-validation.md). In short: call `GetPurchaseAccountId` and pass it to the store as the buyer's account token (the backend then joins App Store and Google Play server notifications to the player), and optionally use `TrackPurchaseWithProof` for stores with no notifications. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
+
 ## Delete my data, deep links
 
 - `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.

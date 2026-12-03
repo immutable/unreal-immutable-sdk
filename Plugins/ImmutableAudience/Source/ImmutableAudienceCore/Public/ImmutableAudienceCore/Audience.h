@@ -42,6 +42,9 @@ class Client {
   bool initialized() const { return initialized_; }
   ConsentLevel consent() const { return consent_; }
   std::string AnonymousId();  // empty at consent None
+  // The ID to hand to the store as the buyer's account token (Apple appAccountToken, Google
+  // obfuscatedExternalAccountId) so the backend can join store notifications to this player. Empty at None.
+  std::string PurchaseAccountId();
   std::string SessionId() const { return session_ ? session_->id() : std::string(); }
 
   // Validation errors are returned, never thrown. Before Init, or below the needed
