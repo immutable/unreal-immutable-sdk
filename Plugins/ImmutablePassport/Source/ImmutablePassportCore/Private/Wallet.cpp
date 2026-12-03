@@ -127,6 +127,7 @@ bool WalletConfig::Valid(std::string* why) const {
 
 struct WalletClient::Impl {
   Deps d;
+  ConfirmationHandler confirm;
   WalletConfig cfg;
   std::string config_error;
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -340,7 +341,7 @@ struct WalletClient::Impl {
     WithUser([this, path, body, is_transaction, cb](RpcError e, User u) {
       if (e.code != 0) return cb(e);
       Send("POST", cfg.api_url + path, Json({{"Authorization", "Bearer " + u.access_token}}), body.ToJson(),
-           [is_transaction, cb](HttpJson j) {
+           [this, is_transaction, cb](HttpJson j) {
              if (j.failed()) {
                if (is_transaction && j.net.code == 0) {
                  if (j.status == 403) return cb(E(kRpcInternalError, "Service unavailable"));
@@ -355,7 +356,18 @@ struct WalletClient::Impl {
              const Value* c = j.parsed ? j.body.Find("confirmationRequired") : nullptr;
              const bool* required = c ? c->AsBool() : nullptr;
              if (!required) return cb(E(kRpcInternalError, "the guardian response did not say whether confirmation is required"));
-             if (*required) return cb(E(kRpcTransactionRejected, kNeedsConfirmation));
+             if (*required) {
+               if (!confirm) return cb(E(kRpcTransactionRejected, kNeedsConfirmation));
+               // One answer only; a handler that answers twice must not run the flow twice.
+               auto answered = std::make_shared<bool>(false);
+               ConfirmationRequest req;
+               req.is_transaction = is_transaction;
+               return confirm(req, G([answered, cb](bool ok) {
+                                if (*answered) return;
+                                *answered = true;
+                                cb(ok ? RpcError{} : E(kRpcTransactionRejected, "The user declined the confirmation"));
+                              }));
+             }
              cb(RpcError{});
            });
     });
@@ -936,6 +948,8 @@ struct WalletClient::Impl {
 };
 
 WalletClient::WalletClient(Deps deps, WalletConfig config) : impl_(std::make_unique<Impl>(deps, std::move(config))) {}
+void WalletClient::SetConfirmationHandler(ConfirmationHandler handler) { impl_->confirm = std::move(handler); }
+
 WalletClient::~WalletClient() = default;
 void WalletClient::Request(const std::string& method, const Value& params, std::function<void(RpcResult)> done) {
   impl_->Request(method, params, std::move(done));

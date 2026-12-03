@@ -9,7 +9,7 @@
 //
 // Behaviour follows ts-immutable-sdk packages/wallet (06508eb3a) with crossSdkBridgeEnabled = true, i.e. what the
 // legacy Unreal bridge does today: if the guardian says a transaction or message needs confirmation, the request is
-// rejected (-32003); there is no confirmation UI. Deliberate differences are listed in README.md.
+// rejected (-32003) unless the host installs a ConfirmationHandler, in which case the player decides. The core has no UI. Deliberate differences are listed in README.md.
 //
 // Single-threaded, callback-driven, like AuthClient. Requests that change state are not serialised: two concurrent
 // eth_sendTransaction calls race for the same nonce, as in the TS SDK.
@@ -66,6 +66,15 @@ struct WalletConfig {
   bool Valid(std::string* why) const;  // all URLs must be https
 };
 
+// What the guardian asked the player to confirm. Keep it simple: the game shows its own UI.
+struct ConfirmationRequest {
+  bool is_transaction = false;  // false: a message or typed-data signature
+};
+// Called when the guardian says a request needs the player's confirmation. Call `answer(true)` to
+// continue, `answer(false)` to refuse. Calling it more than once is ignored; never calling it leaves
+// the request pending. With no handler set, such requests are rejected (-32003).
+using ConfirmationHandler = std::function<void(const ConfirmationRequest&, std::function<void(bool)> answer)>;
+
 class WalletClient {
  public:
   struct Deps {
@@ -85,6 +94,8 @@ class WalletClient {
   // im_addSessionActivity (no-op), and read-only passthrough: eth_getBalance, eth_getCode, eth_getTransactionCount,
   // eth_getStorageAt, eth_call, eth_estimateGas, eth_gasPrice, eth_blockNumber, eth_getBlockByHash,
   // eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionReceipt.
+  void SetConfirmationHandler(ConfirmationHandler handler);
+
   void Request(const std::string& method, const Value& params, std::function<void(RpcResult)> done);
 
  private:
