@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/EventQueue.h"
 #include "ImmutableAudienceCore/MessageBuilder.h"
 #include "ImmutableAudienceCore/Ports.h"
@@ -53,6 +54,8 @@ class Client {
   // anonymous id and starts a new session. The device id is kept.
   void Reset();
   void SetConsent(ConsentLevel level);
+  // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
+  void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
 
   // Sends everything queued, then calls done (also when offline or backing off).
   void Flush(std::function<void()> done = nullptr);
@@ -99,6 +102,7 @@ class Client {
   std::unique_ptr<ConsentStore> consent_store_;
   std::unique_ptr<IdentityStore> identity_;
   std::unique_ptr<EventQueue> queue_;
+  std::unique_ptr<Attribution> attribution_;
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;

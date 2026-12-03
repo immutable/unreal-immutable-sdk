@@ -80,9 +80,20 @@ Result Client::Init(const Config& config) {
     session_->Start();
   }
 
+  if (config_.enable_mobile_attribution && config_.attribution) {
+    attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
+  }
+
   if (CanTrack(consent_)) {
     Value props = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
     if (!config_.distribution_platform.empty()) props.Set("distribution_platform", config_.distribution_platform);
+    // Attribution keys win over anything the app put in launch_properties.
+    if (attribution_) {
+      const Value attr = attribution_->LaunchProperties(consent_);
+      if (const Value::Object* o = attr.AsObject()) {
+        for (const auto& m : *o) props.Set(m.first, m.second);
+      }
+    }
     EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), SessionId(), std::nullopt);
   }
 
@@ -101,7 +112,18 @@ Result Client::Init(const Config& config) {
     props.Set("previous_version", previous).Set("version", version);
     TrackOrHold("app_updated", props);
   }
+  if (attribution_) {
+    if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
+    NotifyTrackingAuthorization();
+  }
   return Result::Ok();
+}
+
+void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
+  if (!initialized_ || !attribution_) return;
+  if (auto change = attribution_->TrackingChange(consent_, known_status)) {
+    EnqueueTrack("tracking_authorization_changed", *change, SessionId(), std::nullopt);
+  }
 }
 
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
@@ -223,6 +245,7 @@ void Client::SetConsent(ConsentLevel level) {
       previous == ConsentLevel::kNone ? identity_->AnonymousId(level) : identity_->Peek();
 
   consent_ = level;
+  if (attribution_) attribution_->OnConsentChanged(level);
   if (level != ConsentLevel::kFull) {  // a downgrade out of Full drops the user id
     user_id_.clear();
     identity_type_.reset();
