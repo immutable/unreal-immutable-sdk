@@ -404,6 +404,36 @@ TEST(Wallet_guardian_refusal_stops_before_signing) {
   CHECK_EQ(rig.Count("relayer:eth_sendTransaction"), 0);
 }
 
+TEST(Wallet_confirmation_handler_can_approve_or_decline) {
+  WRig rig;
+  rig.Login();
+  rig.guardian_body = "{\"confirmationRequired\":true}";
+  int asked = 0;
+  bool answer = true;
+  rig.wallet->SetConfirmationHandler([&](const imtbl::passport::ConfirmationRequest& req, std::function<void(bool)> done) {
+    ++asked;
+    CHECK_TRUE(req.is_transaction);
+    done(answer);
+    done(!answer);  // a second answer must be ignored
+  });
+  RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_TRUE(r.ok());
+  CHECK_EQ(asked, 1);
+  CHECK_EQ(rig.Count("tee.sign"), 1);
+
+  rig.calls.clear();
+  answer = false;
+  r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_EQ(r.error.code, static_cast<int>(kRpcTransactionRejected));
+  CHECK_EQ(rig.Count("tee.sign"), 0);
+  CHECK_EQ(rig.Count("relayer:eth_sendTransaction"), 0);
+
+  // Clearing the handler goes back to rejecting.
+  rig.wallet->SetConfirmationHandler(nullptr);
+  r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_EQ(r.error.code, static_cast<int>(kRpcTransactionRejected));
+}
+
 TEST(Wallet_guardian_http_errors_map_like_the_ts_sdk) {
   WRig rig;
   rig.Login();
