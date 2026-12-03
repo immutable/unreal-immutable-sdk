@@ -1,0 +1,388 @@
+#include "ImmutableAudienceSubsystem.h"
+
+#include "Engine/GameInstance.h"
+#include "GeneralProjectSettings.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProperties.h"
+#include "ImmutableAudienceCore/Audience.h"
+#include "ImmutableAudienceSettings.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/EngineVersion.h"
+#include "Misc/Paths.h"
+#include "Stats/Stats.h"
+#include "UnrealPorts.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogImmutableAudience, Log, All);
+
+using namespace ImmutableAudience;
+namespace core = imtbl::audience;
+
+struct UImmutableAudienceSubsystem::FImpl
+{
+	FUnrealClock Clock;
+	FUnrealIdGenerator Ids;
+	FUnrealFileStore Files;
+	FUnrealHttpClient Http;
+	core::Client Client{core::Client::Deps{Clock, Ids, Files, Http}};
+};
+
+namespace
+{
+core::ConsentLevel ToCore(EImmutableConsentLevel L)
+{
+	switch (L)
+	{
+	case EImmutableConsentLevel::Anonymous: return core::ConsentLevel::kAnonymous;
+	case EImmutableConsentLevel::Full: return core::ConsentLevel::kFull;
+	default: return core::ConsentLevel::kNone;
+	}
+}
+
+EImmutableConsentLevel FromCore(core::ConsentLevel L)
+{
+	switch (L)
+	{
+	case core::ConsentLevel::kAnonymous: return EImmutableConsentLevel::Anonymous;
+	case core::ConsentLevel::kFull: return EImmutableConsentLevel::Full;
+	default: return EImmutableConsentLevel::None;
+	}
+}
+
+core::IdentityType ToCore(EImmutableIdentityType T)
+{
+	switch (T)
+	{
+	case EImmutableIdentityType::Passport: return core::IdentityType::kPassport;
+	case EImmutableIdentityType::Steam: return core::IdentityType::kSteam;
+	case EImmutableIdentityType::Epic: return core::IdentityType::kEpic;
+	case EImmutableIdentityType::Google: return core::IdentityType::kGoogle;
+	case EImmutableIdentityType::Apple: return core::IdentityType::kApple;
+	case EImmutableIdentityType::Discord: return core::IdentityType::kDiscord;
+	case EImmutableIdentityType::Email: return core::IdentityType::kEmail;
+	default: return core::IdentityType::kCustom;
+	}
+}
+
+EImmutableAudienceErrorCode FromCore(core::ErrorCode C)
+{
+	switch (C)
+	{
+	case core::ErrorCode::kValidationRejected: return EImmutableAudienceErrorCode::ValidationRejected;
+	case core::ErrorCode::kConsentSyncFailed: return EImmutableAudienceErrorCode::ConsentSyncFailed;
+	case core::ErrorCode::kNetworkError: return EImmutableAudienceErrorCode::NetworkError;
+	case core::ErrorCode::kConsentPersistFailed: return EImmutableAudienceErrorCode::ConsentPersistFailed;
+	default: return EImmutableAudienceErrorCode::FlushFailed;
+	}
+}
+
+core::Value StringMap(const TMap<FString, FString>& Map)
+{
+	core::Value Out = core::Value::MakeObject();
+	for (const TPair<FString, FString>& Pair : Map)
+	{
+		Out.Set(ToStd(Pair.Key), ToStd(Pair.Value));
+	}
+	return Out;
+}
+
+bool Report(const core::Result& R, const TCHAR* What)
+{
+	if (!R.ok)
+	{
+		UE_LOG(LogImmutableAudience, Warning, TEXT("%s: %s"), What, *FromStd(R.message));
+	}
+	return R.ok;
+}
+
+FString PluginVersion()
+{
+	if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("ImmutableAudience")))
+	{
+		return Plugin->GetDescriptor().VersionName;
+	}
+	return TEXT("0.0.0");
+}
+} // namespace
+
+void UImmutableAudienceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	Impl = MakeShared<FImpl>();
+	BindLifecycle();
+
+	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
+	if (Settings->bAutoInit)
+	{
+		if (Settings->PublishableKey.IsEmpty())
+		{
+			UE_LOG(LogImmutableAudience, Log, TEXT("Auto Init is on but no Publishable Key is set (Project Settings > Plugins > Immutable Audience)."));
+		}
+		else
+		{
+			Init();
+		}
+	}
+}
+
+void UImmutableAudienceSubsystem::Deinitialize()
+{
+	UnbindLifecycle();
+	if (Impl.IsValid())
+	{
+		// Persists queued events; they are sent on the next launch. Sending needs the
+		// event loop, which is already stopping here.
+		Impl->Client.Shutdown();
+		Impl.Reset();
+	}
+	Super::Deinitialize();
+}
+
+void UImmutableAudienceSubsystem::Tick(float)
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.Tick();
+	}
+}
+
+bool UImmutableAudienceSubsystem::IsTickable() const
+{
+	return Impl.IsValid() && Impl->Client.initialized();
+}
+
+TStatId UImmutableAudienceSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UImmutableAudienceSubsystem, STATGROUP_Tickables);
+}
+
+bool UImmutableAudienceSubsystem::Init()
+{
+	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
+	return StartClient(Settings->PublishableKey, Settings->DefaultConsent, /*bFromSettings*/ true);
+}
+
+bool UImmutableAudienceSubsystem::InitWithKey(const FString& PublishableKey, EImmutableConsentLevel Consent)
+{
+	return StartClient(PublishableKey, Consent, /*bFromSettings*/ false);
+}
+
+bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableConsentLevel Consent, bool bFromSettings)
+{
+	if (!Impl.IsValid())
+	{
+		return false;
+	}
+	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
+
+	core::Config Config;
+	Config.publishable_key = ToStd(Key);
+	Config.consent = ToCore(Consent);
+	Config.library_version = ToStd(PluginVersion());
+	Config.distribution_platform = ToStd(Settings->DistributionPlatform);
+	Config.test_mode = Settings->bTestMode;
+	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;
+	Config.flush_size = Settings->FlushSize;
+	Config.base_url = ToStd(Settings->BaseUrl);
+	Config.autocapture_first_launch = Settings->bTrackFirstLaunch;
+	Config.autocapture_app_updated = Settings->bTrackAppUpdated;
+
+	// Mirrors the Unity SDK's launch context. PENDING BACKEND CONFIRMATION: "engine_version".
+	Config.launch_properties.Set("platform", ToStd(FString(FPlatformProperties::IniPlatformName())));
+	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
+	Config.launch_properties.Set("engine_version", ToStd(FEngineVersion::Current().ToString(EVersionComponent::Patch)));
+
+	TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
+	Config.on_error = [Weak](const core::AudienceError& E)
+	{
+		if (UImmutableAudienceSubsystem* Self = Weak.Get())
+		{
+			UE_LOG(LogImmutableAudience, Warning, TEXT("%s"), *FromStd(E.message));
+			Self->OnError.Broadcast(FromCore(E.code), FromStd(E.message));
+		}
+	};
+	Config.on_log = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Verbose, TEXT("%s"), *FromStd(Line)); };
+
+	(void)bFromSettings;
+	return Report(Impl->Client.Init(Config), TEXT("Init"));
+}
+
+bool UImmutableAudienceSubsystem::IsInitialized() const
+{
+	return Impl.IsValid() && Impl->Client.initialized();
+}
+
+bool UImmutableAudienceSubsystem::Track(const FString& EventName, const TMap<FString, FString>& Properties)
+{
+	return Impl.IsValid() && Report(Impl->Client.Track(ToStd(EventName), Properties.Num() ? StringMap(Properties) : core::Value()), TEXT("Track"));
+}
+
+bool UImmutableAudienceSubsystem::TrackJson(const FString& EventName, const FString& PropertiesJson)
+{
+	if (!Impl.IsValid())
+	{
+		return false;
+	}
+	core::Value Properties;
+	if (!PropertiesJson.IsEmpty() && !core::Value::Parse(ToStd(PropertiesJson), &Properties))
+	{
+		UE_LOG(LogImmutableAudience, Warning, TEXT("TrackJson: PropertiesJson is not valid JSON"));
+		return false;
+	}
+	if (!Properties.IsNull() && !Properties.IsObject())
+	{
+		UE_LOG(LogImmutableAudience, Warning, TEXT("TrackJson: PropertiesJson must be a JSON object"));
+		return false;
+	}
+	return Report(Impl->Client.Track(ToStd(EventName), Properties), TEXT("TrackJson"));
+}
+
+bool UImmutableAudienceSubsystem::TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId)
+{
+	core::PurchaseEvent E;
+	E.currency = ToStd(Currency);
+	E.value = ToStd(Value);
+	E.item_id = ToStd(ItemId);
+	E.item_name = ToStd(ItemName);
+	E.transaction_id = ToStd(TransactionId);
+	if (Quantity > 0)
+	{
+		E.quantity = Quantity;
+	}
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchase")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchase"));
+}
+
+bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec)
+{
+	core::ProgressionEvent E;
+	E.status = Status == EImmutableProgressionStatus::Start ? core::ProgressionStatus::kStart
+		: Status == EImmutableProgressionStatus::Complete ? core::ProgressionStatus::kComplete
+		: core::ProgressionStatus::kFail;
+	E.world = ToStd(World);
+	E.level = ToStd(Level);
+	E.stage = ToStd(Stage);
+	// Blueprint has no "unset" for numbers: a score of 0 or a non-positive duration is omitted.
+	if (Score != 0)
+	{
+		E.score = Score;
+	}
+	if (DurationSec > 0.f)
+	{
+		E.duration_sec = DurationSec;
+	}
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackProgression")) && Report(Impl->Client.Track(Event), TEXT("TrackProgression"));
+}
+
+bool UImmutableAudienceSubsystem::TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId)
+{
+	core::ResourceEvent E;
+	E.flow = Flow == EImmutableResourceFlow::Source ? core::ResourceFlow::kSource : core::ResourceFlow::kSink;
+	E.currency = ToStd(Currency);
+	E.amount = Amount;
+	E.item_type = ToStd(ItemType);
+	E.item_id = ToStd(ItemId);
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackResource")) && Report(Impl->Client.Track(Event), TEXT("TrackResource"));
+}
+
+bool UImmutableAudienceSubsystem::TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName)
+{
+	core::AchievementUnlockedEvent E;
+	E.achievement_id = ToStd(AchievementId);
+	E.achievement_name = ToStd(AchievementName);
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackAchievementUnlocked")) && Report(Impl->Client.Track(Event), TEXT("TrackAchievementUnlocked"));
+}
+
+bool UImmutableAudienceSubsystem::TrackMilestoneReached(const FString& Name)
+{
+	core::MilestoneReachedEvent E;
+	E.name = ToStd(Name);
+	core::Event Event;
+	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackMilestoneReached")) && Report(Impl->Client.Track(Event), TEXT("TrackMilestoneReached"));
+}
+
+bool UImmutableAudienceSubsystem::Identify(const FString& UserId, EImmutableIdentityType IdentityType, const TMap<FString, FString>& Traits)
+{
+	return Impl.IsValid() && Report(Impl->Client.Identify(ToStd(UserId), ToCore(IdentityType), Traits.Num() ? StringMap(Traits) : core::Value()), TEXT("Identify"));
+}
+
+bool UImmutableAudienceSubsystem::Alias(const FString& FromId, EImmutableIdentityType FromType, const FString& ToId, EImmutableIdentityType ToType)
+{
+	return Impl.IsValid() && Report(Impl->Client.Alias(ToStd(FromId), ToCore(FromType), ToStd(ToId), ToCore(ToType)), TEXT("Alias"));
+}
+
+void UImmutableAudienceSubsystem::Reset()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.Reset();
+	}
+}
+
+void UImmutableAudienceSubsystem::SetConsent(EImmutableConsentLevel Level)
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.SetConsent(ToCore(Level));
+	}
+}
+
+EImmutableConsentLevel UImmutableAudienceSubsystem::GetConsent() const
+{
+	return Impl.IsValid() ? FromCore(Impl->Client.consent()) : EImmutableConsentLevel::None;
+}
+
+void UImmutableAudienceSubsystem::Flush()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.Flush();
+	}
+}
+
+void UImmutableAudienceSubsystem::BindLifecycle()
+{
+	// Desktop focus changes and mobile background/foreground both pause and resume the
+	// session. Pause and Resume are idempotent, so overlapping signals are harmless.
+	PauseHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
+	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
+	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
+	ForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
+	// Mobile can be killed without Deinitialize; persist what we have.
+	TerminateHandle = FCoreDelegates::ApplicationWillTerminateDelegate.AddLambda(
+		[this]()
+		{
+			if (Impl.IsValid())
+			{
+				Impl->Client.Shutdown();
+			}
+		});
+}
+
+void UImmutableAudienceSubsystem::UnbindLifecycle()
+{
+	FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(PauseHandle);
+	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ResumeHandle);
+	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ForegroundHandle);
+	FCoreDelegates::ApplicationWillTerminateDelegate.Remove(TerminateHandle);
+}
+
+void UImmutableAudienceSubsystem::HandlePause()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.OnPause();
+	}
+}
+
+void UImmutableAudienceSubsystem::HandleResume()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.OnResume();
+	}
+}

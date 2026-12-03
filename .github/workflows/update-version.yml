@@ -1,5 +1,5 @@
 ---
-name: "Update engine SDK version in ImmutableDataTypes.h"
+name: "Update SDK version in VERSION"
 
 on:
   workflow_dispatch:
@@ -43,11 +43,11 @@ jobs:
     - name: Replace engine sdk version string
       id: replace_engine_sdk_version
       run: |
-        FILE=./Source/Immutable/Public/Immutable/ImmutableDataTypes.h
+        FILE=./VERSION
         UPGRADE_TYPE=${{ github.event.inputs.upgrade_type }}
         MARK_AS_ALPHA=${{ github.event.inputs.mark_as_alpha }}
     
-        RAW_VERSION=$(grep -oP '#define ENGINE_SDK_VERSION TEXT\("\K[0-9]+\.[0-9]+\.[0-9]+(\.[a-zA-Z]+)?' $FILE)
+        RAW_VERSION=$(tr -d '\r\n ' < $FILE)
         VERSION=$(echo "$RAW_VERSION" | grep -oP '^[0-9]+\.[0-9]+\.[0-9]+')
         HAS_ALPHA=$(echo "$RAW_VERSION" | grep -q "\.alpha" && echo "true" || echo "false")
     
@@ -74,9 +74,9 @@ jobs:
         if [[ "$MARK_AS_ALPHA" == "true" && "$HAS_ALPHA" == "false" ]]; then
           UPDATED_VERSION="$UPDATED_VERSION.alpha"
         fi
-    
-        sed -i -E "s/#define ENGINE_SDK_VERSION TEXT\(\"[0-9]+\.[0-9]+\.[0-9]+(\.[a-zA-Z]+)?\"\)/#define ENGINE_SDK_VERSION TEXT(\"$UPDATED_VERSION\")/g" $FILE
-    
+
+        echo "$UPDATED_VERSION" > $FILE
+
         echo "Updated version: $UPDATED_VERSION"
         echo "version=$UPDATED_VERSION" >> "$GITHUB_OUTPUT"
 
@@ -85,7 +85,7 @@ jobs:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         title: "chore: update version"
-        body: "Update version in ImmutableDataTypes.h"
+        body: "Update version in VERSION"
         branch: "chore/update-version-${{ steps.replace_engine_sdk_version.outputs.version }}"
         commit-message: "chore: update version"
         labels: release

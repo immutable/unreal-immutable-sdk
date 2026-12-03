@@ -1,0 +1,109 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "Tickable.h"
+#include "ImmutableAudienceTypes.h"
+#include "ImmutableAudienceSubsystem.generated.h"
+
+namespace imtbl::audience
+{
+class Client;
+}
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableAudienceOnError, EImmutableAudienceErrorCode, Code, const FString&, Message);
+
+/**
+ * Immutable Audience for one game instance. Starts itself from Project Settings when
+ * "Auto Init" is on. Everything runs on the game thread; no webview is involved.
+ *
+ * Blueprint: Get Game Instance Subsystem (Immutable Audience Subsystem), then Track etc.
+ * C++:       GetGameInstance()->GetSubsystem<UImmutableAudienceSubsystem>()->Track(...)
+ */
+UCLASS()
+class IMMUTABLEAUDIENCE_API UImmutableAudienceSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// FTickableGameObject
+	virtual void Tick(float DeltaTime) override;
+	virtual bool IsTickable() const override;
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	virtual TStatId GetStatId() const override;
+
+	/** Starts the SDK from Project Settings. Needed only when Auto Init is off. Returns false and logs if the key is missing. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool Init();
+
+	/** Starts the SDK with an explicit key, overriding Project Settings. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool InitWithKey(const FString& PublishableKey, EImmutableConsentLevel Consent);
+
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	bool IsInitialized() const;
+
+	/** Sends a custom event. Values are strings; use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);
+
+	/** Sends a custom event with properties given as a JSON object, for example {"level":3,"won":true}. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool TrackJson(const FString& EventName, const FString& PropertiesJson);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
+	bool TrackMilestoneReached(const FString& Name);
+
+	/** Attaches a known player id to later events. Needs Full consent; below that the call is ignored. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool Identify(const FString& UserId, EImmutableIdentityType IdentityType, const TMap<FString, FString>& Traits);
+
+	/** Links two ids for the same player. Needs Full consent. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool Alias(const FString& FromId, EImmutableIdentityType FromType, const FString& ToId, EImmutableIdentityType ToType);
+
+	/** Logs the player out: drops unsent events, rotates the anonymous id, starts a new session. Call Flush first to keep queued events. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	void Reset();
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	void SetConsent(EImmutableConsentLevel Level);
+
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	EImmutableConsentLevel GetConsent() const;
+
+	/** Sends everything queued now. Events are also sent automatically every few seconds. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	void Flush();
+
+	/** Failures that are not the caller's fault: rejected batches, offline, consent sync. */
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
+	FImmutableAudienceOnError OnError;
+
+private:
+	bool StartClient(const FString& Key, EImmutableConsentLevel Consent, bool bFromSettings);
+	void BindLifecycle();
+	void UnbindLifecycle();
+	void HandlePause();
+	void HandleResume();
+
+	struct FImpl;
+	TSharedPtr<FImpl> Impl;
+
+	FDelegateHandle PauseHandle, ResumeHandle, BackgroundHandle, ForegroundHandle, TerminateHandle;
+};

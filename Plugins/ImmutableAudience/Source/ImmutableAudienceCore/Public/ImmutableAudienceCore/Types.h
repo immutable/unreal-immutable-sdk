@@ -1,0 +1,64 @@
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "ImmutableAudienceCore/Value.h"
+
+namespace imtbl::audience {
+
+enum class ConsentLevel { kNone = 0, kAnonymous = 1, kFull = 2 };
+
+const char* ToString(ConsentLevel level);
+inline bool CanTrack(ConsentLevel l) { return l != ConsentLevel::kNone; }
+inline bool CanIdentify(ConsentLevel l) { return l == ConsentLevel::kFull; }
+
+enum class IdentityType { kPassport, kSteam, kEpic, kGoogle, kApple, kDiscord, kEmail, kCustom };
+
+const char* ToString(IdentityType type);
+
+enum class ErrorCode { kFlushFailed, kValidationRejected, kConsentSyncFailed, kNetworkError, kConsentPersistFailed };
+
+struct RejectionError {
+  std::string field, code, message;
+};
+struct MessageRejection {
+  std::string message_id;
+  std::vector<RejectionError> errors;
+};
+struct AudienceError {
+  ErrorCode code;
+  std::string message;
+  std::vector<MessageRejection> rejections;
+};
+
+// Outcome of an API call that validates its arguments. Unity throws; the core reports.
+struct Result {
+  bool ok = true;
+  std::string message;
+  static Result Ok() { return {}; }
+  static Result Fail(std::string m) { return {false, std::move(m)}; }
+};
+
+struct Config {
+  std::string publishable_key;       // required
+  std::string base_url;              // empty = production
+  ConsentLevel consent = ConsentLevel::kNone;  // default if none persisted
+  std::string distribution_platform;  // lower-cased on Init
+  bool test_mode = false;
+  int flush_interval_seconds = 5;
+  int flush_size = 20;
+  std::size_t max_queued_events = 10000;  // disk queue cap; oldest dropped first
+  std::string library_version;        // reported as context.libraryVersion
+  // Properties for game_launch. A "version" string drives first_launch / app_updated.
+  Value launch_properties = Value::MakeObject();
+  // Extra members merged into every message's "context" (engine, OS, ...).
+  Value context = Value::MakeObject();
+  bool autocapture_first_launch = true;
+  bool autocapture_app_updated = true;
+  std::function<void(const AudienceError&)> on_error;
+  std::function<void(const std::string&)> on_log;  // diagnostic lines, optional
+};
+
+}  // namespace imtbl::audience

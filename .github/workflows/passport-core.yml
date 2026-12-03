@@ -1,0 +1,84 @@
+name: Passport core tests
+
+# Layer 1: engine-free tests. No secrets, so fork PRs run the same job.
+on:
+  pull_request:
+    paths:
+      - "Plugins/ImmutablePassport/Source/ImmutablePassportCore/**"
+      - "Tests/passport/**"
+      - ".github/scripts/check-core-layering.sh"
+      - ".github/workflows/passport-core.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Plugins/ImmutablePassport/Source/ImmutablePassportCore/**"
+      - "Tests/passport/**"
+      - ".github/scripts/check-core-layering.sh"
+      - ".github/workflows/passport-core.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: passport-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: layering and JSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: .github/scripts/check-core-layering.sh
+
+  golden-vectors:
+    name: golden vectors match viem
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Regenerates the wallet digests with the library the TS SDK uses and fails if the committed copy differs.
+      - name: Regenerate
+        run: |
+          npm install --prefix "$RUNNER_TEMP/viem" viem@2.18.8 --ignore-scripts --no-audit --no-fund
+          VIEM_DIR="$RUNNER_TEMP/viem/node_modules/viem" node Tests/passport/golden/gen.mjs > "$RUNNER_TEMP/golden.json"
+      - run: diff -u Tests/passport/golden/golden.json "$RUNNER_TEMP/golden.json"
+
+  sanitizers:
+    name: ASan + UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >
+          cmake -S Tests/passport -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S Tests/passport -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure

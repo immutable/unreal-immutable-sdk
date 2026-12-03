@@ -1,0 +1,142 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "ImmutablePassportSubsystem.generated.h"
+
+UENUM(BlueprintType)
+enum class EImmutablePassportLoginMethod : uint8
+{
+	/** Show Passport's own sign-in page. */
+	Default,
+	Email,
+	Google,
+	Apple,
+	Facebook
+};
+
+UENUM(BlueprintType)
+enum class EImmutablePassportMarketingConsent : uint8
+{
+	NotSet,
+	OptedIn,
+	Unsubscribed,
+	Subscribed
+};
+
+USTRUCT(BlueprintType)
+struct IMMUTABLEPASSPORT_API FImmutablePassportUser
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString Sub;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString Email;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString Nickname;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString Username;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString IdToken;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString AccessToken;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") bool bHasZkEvm = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString ZkEvmAddress;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FImmutablePassportUserDelegate, bool, bSuccess, const FString&, Error, const FImmutablePassportUser&, User);
+/** RequestId is the id returned by the call this answers. On failure ErrorCode is an EIP-1193 / JSON-RPC code (e.g. -32003 = rejected by the guardian, 4100 = not signed in or no wallet). */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FImmutablePassportWalletDelegate, int32, RequestId, bool, bSuccess, const FString&, ResultJson, int32, ErrorCode, const FString&, ErrorMessage);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutablePassportStatusDelegate, bool, bSuccess, const FString&, Error);
+
+namespace imtbl::passport { class AuthClient; class WalletClient; }
+
+/**
+ * Passport: sign-in (M1) and the zkEVM wallet (M2), native, no webview.
+ *
+ * Sign-in: call Login, which opens the system browser. The app must forward the redirect
+ * (deep link) it receives to HandleRedirect. Results arrive on OnLoginComplete.
+ */
+UCLASS()
+class IMMUTABLEPASSPORT_API UImmutablePassportSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	// Out of line: the members below hold types that are incomplete in this header.
+	UImmutablePassportSubsystem();
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	virtual ~UImmutablePassportSubsystem() override;
+
+	/** False when the settings are missing or invalid; the reason is in the log. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Passport")
+	bool IsConfigured() const { return Client.IsValid(); }
+
+	/** True when a refresh token is stored, so RequestUser can restore the session. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Passport")
+	bool HasStoredSession() const;
+
+	/** Opens the system browser to sign in. Returns false (with Error) if it could not start. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	bool Login(EImmutablePassportLoginMethod Method, const FString& Email, EImmutablePassportMarketingConsent Consent, FString& Error);
+
+	/** Like Login but returns the URL instead of opening it, for apps that open it themselves. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	bool BeginLogin(EImmutablePassportLoginMethod Method, const FString& Email, EImmutablePassportMarketingConsent Consent, FString& OutUrl, FString& Error);
+
+	/** Forward every deep link the app receives. Links that are not the Passport redirect are ignored. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	void HandleRedirect(const FString& Url);
+
+	/** Call when the user closes the browser without finishing. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	void CancelLogin();
+
+	/** Returns the current user with fresh tokens, refreshing if needed. Result on OnUserReady. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	void RequestUser();
+
+	/** Clears the local session (and revokes the refresh token). Result on OnLogoutComplete. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	void Logout();
+
+	// ---- Wallet (zkEVM). Every call returns a RequestId; the answer arrives on OnWalletResponse. ----
+
+	/** Raw EIP-1193 request. ParamsJson is a JSON array (or empty). See WalletClient for the supported methods. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 WalletRequest(const FString& Method, const FString& ParamsJson);
+
+	/** eth_requestAccounts: returns the wallet address, creating the wallet on first use. Needs a signed-in user. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 ConnectWallet();
+
+	/** eth_sendTransaction. ValueWei is a decimal or 0x string. Result: the transaction hash. Rejected (-32003) if the guardian requires confirmation. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 SendTransaction(const FString& To, const FString& DataHex, const FString& ValueWei);
+
+	/** personal_sign. Result: the signature as a JSON string. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 SignMessage(const FString& Message);
+
+	/** eth_signTypedData_v4. TypedDataJson is the full EIP-712 payload. Result: the signature as a JSON string. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 SignTypedData(const FString& TypedDataJson);
+
+	/** eth_getBalance of Address (default: the connected wallet). Result: hex wei as a JSON string. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 GetBalance(const FString& Address);
+
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
+	int32 GetTransactionReceipt(const FString& TransactionHash);
+
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport|Wallet") FImmutablePassportWalletDelegate OnWalletResponse;
+
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportUserDelegate OnLoginComplete;
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportUserDelegate OnUserReady;
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportStatusDelegate OnLogoutComplete;
+
+private:
+	struct FPorts;
+	TUniquePtr<FPorts> Ports;
+	TUniquePtr<imtbl::passport::AuthClient> Client;
+	TUniquePtr<imtbl::passport::WalletClient> Wallet;  // after Client: destroyed first
+	int32 NextRequestId = 1;
+	FString ConnectedAddress;
+	int32 Submit(const FString& Method, const FString& ParamsJson);
+};
