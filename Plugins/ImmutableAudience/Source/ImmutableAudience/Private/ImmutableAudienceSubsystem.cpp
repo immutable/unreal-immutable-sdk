@@ -6,6 +6,7 @@
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
+#include "DeepLinkCapture.h"
 #include "Async/Async.h"
 #include "ImmutableAudienceCore/Distribution.h"
 #include "OnlineSubsystem.h"
@@ -133,6 +134,7 @@ void UImmutableAudienceSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 void UImmutableAudienceSubsystem::Deinitialize()
 {
+	StopDeepLinkCapture();
 	UnbindLifecycle();
 	if (Impl.IsValid())
 	{
@@ -234,6 +236,17 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	if (bOk)
 	{
 		TryIdentifySteamUser();
+		if (Settings->bCaptureDeepLinks)
+		{
+			TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
+			StartDeepLinkCapture([Weak](const FString& Url)
+			{
+				if (UImmutableAudienceSubsystem* Self = Weak.Get())
+				{
+					Self->HandleDeepLink(Url);
+				}
+			});
+		}
 	}
 	return bOk;
 }

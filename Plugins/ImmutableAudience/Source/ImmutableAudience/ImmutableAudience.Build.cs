@@ -16,6 +16,7 @@ public class ImmutableAudience : ModuleRules
 		{
 			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
 			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
+			PrivateDependencyModuleNames.Add("Launch");  // FIOSCoreDelegates::OnOpenURL (deep-link capture)
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{
