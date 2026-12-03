@@ -135,4 +135,16 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_passportRedirect(JNIEnv* 
 	});
 }
 
+// Android UI thread -> game thread: the player came back from the Custom Tab without a redirect.
+JNI_METHOD void Java_com_epicgames_unreal_GameActivity_passportCancelled(JNIEnv*, jclass)
+{
+	AsyncTask(ENamedThreads::GameThread, []()
+	{
+		if (UImmutablePassportSubsystem* Target = ImmutablePassportPlatform::GRedirectTarget.Get())
+		{
+			Target->HandleLoginAbandoned();
+		}
+	});
+}
+
 #endif // PLATFORM_ANDROID

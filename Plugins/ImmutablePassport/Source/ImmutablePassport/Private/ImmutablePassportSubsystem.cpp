@@ -149,6 +149,7 @@ bool UImmutablePassportSubsystem::BeginLogin(EImmutablePassportLoginMethod Metho
 		return false;
 	}
 	OutUrl = FromStd(Url);
+	bLoginPending = true;
 	return true;
 }
 
@@ -190,12 +191,24 @@ void UImmutablePassportSubsystem::HandleRedirect(const FString& Url)
 		{
 			return;
 		}
+		bLoginPending = false;
 		OnLoginComplete.Broadcast(Result.status.ok(), Describe(Result.status), ToBlueprint(Result.user));
 	});
 }
 
+void UImmutablePassportSubsystem::HandleLoginAbandoned()
+{
+	if (!bLoginPending)
+	{
+		return;
+	}
+	CancelLogin();
+	OnLoginComplete.Broadcast(false, TEXT("The login was cancelled."), FImmutablePassportUser());
+}
+
 void UImmutablePassportSubsystem::CancelLogin()
 {
+	bLoginPending = false;
 	if (Client)
 	{
 		Client->CancelLogin();

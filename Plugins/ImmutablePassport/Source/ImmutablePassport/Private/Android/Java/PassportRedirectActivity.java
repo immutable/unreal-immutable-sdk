@@ -13,6 +13,7 @@ public class PassportRedirectActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        PassportBrowser.redirectReceived();
         Uri data = getIntent() == null ? null : getIntent().getData();
         if (data != null) {
             try {

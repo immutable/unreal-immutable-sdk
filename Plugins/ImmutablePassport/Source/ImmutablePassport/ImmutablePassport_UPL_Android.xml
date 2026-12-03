@@ -75,6 +75,8 @@
     <insert>
       // Called from PassportRedirectActivity on the Android UI thread; the C++ side moves it to the game thread.
       public static native void passportRedirect(String url);
+      // Called when the player returned from the Custom Tab without a redirect (login abandoned).
+      public static native void passportCancelled();
     </insert>
   </gameActivityClassAdditions>
 </root>
