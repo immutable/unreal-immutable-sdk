@@ -288,18 +288,27 @@ void UImmutablePassportSubsystem::Logout()
 	Client->Logout([this](imtbl::passport::Status Status) { OnLogoutComplete.Broadcast(Status.ok(), Describe(Status)); });
 }
 
-int32 UImmutablePassportSubsystem::Submit(const FString& Method, const FString& ParamsJson)
+int32 UImmutablePassportSubsystem::Submit(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback)
 {
 	const int32 Id = NextRequestId++;
 	// Answers always arrive on a later frame, so a caller has the RequestId before any event for it.
-	auto Respond = [WeakThis = TWeakObjectPtr<UImmutablePassportSubsystem>(this), Id](bool bOk, FString ResultJson, int32 Code, FString Message)
+	auto Respond = [WeakThis = TWeakObjectPtr<UImmutablePassportSubsystem>(this), Id, Callback](bool bOk, FString ResultJson, int32 Code, FString Message)
 	{
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-			[WeakThis, Id, bOk, ResultJson, Code, Message](float)
+			[WeakThis, Id, Callback, bOk, ResultJson, Code, Message](float)
 			{
 				if (UImmutablePassportSubsystem* Self = WeakThis.Get())
 				{
 					Self->OnWalletResponse.Broadcast(Id, bOk, ResultJson, Code, Message);
+					if (Callback.IsBound())
+					{
+						FImmutablePassportWalletResult Result;
+						Result.bSuccess = bOk;
+						Result.ResultJson = ResultJson;
+						Result.ErrorCode = Code;
+						Result.ErrorMessage = Message;
+						Callback.Execute(Result);
+					}
 				}
 				return false;
 			}));
@@ -337,6 +346,11 @@ int32 UImmutablePassportSubsystem::Submit(const FString& Method, const FString& 
 int32 UImmutablePassportSubsystem::WalletRequest(const FString& Method, const FString& ParamsJson)
 {
 	return Submit(Method, ParamsJson);
+}
+
+int32 UImmutablePassportSubsystem::WalletRequestWithCallback(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback)
+{
+	return Submit(Method, ParamsJson, MoveTemp(Callback));
 }
 
 int32 UImmutablePassportSubsystem::ConnectWallet()

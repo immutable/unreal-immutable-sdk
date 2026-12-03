@@ -39,6 +39,21 @@ struct IMMUTABLEPASSPORT_API FImmutablePassportUser
 	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString ZkEvmAddress;
 };
 
+/** The answer to one wallet request. On failure ErrorCode is an EIP-1193 / JSON-RPC code. */
+USTRUCT(BlueprintType)
+struct FImmutablePassportWalletResult
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") bool bSuccess = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString ResultJson;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") int32 ErrorCode = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "Passport") FString ErrorMessage;
+};
+
+/** Per-call completion for C++ callers. Runs once, on the game thread, on a later frame than the call. */
+DECLARE_DELEGATE_OneParam(FImmutablePassportWalletCallback, const FImmutablePassportWalletResult&);
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FImmutablePassportUserDelegate, bool, bSuccess, const FString&, Error, const FImmutablePassportUser&, User);
 /** RequestId is the id returned by the call this answers. On failure ErrorCode is an EIP-1193 / JSON-RPC code (e.g. -32003 = rejected by the guardian, 4100 = not signed in or no wallet). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FImmutablePassportWalletDelegate, int32, RequestId, bool, bSuccess, const FString&, ResultJson, int32, ErrorCode, const FString&, ErrorMessage);
@@ -108,6 +123,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
 	int32 WalletRequest(const FString& Method, const FString& ParamsJson);
 
+	/** Same as WalletRequest, but answers this call through Callback instead of the shared OnWalletResponse. (OnWalletResponse also fires.) Blueprint users: use the async nodes in ImmutablePassportAsyncActions.h. */
+	int32 WalletRequestWithCallback(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback);
+
 	/** eth_requestAccounts: returns the wallet address, creating the wallet on first use. Needs a signed-in user. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport|Wallet")
 	int32 ConnectWallet();
@@ -153,5 +171,5 @@ private:
 	TUniquePtr<imtbl::passport::WalletClient> Wallet;  // after Client: destroyed first
 	int32 NextRequestId = 1;
 	FString ConnectedAddress;
-	int32 Submit(const FString& Method, const FString& ParamsJson);
+	int32 Submit(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback = FImmutablePassportWalletCallback());
 };

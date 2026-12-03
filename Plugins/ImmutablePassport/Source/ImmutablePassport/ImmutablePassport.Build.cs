@@ -15,8 +15,8 @@ public class ImmutablePassport : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)
 		{
-			// Keychain (secure store) and CommonCrypto (SHA-256) are system frameworks.
-			PublicFrameworks.AddRange(new[] { "Security", "Foundation" });
+			// Keychain (secure store), CommonCrypto (SHA-256) and ASWebAuthenticationSession (sign-in) are system frameworks.
+			PublicFrameworks.AddRange(new[] { "Security", "Foundation", "AuthenticationServices" });
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
