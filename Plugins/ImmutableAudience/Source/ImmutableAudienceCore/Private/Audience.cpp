@@ -57,7 +57,7 @@ Result Client::Init(const Config& config) {
   }
   config_ = config;
   std::transform(config_.distribution_platform.begin(), config_.distribution_platform.end(),
-                 config_.distribution_platform.begin(), [](unsigned char c) { return std::tolower(c); });
+                 config_.distribution_platform.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
   if (config_.flush_interval_seconds < 1) config_.flush_interval_seconds = 1;
 
   // Must be read before anything below creates the SDK folder.
