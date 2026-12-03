@@ -32,7 +32,7 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
 2. **Runner.** Images are tens of GB. Sentry uses GitHub larger runners with a *custom image*
    that a weekly workflow pre-pulls every engine image into. Check that our GitHub plan
    includes larger runners and custom images.
-3. **Container user.** Run the container as the runner's user id, not root. UE 5.4+ needs IPv6
+3. **Container user.** Run the container as the runner's user ID, not root. UE 5.4+ needs IPv6
    enabled in the container.
 4. **Command.**
    `UnrealEditor-Cmd <Project>.uproject -ExecCmds="Automation RunTests ImmutableAudience; Quit"`
