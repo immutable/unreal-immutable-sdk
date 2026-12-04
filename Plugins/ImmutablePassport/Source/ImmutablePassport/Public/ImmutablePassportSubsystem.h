@@ -76,7 +76,9 @@ class IMMUTABLEPASSPORT_API UImmutablePassportSubsystem : public UGameInstanceSu
 
 public:
 	// Out of line: the members below hold types that are incomplete in this header.
-	UImmutablePassportSubsystem();
+	// Out of line, with the FObjectInitializer overload UHT would otherwise inline in the .gen.cpp, where the
+	// TUniquePtr members below are incomplete types.
+	UImmutablePassportSubsystem(const FObjectInitializer& ObjectInitializer);
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual ~UImmutablePassportSubsystem() override;

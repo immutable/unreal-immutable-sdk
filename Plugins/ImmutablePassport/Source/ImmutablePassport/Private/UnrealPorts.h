@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "ImmutablePassportCore/Ports.h"
 
+class UImmutablePassportSubsystem;
+
 namespace ImmutablePassportPlatform
 {
 #if PLATFORM_APPLE
@@ -26,7 +28,7 @@ bool AndroidOpenLoginBrowser(const std::string& Url);
 #endif
 
 // Where platform code delivers a redirect or an abandoned login (Android only; a no-op elsewhere).
-namespace ImmutablePassportPlatform { void SetRedirectTarget(class UImmutablePassportSubsystem* Target); }
+void SetRedirectTarget(UImmutablePassportSubsystem* Target);
 
 inline FString FromStd(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 inline std::string ToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }

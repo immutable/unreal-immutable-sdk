@@ -64,7 +64,7 @@ FString MethodString(EImmutablePassportLoginMethod M)
 }
 } // namespace
 
-UImmutablePassportSubsystem::UImmutablePassportSubsystem() = default;
+UImmutablePassportSubsystem::UImmutablePassportSubsystem(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
 UImmutablePassportSubsystem::~UImmutablePassportSubsystem() = default;
 
 void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collection)
