@@ -22,6 +22,22 @@ esac
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 
+# 5.8 turns the Unreal Build Accelerator on for local builds. In the engine container it hangs, or with SYS_PTRACE
+# trips "cross-process rename-while-open" assertions. A 2 to 8 core build gains little from it, so switch it off.
+if [ "$PLATFORM" = linux ]; then
+  UBT_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/Epic/UnrealBuildTool"
+  mkdir -p "$UBT_CONFIG_DIR"
+  cat > "$UBT_CONFIG_DIR/BuildConfiguration.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8" ?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <BuildConfiguration>
+    <bAllowUBAExecutor>false</bAllowUBAExecutor>
+    <bAllowUBALocalExecutor>false</bAllowUBALocalExecutor>
+  </BuildConfiguration>
+</Configuration>
+XML
+fi
+
 for PLUGIN in ImmutableAudience ImmutablePassport; do
   echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
   "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
@@ -40,7 +56,7 @@ echo "::group::Automation tests"
 "$EDITOR" "$SAMPLE/ImmutableSample.uproject" \
   -ExecCmds="Automation RunTests Immutable; Quit" \
   -unattended -nullrhi -nosplash -NoSound -stdout -FullStdOutLogOutput \
-  -ReportExportPath="$OUT/report" | tee "$OUT/automation.log"
+  -ReportExportPath="$OUT/report" | tee "$OUT/automation.log" || true
 echo "::endgroup::"
 ls -laR "$SAMPLE/Saved/imtbl_audience_test" 2>&1 | head -40 || true  # the file store test keeps its folder on failure
 

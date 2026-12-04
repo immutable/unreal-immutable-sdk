@@ -1,6 +1,8 @@
 #include "UnrealPorts.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -47,14 +49,18 @@ bool FUnrealFileStore::WriteAtomic(const std::string& Path, const std::string& D
 {
 	const FString Final = Resolve(Path);
 	const FString Tmp = Final + TEXT(".tmp");
-	IFileManager& Files = IFileManager::Get();
-	Files.MakeDirectory(*FPaths::GetPath(Final), true);
+	// IPlatformFile::MoveFile is rename(2) where the platform allows it. IFileManager::Move can be a copy and a
+	// delete, which is neither atomic nor reliable: the first read after the first write failed in the engine.
+	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
+	Files.CreateDirectoryTree(*FPaths::GetPath(Final));
 	if (!FFileHelper::SaveStringToFile(FromStd(Data), *Tmp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		return false;
 	}
-	// Replace = true: overwrite an existing file in one step so readers never see it missing.
-	return Files.Move(*Final, *Tmp, /*Replace*/ true, /*EvenIfReadOnly*/ true, /*Attributes*/ false, /*bDoNotRetryOrError*/ true);
+#if PLATFORM_WINDOWS
+	Files.DeleteFile(*Final);  // MoveFile does not replace an existing file on Windows, so this one is not atomic
+#endif
+	return Files.MoveFile(*Final, *Tmp);
 }
 
 bool FUnrealFileStore::Remove(const std::string& Path)
