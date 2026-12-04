@@ -26,7 +26,7 @@ jobs:
       GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
     - name: Check team membership
       id: check_team
@@ -80,7 +80,7 @@ jobs:
         echo "Updated version: $UPDATED_VERSION"
         echo "version=$UPDATED_VERSION" >> "$GITHUB_OUTPUT"
 
-    - uses: gr2m/create-or-update-pull-request-action@v1
+    - uses: gr2m/create-or-update-pull-request-action@b65137ca591da0b9f43bad7b24df13050ea45d1b # v1.10.1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
