@@ -5,6 +5,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UnrealPorts.h"
 
@@ -19,6 +21,21 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	const std::string Path = Dir + "/nested/file";
 	std::string Out;
 	TestTrue(TEXT("write creates parents"), Files.WriteAtomic(Path, "one"));
+	{
+		// Probe, to find out why the first read after the first write fails (temporary).
+		const FString Full = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()) / FromStd(Path);
+		FString ViaHelper;
+		const bool bHelper = FFileHelper::LoadFileToString(ViaHelper, *Full);
+		std::string ViaStore;
+		const bool bStore = Files.ReadAll(Path, &ViaStore);
+		const bool bExists = IFileManager::Get().FileExists(*Full);
+		const int64 Size = IFileManager::Get().FileSize(*Full);
+		FPlatformProcess::Sleep(0.3f);
+		FString Later;
+		const bool bLater = FFileHelper::LoadFileToString(Later, *Full);
+		AddWarning(FString::Printf(TEXT("probe: path='%s' exists=%d size=%lld helper=%d('%s') store=%d later=%d('%s')"), *Full, bExists,
+			Size, bHelper, *ViaHelper, bStore, bLater, *Later));
+	}
 	const bool bRead = Files.ReadAll(Path, &Out);
 	TestTrue(*FString::Printf(TEXT("read (ok=%d, got '%hs')"), bRead, Out.c_str()), bRead && Out == "one");
 	TestTrue(TEXT("atomic replace"), Files.WriteAtomic(Path, "two") && Files.ReadAll(Path, &Out) && Out == "two");

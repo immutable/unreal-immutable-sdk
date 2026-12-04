@@ -22,21 +22,6 @@ esac
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-# 5.8 turns the Unreal Build Accelerator on for local builds. In the engine container it hangs, or with SYS_PTRACE
-# trips "cross-process rename-while-open" assertions. A 2 to 8 core build gains little from it, so switch it off.
-if [ "$PLATFORM" = linux ]; then
-  UBT_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/Epic/UnrealBuildTool"
-  mkdir -p "$UBT_CONFIG_DIR"
-  cat > "$UBT_CONFIG_DIR/BuildConfiguration.xml" <<'XML'
-<?xml version="1.0" encoding="utf-8" ?>
-<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
-  <BuildConfiguration>
-    <bAllowUBAExecutor>false</bAllowUBAExecutor>
-    <bAllowUBALocalExecutor>false</bAllowUBALocalExecutor>
-  </BuildConfiguration>
-</Configuration>
-XML
-fi
 
 for PLUGIN in ImmutableAudience ImmutablePassport; do
   echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
@@ -49,7 +34,9 @@ done
 
 ln -sfn "$REPO/Plugins" "$SAMPLE/Plugins"
 echo "::group::Build ImmutableSampleEditor"
-"$BUILD" ImmutableSampleEditor "$UBT_PLATFORM" Development -Project="$SAMPLE/ImmutableSample.uproject" -WaitMutex
+# -NoUBA: 5.8 enables the Unreal Build Accelerator for local builds; in the engine container it hung once and then
+# tripped "cross-process rename-while-open" assertions. A 2 to 8 core build gains little from it.
+"$BUILD" ImmutableSampleEditor "$UBT_PLATFORM" Development -Project="$SAMPLE/ImmutableSample.uproject" -WaitMutex -NoUBA
 echo "::endgroup::"
 
 echo "::group::Automation tests"
