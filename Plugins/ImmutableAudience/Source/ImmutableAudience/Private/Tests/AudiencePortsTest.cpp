@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 #include "UnrealPorts.h"
 
 using namespace ImmutableAudience;
@@ -20,6 +22,20 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	const bool bRead = Files.ReadAll(Path, &Out);
 	TestTrue(*FString::Printf(TEXT("read (ok=%d, got '%hs')"), bRead, Out.c_str()), bRead && Out == "one");
 	TestTrue(TEXT("atomic replace"), Files.WriteAtomic(Path, "two") && Files.ReadAll(Path, &Out) && Out == "two");
+	{
+		// Ask the engine directly what is on disk, in UTF-16 code units, so a mangled name is visible.
+		TArray<FString> OnDisk;
+		IFileManager::Get().FindFilesRecursive(OnDisk, *FPaths::Combine(FPaths::ProjectSavedDir(), FromStd(Dir)), TEXT("*"), true, false);
+		for (const FString& Name : OnDisk)
+		{
+			FString Codes;
+			for (const TCHAR C : Name)
+			{
+				Codes += FString::Printf(TEXT("%04x "), static_cast<uint32>(C));
+			}
+			AddWarning(FString::Printf(TEXT("on disk: '%s' = %s"), *Name, *Codes));
+		}
+	}
 	TestTrue(TEXT("exists"), Files.Exists(Path));
 	const std::vector<std::string> Listed = Files.List(Dir + "/nested");
 	FString ListedNames;

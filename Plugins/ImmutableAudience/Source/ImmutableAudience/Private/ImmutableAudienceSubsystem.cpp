@@ -247,7 +247,6 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		TryIdentifySteamUser();
 		if (Settings->bCaptureDeepLinks)
 		{
-			TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
 			StartDeepLinkCapture([Weak](const FString& LaunchUrl)
 			{
 				if (UImmutableAudienceSubsystem* Self = Weak.Get())
