@@ -16,7 +16,7 @@
   <buildGradleAdditions>
     <insert>
       dependencies {
-        implementation 'androidx.browser:browser:1.7.0'
+        implementation 'androidx.browser:browser:1.8.0'  // 1.9+ needs compileSdk 36 and AGP 8.9.1: raise only when the oldest supported engine ships both
       }
     </insert>
   </buildGradleAdditions>

@@ -42,10 +42,10 @@ jobs:
             curl -fsSL "https://maven.google.com/$(echo "$1" | tr . /)/$2/$3/$2-$3.aar" -o "$2.aar"
             unzip -qo "$2.aar" classes.jar -d "$2" && mv "$2/classes.jar" "$2.jar"
           }
-          fetch androidx.browser browser 1.7.0
+          fetch androidx.browser browser 1.8.0
           fetch com.android.installreferrer installreferrer 2.2
-          fetch com.google.android.gms play-services-ads-identifier 18.0.1
-          fetch com.google.android.gms play-services-basement 18.1.0
+          fetch com.google.android.gms play-services-ads-identifier 18.3.0
+          fetch com.google.android.gms play-services-basement 18.9.0
           ANDROID_JAR=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
           echo "Using $ANDROID_JAR"
           CP="$ANDROID_JAR"
