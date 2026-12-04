@@ -65,6 +65,13 @@ struct User {
   std::string zkevm_eth_address, zkevm_user_admin_address;
 };
 
+// What to show the player for a device login (RFC 8628): they open verification_uri on another device and type
+// user_code, or scan verification_uri_complete (which already carries the code).
+struct DeviceCode {
+  std::string user_code, verification_uri, verification_uri_complete;
+  std::int64_t expires_in = 0;
+};
+
 struct UserResult {
   Status status;
   User user;
@@ -78,6 +85,7 @@ class AuthClient {
     IHasher* hasher;
     ISecureStore* store;
     IHttpClient* http;
+    IScheduler* scheduler = nullptr;  // only BeginDeviceLogin needs it
   };
   explicit AuthClient(Deps deps);
   ~AuthClient();
@@ -96,6 +104,12 @@ class AuthClient {
   // URI get kNotARedirect. Malformed links and links with a wrong state are rejected too, and
   // all of these leave the login in progress (only a matching state consumes it).
   void CompleteLogin(const std::string& redirect_url, std::function<void(UserResult)> done);
+
+  // Device authorization grant (RFC 8628), for platforms with no browser to redirect back from (consoles, set-top
+  // boxes). `started` runs once, with the code to show. `done` runs once when the player approves, declines or the
+  // code expires, unless `started` reported an error (then `done` never runs). Cancelled by CancelLogin, Logout
+  // or a new login. Needs the backend to support the grant; see docs/native-passport-scope.md question 2.
+  void BeginDeviceLogin(std::function<void(Status, DeviceCode)> started, std::function<void(UserResult)> done);
 
   // Callbacks are invoked exactly once, except that destroying the client silences any that
   // are still pending.

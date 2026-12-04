@@ -122,4 +122,66 @@ Redirect ParseRedirect(const std::string& url, const std::string& expected) {
   return r;
 }
 
+namespace {
+std::string Lower(std::string s) {
+  for (char& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+  return s;
+}
+}  // namespace
+
+bool ParseLoopbackRedirect(const std::string& uri, int* port, std::string* path) {
+  std::string rest;
+  if (uri.rfind("http://127.0.0.1:", 0) == 0) rest = uri.substr(17);
+  else if (uri.rfind("http://localhost:", 0) == 0) rest = uri.substr(17);
+  else return false;
+  std::size_t i = 0;
+  long p = 0;
+  while (i < rest.size() && rest[i] >= '0' && rest[i] <= '9' && i < 5) p = p * 10 + (rest[i++] - '0');
+  if (i == 0 || p < 1 || p > 65535 || i >= rest.size() || rest[i] != '/') return false;
+  const std::string pth = rest.substr(i);
+  if (pth.find_first_of("?#") != std::string::npos) return false;
+  *port = static_cast<int>(p);
+  *path = pth;
+  return true;
+}
+
+LoopbackParse ParseLoopbackRequest(const std::string& raw, const std::vector<std::string>& allowed_hosts,
+                                   std::string* target) {
+  constexpr std::size_t kMax = 8192;
+  const std::size_t end = raw.find("\r\n\r\n");
+  if (end == std::string::npos) return raw.size() >= kMax ? LoopbackParse::kReject : LoopbackParse::kNeedMore;
+  if (end + 4 > kMax) return LoopbackParse::kReject;
+
+  const std::size_t line_end = raw.find("\r\n");
+  const std::string line = raw.substr(0, line_end);
+  if (line.rfind("GET /", 0) != 0) return LoopbackParse::kReject;
+  const std::size_t sp = line.find(' ', 4);
+  if (sp == std::string::npos) return LoopbackParse::kReject;
+  const std::string version = line.substr(sp + 1);
+  if (version != "HTTP/1.1" && version != "HTTP/1.0") return LoopbackParse::kReject;
+  const std::string path = line.substr(4, sp - 4);
+  for (const char c : path) {
+    if (c == ' ' || c < 0x21 || c == 0x7f) return LoopbackParse::kReject;
+  }
+
+  int hosts = 0;
+  bool host_ok = false;
+  std::size_t pos = line_end + 2;
+  while (pos < end + 2) {
+    const std::size_t next = raw.find("\r\n", pos);
+    const std::string header = raw.substr(pos, next - pos);
+    pos = next + 2;
+    const std::size_t colon = header.find(':');
+    if (colon == std::string::npos || Lower(header.substr(0, colon)) != "host") continue;
+    ++hosts;
+    std::string value = header.substr(colon + 1);
+    while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(0, 1);
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) value.pop_back();
+    for (const std::string& a : allowed_hosts) if (Lower(a) == Lower(value)) host_ok = true;
+  }
+  if (hosts != 1 || !host_ok) return LoopbackParse::kReject;
+  *target = path;
+  return LoopbackParse::kOk;
+}
+
 }  // namespace imtbl::passport

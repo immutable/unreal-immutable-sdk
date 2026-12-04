@@ -29,4 +29,19 @@ struct Redirect {
 // percent-decoded; a repeated code/state/error parameter is rejected.
 Redirect ParseRedirect(const std::string& url, const std::string& expected);
 
+// A loopback redirect URI (RFC 8252 section 7.3): `http://127.0.0.1:<port><path>` or `http://localhost:<port><path>`,
+// with an explicit port 1-65535 and a path that starts with '/' (no query or fragment). False for anything else. The
+// port must be fixed and registered for the client: ephemeral ports (port 0) are not supported.
+bool ParseLoopbackRedirect(const std::string& uri, int* port, std::string* path);
+
+enum class LoopbackParse { kNeedMore, kReject, kOk };
+
+// Reads the first request a loopback listener received (RFC 8252 section 7.3). `raw` is everything read so far.
+// kOk only for `GET <target> HTTP/1.x` with exactly one Host header that is in `allowed_hosts` (compared
+// case-insensitively, e.g. "127.0.0.1:8080"): a web page that rebinds its DNS name to 127.0.0.1 sends another Host.
+// `target` is the path and query. kNeedMore until the header block is complete; kReject for anything else, and for
+// requests over 8 KiB.
+LoopbackParse ParseLoopbackRequest(const std::string& raw, const std::vector<std::string>& allowed_hosts,
+                                   std::string* target);
+
 }  // namespace imtbl::passport

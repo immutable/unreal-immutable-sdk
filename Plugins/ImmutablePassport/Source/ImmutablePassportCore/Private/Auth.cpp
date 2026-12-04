@@ -61,6 +61,14 @@ struct AuthClient::Impl {
     std::int64_t expires = 0;
   } pending;
 
+  // Device authorization grant (RFC 8628) in progress. device_id is bumped to abandon scheduled polls.
+  struct Device {
+    bool active = false;
+    std::string device_code;
+    std::int64_t interval = 5, expires = 0;
+  } device;
+  std::uint64_t device_id = 0;
+
   Tokens t;
   bool refreshing = false;
   bool force_next = false;  // run one more refresh after the one in flight
@@ -200,7 +208,7 @@ struct AuthClient::Impl {
       return Fail(ErrorCode::kInvalidConfig, "timeouts must be positive");
     }
     cfg = std::move(c);
-    pending = Pending{};
+    CancelPending();
     ++gen;
     t = Tokens{};
     std::string stored;
@@ -242,6 +250,7 @@ struct AuthClient::Impl {
     if (!direct.marketing_consent.empty()) p.push_back({"marketingConsent", direct.marketing_consent});
     if (!direct.trace_id.empty()) p.push_back({"im_passport_trace_id", direct.trace_id});
 
+    CancelPending();
     pending = Pending{true, verifier, state, Now() + cfg.login_timeout_seconds};
     *url = Domain() + "/authorize?" + BuildQuery(p);
     return Status{};
@@ -274,29 +283,111 @@ struct AuthClient::Impl {
     PostForm("/oauth/token",
              {{"grant_type", "authorization_code"}, {"client_id", cfg.client_id}, {"code_verifier", p.verifier},
               {"code", r.code}, {"redirect_uri", cfg.redirect_uri}},
-             [this, g, done = std::move(done)](HttpResponse resp) {
-               Tokens n;
-               Status st;
-               const bool parsed = ParseTokens(resp, false, Tokens{}, &n, &st);
-               if (g != gen) {  // logout or another login happened meanwhile
-                 if (parsed && !n.refresh.empty()) Revoke(n.refresh);  // do not leave a live orphan token
-                 return done(ErrorResult(ErrorCode::kInvalidState, "login superseded"));
+             [this, g, done = std::move(done)](HttpResponse resp) { FinishLogin(resp, g, done); });
+  }
+
+  // Turns a successful token response into the signed-in session (both login flows end here).
+  void FinishLogin(const HttpResponse& resp, std::uint64_t g, const std::function<void(UserResult)>& done) {
+    Tokens n;
+    Status st;
+    const bool parsed = ParseTokens(resp, false, Tokens{}, &n, &st);
+    if (g != gen) {  // logout or another login happened meanwhile
+      if (parsed && !n.refresh.empty()) Revoke(n.refresh);  // do not leave a live orphan token
+      return done(ErrorResult(ErrorCode::kInvalidState, "login superseded"));
+    }
+    if (!parsed) return done(ErrResult(st));
+    if (n.refresh.empty()) {
+      // No refresh token issued: never keep a previous user's stored token.
+      if (!d.store->Erase(RefreshKey())) {
+        return done(ErrorResult(ErrorCode::kSecureStore, "could not clear the previous session"));
+      }
+    } else if (!d.store->Set(RefreshKey(), n.refresh)) {
+      Revoke(n.refresh);
+      return done(ErrorResult(ErrorCode::kSecureStore, "could not store the refresh token securely"));
+    }
+    ++gen;  // commit: any refresh started during the exchange is now stale
+    t = std::move(n);
+    UserResult ok;
+    ok.user = MakeUser();
+    done(std::move(ok));
+  }
+
+  void CancelPending() {
+    pending = Pending{};
+    device = Device{};
+    ++device_id;
+  }
+
+  void BeginDeviceLogin(std::function<void(Status, DeviceCode)> started, std::function<void(UserResult)> done) {
+    if (!inited) return started(Fail(ErrorCode::kInvalidConfig, "Init has not been called"), DeviceCode{});
+    if (!d.scheduler) return started(Fail(ErrorCode::kInvalidConfig, "device login needs a scheduler"), DeviceCode{});
+    CancelPending();  // replaces any login already in progress
+    const std::uint64_t id = device_id;
+    Params p = {{"client_id", cfg.client_id}};
+    if (!cfg.scope.empty()) p.push_back({"scope", cfg.scope});
+    if (!cfg.audience.empty()) p.push_back({"audience", cfg.audience});
+    PostForm("/oauth/device/code", p,
+             [this, id, started = std::move(started), done = std::move(done)](HttpResponse r) mutable {
+               if (id != device_id) return started(Fail(ErrorCode::kInvalidState, "login superseded"), DeviceCode{});
+               if (r.network_error) return started(Fail(ErrorCode::kNetwork, r.error), DeviceCode{});
+               Value v;
+               if (r.status < 200 || r.status >= 300 || !Value::Parse(r.body, &v) || !v.IsObject()) {
+                 return started(Fail(ErrorCode::kServer, "device authorization returned HTTP " + std::to_string(r.status)),
+                                DeviceCode{});
                }
-               if (!parsed) return done(ErrResult(st));
-               if (n.refresh.empty()) {
-                 // No refresh token issued: never keep a previous user's stored token.
-                 if (!d.store->Erase(RefreshKey())) {
-                   return done(ErrorResult(ErrorCode::kSecureStore, "could not clear the previous session"));
-                 }
-               } else if (!d.store->Set(RefreshKey(), n.refresh)) {
-                 Revoke(n.refresh);
-                 return done(ErrorResult(ErrorCode::kSecureStore, "could not store the refresh token securely"));
+               DeviceCode dc;
+               dc.user_code = StrOr(v, "user_code");
+               dc.verification_uri = StrOr(v, "verification_uri");
+               dc.verification_uri_complete = StrOr(v, "verification_uri_complete");
+               const std::string code = StrOr(v, "device_code");
+               const Value* exp = v.Find("expires_in");
+               const Value* iv = v.Find("interval");
+               const bool https = dc.verification_uri.rfind("https://", 0) == 0 &&
+                                  (dc.verification_uri_complete.empty() || dc.verification_uri_complete.rfind("https://", 0) == 0);
+               if (code.empty() || dc.user_code.empty() || !https || !exp || !exp->AsInt() || *exp->AsInt() <= 0) {
+                 return started(Fail(ErrorCode::kInvalidResponse, "device authorization response is invalid"), DeviceCode{});
                }
-               ++gen;  // commit: any refresh started during the exchange is now stale
-               t = std::move(n);
-               UserResult ok;
-               ok.user = MakeUser();
-               done(std::move(ok));
+               dc.expires_in = std::min(*exp->AsInt(), cfg.login_timeout_seconds);
+               device.active = true;
+               device.device_code = code;
+               device.expires = Now() + dc.expires_in;
+               device.interval = iv && iv->AsInt() ? std::min<std::int64_t>(std::max<std::int64_t>(*iv->AsInt(), 1), 60) : 5;
+               started(Status{}, dc);
+               SchedulePoll(id, std::move(done));
+             });
+  }
+
+  void SchedulePoll(std::uint64_t id, std::function<void(UserResult)> done) {
+    d.scheduler->After(static_cast<double>(device.interval),
+                       [this, weak = std::weak_ptr<bool>(alive), id, done = std::move(done)]() mutable {
+                         if (weak.expired() || id != device_id || !device.active) return;
+                         Poll(id, std::move(done));
+                       });
+  }
+
+  void Poll(std::uint64_t id, std::function<void(UserResult)> done) {
+    if (Now() > device.expires) {
+      device = Device{};
+      return done(ErrorResult(ErrorCode::kInvalidState, "login expired; start again"));
+    }
+    const std::uint64_t g = gen;
+    PostForm("/oauth/token",
+             {{"grant_type", "urn:ietf:params:oauth:grant-type:device_code"}, {"client_id", cfg.client_id},
+              {"device_code", device.device_code}},
+             [this, id, g, done = std::move(done)](HttpResponse resp) mutable {
+               if (id != device_id || !device.active) return;  // cancelled while in flight
+               if (resp.network_error) return SchedulePoll(id, std::move(done));  // transient: keep polling to expiry
+               Value v;
+               std::string err;
+               if (resp.status >= 400 && Value::Parse(resp.body, &v) && v.IsObject()) err = StrOr(v, "error");
+               if (err == "authorization_pending") return SchedulePoll(id, std::move(done));
+               if (err == "slow_down") {
+                 device.interval = std::min<std::int64_t>(device.interval + 5, 60);
+                 return SchedulePoll(id, std::move(done));
+               }
+               device = Device{};
+               if (err == "expired_token") return done(ErrorResult(ErrorCode::kInvalidState, "login expired; start again"));
+               FinishLogin(resp, g, done);  // success, access_denied and anything else
              });
   }
 
@@ -385,7 +476,7 @@ struct AuthClient::Impl {
   }
 
   void Logout(std::function<void(Status)> done) {
-    pending = Pending{};
+    CancelPending();
     const std::string refresh = t.refresh.empty() && inited ? StoredRefresh() : t.refresh;
     const Status cleared = ClearSession();
     if (refresh.empty() || !inited) return done(cleared);
@@ -410,7 +501,10 @@ AuthClient::AuthClient(Deps deps) : impl_(std::make_unique<Impl>(deps)) {}
 AuthClient::~AuthClient() = default;
 Status AuthClient::Init(Config c) { return impl_->Init(std::move(c)); }
 Status AuthClient::BeginLogin(const DirectLogin& d, std::string* url) { return impl_->BeginLogin(d, url); }
-void AuthClient::CancelLogin() { impl_->pending = Impl::Pending{}; }
+void AuthClient::CancelLogin() { impl_->CancelPending(); }
+void AuthClient::BeginDeviceLogin(std::function<void(Status, DeviceCode)> started, std::function<void(UserResult)> done) {
+  impl_->BeginDeviceLogin(std::move(started), std::move(done));
+}
 void AuthClient::CompleteLogin(const std::string& u, std::function<void(UserResult)> done) {
   impl_->CompleteLogin(u, std::move(done));
 }
