@@ -2,6 +2,7 @@
 name: "Update SDK version in VERSION"
 
 on:
+  # checkov:skip=CKV_GHA_7: the bump type is the whole point of this manual workflow; it opens a pull request and builds nothing
   workflow_dispatch:
     inputs:
       upgrade_type:

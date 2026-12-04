@@ -58,7 +58,7 @@ echo "::group::Automation tests"
   -unattended -nullrhi -nosplash -NoSound -stdout -FullStdOutLogOutput \
   -ReportExportPath="$OUT/report" | tee "$OUT/automation.log" || true
 echo "::endgroup::"
-ls -laR "$SAMPLE/Saved/imtbl_audience_test" 2>&1 | head -40 || true  # the file store test keeps its folder on failure
+find "$SAMPLE/Saved/imtbl_audience_test" -ls 2>&1 | head -40 || true  # the file store test keeps its folder on failure
 
 # The editor's exit code is not a reliable pass/fail, so read the report. Zero tests run is a failure too:
 # it means the plugins did not load or the filter matched nothing.
