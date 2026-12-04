@@ -9,6 +9,31 @@
 | JDK | 5.5 and later: 21. Before that: 11 or 17 (forum reports). | What the engine's Android tooling uses. The Java compile job in CI uses it, with `--release` set to the lowest language level. |
 | C++ | cores: C++17; glue: whatever the engine uses (C++20) | The cores must stay engine-free. |
 
+## Desktop and iOS toolchains the engine uses
+
+From each version's release notes (Platform SDK Upgrades). 5.0 to 5.5 is quoted from the page HTML; 5.6 to 5.8 is a
+model summary, and for 5.8 the page served under the 5.9 URL was used, so treat those rows as unconfirmed.
+
+| Engine | iOS target SDK | Xcode / macOS minimum | Windows | Linux clang | Engine C++ |
+| --- | --- | --- | --- | --- | --- |
+| 5.0 | 14+ | 12.4 / 10.15.7 | VS 2019 16.11.5 | 11 | not found |
+| 5.1 | 15+ | 13.4.1 / 12 | VS 2019 16.11.5 or VS 2022 | 13 | not found |
+| 5.2 | 15+ | 14.1 / 12.5 | VS 2022 17.4+ | 15 | not found |
+| 5.3 | 15+ | 14.1 / 12.5 | VS 2022 17.4+ | 16 | C++20 |
+| 5.4 | 15+ | 14.1 / 13 | VS 2022 17.4+ | 16 | not found |
+| 5.5 | 15 | 15.2 / 13.5 | VS 2022 17.10+ | 18 | not found |
+| 5.6 | 15+ | 16 / 14 | VS 2022 17.14+ | 18 | not found |
+| 5.7 | 15+ | 15.2 (iOS block 16.1) / 14 | VS 2022 17.14+ | 20 | not found |
+| 5.8 | 17+ | 26.0 for iOS (summary) | VS 2022 17.14+, VS 2026 recommended | 20 | not found |
+
+What this means for the code:
+- Our modules pin `CppStandard = Cpp17`, which works on every version (5.3 and later compile engine modules as C++20 and
+  allow other modules to stay on C++17). The cores use only C++17 library features, mainly `std::variant` and
+  `std::optional`. They do not use `<filesystem>` or `<charconv>`, which older macOS and libc++ lack.
+- The oldest toolchains are VS 2019 on 5.0 and 5.1 and clang 11 on Linux 5.0. The core CI runs on current compilers, so
+  those two are not covered by any CI job.
+- ATT needs iOS 14 and `ASWebAuthenticationSession` needs iOS 12, both below the lowest target SDK above.
+
 ## Android libraries (UPL gradle lines)
 
 | Library | Version | Compile SDK it needs | Why not newer |
