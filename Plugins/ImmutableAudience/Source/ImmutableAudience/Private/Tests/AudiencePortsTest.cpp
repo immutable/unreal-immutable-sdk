@@ -51,7 +51,10 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	TestTrue(*FString::Printf(TEXT("list (got %d: %s)"), static_cast<int32>(Listed.size()), *ListedNames), Listed.size() == 1);
 	TestTrue(TEXT("remove"), Files.Remove(Path));
 	TestFalse(TEXT("gone"), Files.Exists(Path));
-	Files.Remove(Dir);
+	if (!HasAnyErrors())
+	{
+		Files.Remove(Dir);  // kept on failure so CI can list what is on disk
+	}
 	return true;
 }
 

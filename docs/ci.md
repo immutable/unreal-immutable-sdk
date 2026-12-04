@@ -21,7 +21,8 @@ Set these under Settings, Secrets and variables, Actions.
 | --- | --- | --- |
 | `UE_CI_ENABLED` | variable | `true` switches the jobs on |
 | `UE_VERSIONS` | variable | JSON list of engine versions for the Linux container, default `["5.5","5.8"]` (the oldest and newest supported version: an API that works on both almost always works in between; see [supported-versions.md](supported-versions.md)) |
-| `UE_LINUX_RUNNER` | variable | Runner label with about 60 GB free disk. `ubuntu-latest` is probably too small for the engine image. |
+| `UE_LINUX_RUNNER` | variable | Runner label. Set to `ubuntu-24-04-8-cores` (the organisation's 8 core runner, also used by platform-services). A stock `ubuntu-latest` has 2 cores and builds the two plugins plus the sample in about 8 minutes. |
+| `UE_IMAGE_FLAVOR` | variable | Epic image tag prefix, default `dev` (so `dev-5.5`). Try `dev-slim` for a smaller pull; the tag is unconfirmed. |
 | `EPIC_GHCR_USER`, `EPIC_GHCR_TOKEN` | secrets | A GitHub account linked to an Epic account (to pull `ghcr.io/epicgames/unreal-engine`) and a token with `read:packages`. Replace with the org-private image from the runbook below when it exists. |
 | `UE_MAC_ROOT`, `UE_IOS_ROOT`, `UE_WIN_ROOT`, `UE_ANDROID_ROOT` | variables | Engine install path on a self-hosted runner labelled `self-hosted`, the OS, and `unreal`. Leave one unset to skip that platform. Each runner has one engine: install the oldest supported, 5.5. |
 
