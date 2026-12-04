@@ -50,6 +50,10 @@ struct Config {
   int flush_interval_seconds = 5;
   int flush_size = 20;
   std::size_t max_queued_events = 10000;  // disk queue cap; oldest dropped first
+  // A pause longer than this rolls the session on resume. 30 matches the Unity SDK, where it is fixed.
+  int session_pause_timeout_seconds = 30;
+  // Uniform [0, 1) source for retry jitter. Empty = a real random generator; tests pass a fixed value.
+  std::function<double()> jitter;
   std::string library_version;        // reported as context.libraryVersion
   // Properties for game_launch. A "version" string drives first_launch / app_updated.
   Value launch_properties = Value::MakeObject();

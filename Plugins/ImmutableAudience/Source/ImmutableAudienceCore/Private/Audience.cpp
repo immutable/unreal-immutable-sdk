@@ -46,7 +46,8 @@ std::unique_ptr<Session> Client::MakeSession() {
       d_.clock, d_.ids,
       [this](const std::string& name, Value props, const std::string& sid, std::optional<Session::TimePoint> ts) {
         if (initialized_ && CanTrack(consent_)) EnqueueTrack(name, props, sid, ts);
-      });
+      },
+      std::chrono::seconds(std::max(1, config_.session_pause_timeout_seconds)));
 }
 
 void Client::EnqueueGameLaunch() {
@@ -83,8 +84,10 @@ Result Client::Init(const Config& config) {
 
   identity_ = std::make_unique<IdentityStore>(d_.files, d_.ids);
   queue_ = std::make_unique<EventQueue>(d_.files, d_.clock, d_.ids, config_.flush_size, config_.max_queued_events);
+  jitter_ = config_.jitter ? config_.jitter : std::function<double()>(RandomUnit);
   transport_ = std::make_unique<Transport>(*queue_, d_.http, d_.clock, BaseUrl(config_) + kMessagesPath,
-                                           config_.publishable_key, config_.on_error);
+                                           config_.publishable_key, config_.on_error, jitter_);
+  consent_sync_store_ = std::make_unique<ConsentSyncStore>(d_.files, d_.clock);
   env_.emplace(BuilderEnv{d_.clock, d_.ids, config_.library_version, config_.test_mode});
   last_drain_ = next_send_ = d_.clock.NowUtc();
   initialized_ = true;
@@ -127,6 +130,15 @@ Result Client::Init(const Config& config) {
     if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
     if (!launch_pending_) NotifyTrackingAuthorization();
   }
+
+  // Consent changes the backend has not acknowledged yet (offline opt-out, killed app) are sent now.
+  for (auto& p : consent_sync_store_->Load()) {
+    auto sync = std::make_shared<ConsentSync>();
+    sync->body = std::move(p.body);
+    sync->file = std::move(p.name);
+    consent_syncs_.push_back(std::move(sync));
+  }
+  TickConsentSync();
   return Result::Ok();
 }
 
@@ -316,44 +328,65 @@ void Client::StartConsentSync(ConsentLevel level, const std::string& anonymous_i
   body.Set("anonymousId", anonymous_id.empty() ? Value() : Value(anonymous_id));
   auto sync = std::make_shared<ConsentSync>();
   sync->body = body.ToJson();
+  sync->file = consent_sync_store_->Add(sync->body);  // survives a restart until the backend acknowledges it
   consent_syncs_.push_back(std::move(sync));
   TickConsentSync();
 }
 
+// Oldest first, one at a time, so the backend ends on the player's latest choice.
 void Client::TickConsentSync() {
   const auto now = d_.clock.NowUtc();
-  for (const auto& sync : std::vector<std::shared_ptr<ConsentSync>>(consent_syncs_)) {
-    if (sync->in_flight || (sync->next_at && now < *sync->next_at)) continue;
-    sync->in_flight = true;
-    ++sync->attempt;
-    HttpRequest req;
-    req.method = "PUT";
-    req.url = BaseUrl(config_) + kConsentPath;
-    req.headers = {{kPublishableKeyHeader, config_.publishable_key}, {"Content-Type", "application/json"}};
-    req.body = sync->body;
-    std::weak_ptr<bool> alive = alive_;
-    d_.http.Send(std::move(req), [this, alive, sync](HttpResponse r) {
-      if (alive.expired()) return;
-      sync->in_flight = false;
-      auto remove = [&] {
-        consent_syncs_.erase(std::remove(consent_syncs_.begin(), consent_syncs_.end(), sync), consent_syncs_.end());
-      };
-      if (r.network_error || r.status == 0) {
-        NotifyError(ErrorCode::kConsentSyncFailed, "Consent sync threw: " + r.error);
-        remove();
-      } else if (r.status >= 200 && r.status < 300) {
-        remove();
-      } else if (r.status == 429 && sync->attempt < 4) {
-        // Up to 4 attempts: Retry-After, else 1 s / 2 s / 4 s.
-        long long secs = ParseRetryAfterSeconds(r.retry_after);
-        if (secs < 0) secs = 1LL << (sync->attempt - 1);
-        sync->next_at = d_.clock.NowUtc() + std::chrono::seconds(secs);
-      } else {
-        NotifyError(ErrorCode::kConsentSyncFailed, "Consent sync failed with status " + std::to_string(r.status));
-        remove();
-      }
-    });
+  while (!consent_syncs_.empty()) {
+    const std::shared_ptr<ConsentSync> sync = consent_syncs_.front();
+    if (sync->in_flight || (sync->next_at && now < *sync->next_at)) return;
+    SendConsentSync(sync);
+    if (!consent_syncs_.empty() && consent_syncs_.front() == sync) return;  // awaiting a response or a retry
   }
+}
+
+void Client::SendConsentSync(const std::shared_ptr<ConsentSync>& sync) {
+  sync->in_flight = true;
+  ++sync->attempt;
+  HttpRequest req;
+  req.method = "PUT";
+  req.url = BaseUrl(config_) + kConsentPath;
+  req.headers = {{kPublishableKeyHeader, config_.publishable_key}, {"Content-Type", "application/json"}};
+  req.body = sync->body;
+  std::weak_ptr<bool> alive = alive_;
+  d_.http.Send(std::move(req), [this, alive, sync](HttpResponse r) {
+    if (alive.expired()) return;
+    sync->in_flight = false;
+    auto remove = [&] {
+      consent_syncs_.erase(std::remove(consent_syncs_.begin(), consent_syncs_.end(), sync), consent_syncs_.end());
+      consent_sync_store_->Remove(sync->file);
+    };
+    if (r.status >= 200 && r.status < 300) {
+      remove();
+      return;
+    }
+    const bool no_response = r.network_error || r.status == 0;
+    if (no_response || r.status == 408 || r.status == 429 || r.status >= 500) {
+      // Transient: keep the record and retry, for as long as the app runs and then at the next launch.
+      // Retry-After wins (capped at an hour); otherwise 1 s doubling to 5 min, +-25%.
+      const long long secs = ParseRetryAfterSeconds(r.retry_after);
+      std::chrono::milliseconds delay;
+      if (secs >= 0) {
+        delay = std::chrono::seconds(std::min(secs, 3600LL));
+      } else {
+        const int shift = std::min(sync->attempt - 1, 20);
+        delay = Jittered(std::chrono::seconds(std::min<long long>(1LL << shift, kMaxConsentRetryDelaySeconds)), jitter_());
+      }
+      sync->next_at = d_.clock.NowUtc() + delay;
+      if (sync->attempt == 1) {  // once, not on every retry
+        NotifyError(ErrorCode::kConsentSyncFailed, no_response
+                                                       ? "Consent sync failed, will retry: " + r.error
+                                                       : "Consent sync failed with status " + std::to_string(r.status) + ", will retry");
+      }
+    } else {
+      NotifyError(ErrorCode::kConsentSyncFailed, "Consent sync failed with status " + std::to_string(r.status));
+      remove();
+    }
+  });
 }
 
 void Client::Flush(std::function<void()> done) {
@@ -419,6 +452,12 @@ void Client::OnPause() {
   if (initialized_ && session_) session_->Pause();
 }
 
+void Client::OnBackground() {
+  if (!initialized_) return;
+  if (session_) session_->Pause();
+  Flush();  // drains the memory buffer to disk first, then sends what it can
+}
+
 void Client::OnResume() {
   if (initialized_ && session_) session_->Resume();
 }
@@ -435,7 +474,8 @@ void Client::Shutdown() {
   identity_->ClearCache();
   identity_.reset();
   env_.reset();
-  consent_syncs_.clear();
+  consent_syncs_.clear();  // the records stay on disk and are resumed by the next Init
+  consent_sync_store_.reset();
   pending_autocapture_.clear();
   user_id_.clear();
   identity_type_.reset();

@@ -25,8 +25,12 @@ std::string FUnrealIdGenerator::NewId()
 	return ToStd(FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower));
 }
 
-FUnrealFileStore::FUnrealFileStore() : Root(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()))
+FUnrealFileStore::FUnrealFileStore(const FString& SubDir) : Root(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()))
 {
+	if (!SubDir.IsEmpty())
+	{
+		Root = FPaths::Combine(Root, SubDir);
+	}
 }
 
 FString FUnrealFileStore::Resolve(const std::string& Path) const

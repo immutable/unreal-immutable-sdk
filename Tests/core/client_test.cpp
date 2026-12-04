@@ -12,6 +12,7 @@ Config Cfg(ConsentLevel level) {
   c.consent = level;
   c.library_version = "0.1.0";
   c.launch_properties.Set("version", "1.0");
+  c.jitter = [] { return 0.5; };  // retry delays exactly as scheduled
   return c;
 }
 
@@ -144,6 +145,26 @@ TEST(typed_events_build_and_validate) {
   const auto msgs = r.Sent();
   CHECK_EQ(Find(msgs, "purchase")->Find("properties")->ToJson(),
            std::string(R"({"currency":"USD","value":"9.99","quantity":2})"));
+}
+
+TEST(milestone_reached_sends_milestone_name_not_name) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  MilestoneReachedEvent m;
+  Event e;
+  CHECK_TRUE(!m.Build(&e).ok);
+  m.name = "tutorial_complete";
+  CHECK_TRUE(m.Build(&e).ok);
+  CHECK_EQ(e.properties.ToJson(), std::string(R"({"milestone_name":"tutorial_complete"})"));
+  CHECK_TRUE(r.client.Track(e).ok);
+  // The string overload requires the same key, so a bare "name" is rejected.
+  Value bare = Value::MakeObject();
+  bare.Set("name", "x");
+  const Result bad = r.client.Track("milestone_reached", bare);
+  CHECK_TRUE(!bad.ok);
+  CHECK_TRUE(bad.message.find("milestone_name") != std::string::npos);
+  const auto msgs = r.Sent();
+  CHECK_EQ(Find(msgs, "milestone_reached")->Find("properties")->ToJson(), std::string(R"({"milestone_name":"tutorial_complete"})"));
 }
 
 TEST(purchase_proof_ids_need_full_consent_and_store_is_validated) {
@@ -287,7 +308,7 @@ TEST(consent_sync_sends_null_anonymous_id_when_unknown) {
   CHECK_TRUE(puts[1].body.find("\"anonymousId\":\"") != std::string::npos);  // downgrade names it
 }
 
-TEST(consent_sync_retries_429_with_retry_after_then_gives_up_after_four_attempts) {
+TEST(consent_sync_retries_429_with_retry_after_and_keeps_going) {
   Rig r;
   r.Init(ConsentLevel::kAnonymous);
   r.http.handler = [](const HttpRequest& q) {
@@ -297,29 +318,132 @@ TEST(consent_sync_retries_429_with_retry_after_then_gives_up_after_four_attempts
   CHECK_EQ(r.Puts().size(), std::size_t(1));
   r.client.Tick();
   CHECK_EQ(r.Puts().size(), std::size_t(1));  // still waiting
-  for (int attempt = 2; attempt <= 4; ++attempt) {
+  for (int attempt = 2; attempt <= 6; ++attempt) {
     r.clock.AdvanceSeconds(2);
     r.client.Tick();
     CHECK_EQ(r.Puts().size(), std::size_t(attempt));
   }
-  r.clock.AdvanceSeconds(60);
-  r.client.Tick();
-  CHECK_EQ(r.Puts().size(), std::size_t(4));
-  CHECK_EQ(r.errors.size(), std::size_t(1));
+  CHECK_EQ(r.errors.size(), std::size_t(1));  // reported once, not per retry
   CHECK_TRUE(r.errors[0].code == ErrorCode::kConsentSyncFailed);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+  r.clock.AdvanceSeconds(2);
+  r.client.Tick();
+  CHECK_EQ(r.Puts().size(), std::size_t(7));
+  r.clock.AdvanceSeconds(3600);
+  r.client.Tick();
+  CHECK_EQ(r.Puts().size(), std::size_t(7));  // acknowledged: done
+  CHECK_TRUE(r.files.List(kConsentSyncDir).empty());
 }
 
-TEST(consent_sync_failure_is_reported_and_not_retried) {
+TEST(consent_sync_retries_5xx_408_and_network_errors_with_capped_backoff) {
+  for (int kind : {500, 503, 408, 0}) {
+    Rig r;
+    r.Init(ConsentLevel::kAnonymous);
+    r.http.handler = [kind](const HttpRequest& q) {
+      if (q.method != "PUT") return FakeHttp::Status(200);
+      return kind == 0 ? FakeHttp::NetworkError("offline") : FakeHttp::Status(kind);
+    };
+    r.client.SetConsent(ConsentLevel::kFull);
+    CHECK_EQ(r.Puts().size(), std::size_t(1));
+    CHECK_EQ(r.files.List(kConsentSyncDir).size(), std::size_t(1));  // kept
+    // Delays double from 1 s and stop growing at 5 minutes.
+    long long delay = 1;
+    for (int attempt = 2; attempt <= 12; ++attempt) {
+      r.clock.AdvanceSeconds(delay - 1);
+      r.client.Tick();
+      CHECK_EQ(r.Puts().size(), std::size_t(attempt - 1));  // one second early: not yet
+      r.clock.AdvanceSeconds(1);
+      r.client.Tick();
+      CHECK_EQ(r.Puts().size(), std::size_t(attempt));
+      delay = std::min<long long>(delay * 2, kMaxConsentRetryDelaySeconds);
+    }
+    CHECK_EQ(delay, 300LL);
+    CHECK_EQ(r.errors.size(), std::size_t(1));
+  }
+}
+
+TEST(consent_sync_retry_delay_is_jittered) {
+  Rig r;
+  Config c = r.Make(ConsentLevel::kAnonymous);
+  c.jitter = [] { return 0.0; };  // -25%
+  CHECK_TRUE(r.client.Init(c).ok);
+  r.http.handler = [](const HttpRequest& q) { return q.method == "PUT" ? FakeHttp::Status(503) : FakeHttp::Status(200); };
+  r.client.SetConsent(ConsentLevel::kFull);
+  r.clock.Advance(std::chrono::milliseconds(749));
+  r.client.Tick();
+  CHECK_EQ(r.Puts().size(), std::size_t(1));
+  r.clock.Advance(std::chrono::milliseconds(1));
+  r.client.Tick();
+  CHECK_EQ(r.Puts().size(), std::size_t(2));
+}
+
+TEST(consent_sync_drops_permanent_4xx_after_reporting) {
   Rig r;
   r.Init(ConsentLevel::kAnonymous);
-  r.http.handler = [](const HttpRequest& q) {
-    return q.method == "PUT" ? FakeHttp::Status(500) : FakeHttp::Status(200);
-  };
+  r.http.handler = [](const HttpRequest& q) { return q.method == "PUT" ? FakeHttp::Status(400) : FakeHttp::Status(200); };
   r.client.SetConsent(ConsentLevel::kFull);
   r.clock.AdvanceSeconds(600);
   r.client.Tick();
   CHECK_EQ(r.Puts().size(), std::size_t(1));
-  CHECK_EQ(r.errors.back().message, std::string("Consent sync failed with status 500"));
+  CHECK_EQ(r.errors.back().message, std::string("Consent sync failed with status 400"));
+  CHECK_TRUE(r.files.List(kConsentSyncDir).empty());
+}
+
+TEST(offline_opt_out_survives_restart_and_erase_still_erases_everything_else) {
+  Rig r;
+  r.Init(ConsentLevel::kFull);
+  r.client.Track("before");
+  r.client.Flush();
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::NetworkError("offline"); };
+  r.client.Track("unsent");
+  const std::string anon = r.client.AnonymousId();
+  r.client.EraseAndStop();
+  // Everything local is gone ...
+  CHECK_TRUE(!r.files.Exists(kIdentityFile));
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(0));
+  CHECK_TRUE(r.client.AnonymousId().empty());
+  // ... except one record that is exactly the PUT body.
+  const auto pending = r.files.List(kConsentSyncDir);
+  CHECK_EQ(pending.size(), std::size_t(1));
+  const std::string record = r.files.files[std::string(kConsentSyncDir) + "/" + pending[0]];
+  CHECK_EQ(record, std::string("{\"status\":\"none\",\"source\":\"UnrealSDK\",\"anonymousId\":\"") + anon + "\"}");
+  r.client.Shutdown();
+  // Next launch, still offline: the record stays; once online it is sent and deleted.
+  r.client.Init(r.Make(ConsentLevel::kFull));
+  CHECK_EQ(r.files.List(kConsentSyncDir).size(), std::size_t(1));
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+  r.client.Shutdown();
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+  const std::size_t before = r.Puts().size();
+  r.client.Init(r.Make(ConsentLevel::kFull));
+  CHECK_EQ(r.Puts().size(), before + 1);
+  CHECK_EQ(r.Puts().back().body, record);
+  CHECK_TRUE(r.files.List(kConsentSyncDir).empty());
+  CHECK_TRUE(!r.files.Exists(kIdentityFile));  // resuming a sync does not recreate identity
+}
+
+TEST(pending_consent_syncs_are_sent_in_order_and_malformed_or_stale_records_are_dropped) {
+  Rig r;
+  r.Init(ConsentLevel::kNone);
+  r.client.Shutdown();
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::NetworkError("offline"); };
+  r.client.Init(r.Make(ConsentLevel::kNone));
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kNone);
+  CHECK_EQ(r.files.List(kConsentSyncDir).size(), std::size_t(2));
+  CHECK_EQ(r.Puts().size(), std::size_t(1));  // the second waits behind the first
+  r.client.Shutdown();
+  r.files.files[std::string(kConsentSyncDir) + "/garbage.json"] = "not json";
+  r.files.files[std::string(kConsentSyncDir) + "/00000000000000000001_000000.json"] = R"({"status":"full"})";  // 1970
+  r.http.requests.clear();
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+  r.client.Init(r.Make(ConsentLevel::kNone));
+  r.client.Tick();
+  const auto puts = r.Puts();
+  CHECK_EQ(puts.size(), std::size_t(2));
+  CHECK_TRUE(puts[0].body.find("\"status\":\"anonymous\"") != std::string::npos);
+  CHECK_TRUE(puts[1].body.find("\"status\":\"none\"") != std::string::npos);
+  CHECK_TRUE(r.files.List(kConsentSyncDir).empty());
 }
 
 TEST(consent_persist_failure_is_reported) {
@@ -455,6 +579,44 @@ TEST(config_context_is_merged_into_every_message_context) {
            std::string(R"({"library":"com.immutable.audience","libraryVersion":"0.1.0","engine":"unreal","engineVersion":"5.8.1"})"));
 }
 
+TEST(device_context_and_launch_properties_use_unitys_names_and_follow_consent) {
+  auto fill = [](Config& c) {
+    c.context.Set("userAgent", "Windows 11 (10.0.22621)").Set("timezone", "Europe/Paris").Set("locale", "fr-FR").Set("screen", "2560x1440");
+    c.context.Set("timezone", "UTC");  // an override replaces the automatic value
+    c.launch_properties.Set("platform", "Windows").Set("is_editor", false).Set("os_family", "Windows").Set("device_model", "PC");
+    c.launch_properties.Set("cpu_cores", 16).Set("ram_mb", 32768).Set("screen_dpi", 96);
+  };
+  Rig r;
+  Config c = r.Make(ConsentLevel::kAnonymous);
+  fill(c);
+  CHECK_TRUE(r.client.Init(c).ok);
+  r.client.Track("x");
+  const auto msgs = r.Sent();
+  for (const auto& m : msgs) {
+    const Value* ctx = m.Find("context");
+    CHECK_EQ(Str(*ctx, "userAgent"), std::string("Windows 11 (10.0.22621)"));
+    CHECK_EQ(Str(*ctx, "timezone"), std::string("UTC"));
+    CHECK_EQ(Str(*ctx, "locale"), std::string("fr-FR"));
+    CHECK_EQ(Str(*ctx, "screen"), std::string("2560x1440"));
+    CHECK_EQ(Str(*ctx, "library"), std::string("com.immutable.audience"));  // the SDK's own fields stay
+  }
+  const Value* launch = Find(msgs, "game_launch")->Find("properties");
+  CHECK_EQ(Str(*launch, "os_family"), std::string("Windows"));
+  CHECK_EQ(*launch->Find("cpu_cores")->AsInt(), std::int64_t(16));
+  CHECK_EQ(*launch->Find("is_editor")->AsBool(), false);
+  // At None nothing leaves the device, whatever the context holds.
+  Rig none;
+  Config cn = none.Make(ConsentLevel::kNone);
+  fill(cn);
+  CHECK_TRUE(none.client.Init(cn).ok);
+  none.client.Track("x");
+  none.client.Flush();
+  CHECK_TRUE(none.http.requests.empty());
+  // And a later upgrade does not replay a game_launch built at None.
+  none.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(Find(none.Sent(), "game_launch") == nullptr);
+}
+
 // ---- Contract: what the backend schema requires of every message ----
 
 namespace {
@@ -506,4 +668,35 @@ TEST(every_message_type_satisfies_the_wire_contract) {
     for (const auto& h : req.headers) key |= h.first == "x-immutable-publishable-key" && h.second == "pk_test";
     CHECK_TRUE(key);
   }
+}
+
+TEST(session_pause_timeout_is_configurable_and_defaults_to_unitys_thirty_seconds) {
+  CHECK_EQ(Config().session_pause_timeout_seconds, 30);
+  Rig r;
+  Config c = r.Make(ConsentLevel::kAnonymous);
+  c.session_pause_timeout_seconds = 120;
+  CHECK_TRUE(r.client.Init(c).ok);
+  r.client.OnPause();
+  r.clock.AdvanceSeconds(100);
+  r.client.OnResume();  // under the custom timeout: same session
+  r.client.OnPause();
+  r.clock.AdvanceSeconds(121);
+  r.client.OnResume();
+  CHECK_EQ(Labels(r.Sent()), std::string("session_start,game_launch,first_launch,session_end,session_start"));
+}
+
+TEST(on_background_writes_buffered_events_to_disk_and_pauses_the_session) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::NetworkError("offline"); };  // the OS may stop us before a send ends
+  r.client.Track("late_event");
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(0));  // still only in memory
+  r.client.OnBackground();
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(4));  // session_start, game_launch, first_launch, late_event
+  CHECK_TRUE(!r.http.requests.empty());               // and a send was attempted
+  r.clock.AdvanceSeconds(31);
+  r.client.OnResume();
+  r.http.requests.clear();  // drop the failed attempt, which also carried these events
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+  CHECK_EQ(Labels(r.Sent()), std::string("session_start,game_launch,first_launch,late_event,session_end,session_start"));
 }

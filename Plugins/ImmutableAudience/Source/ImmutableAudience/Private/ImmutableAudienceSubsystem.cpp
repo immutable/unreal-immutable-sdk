@@ -8,6 +8,10 @@
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
 #include "DeepLinkCapture.h"
+#include "DeviceInfo.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Misc/CoreMisc.h"
 #include "Async/Async.h"
 #include "ImmutableAudienceCore/Distribution.h"
 #include "OnlineSubsystem.h"
@@ -27,6 +31,8 @@ namespace core = imtbl::audience;
 
 struct UImmutableAudienceSubsystem::FImpl
 {
+	explicit FImpl(const FString& StoreSubDir) : Files(StoreSubDir) {}
+
 	FUnrealClock Clock;
 	FUnrealIdGenerator Ids;
 	FUnrealFileStore Files;
@@ -113,10 +119,40 @@ FString PluginVersion()
 }
 } // namespace
 
+bool UImmutableAudienceSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	if (IsRunningDedicatedServer() || IsRunningCommandlet())
+	{
+		return false;
+	}
+	// GIsEditor is true in the editor and in PIE, false in a packaged game or a -game launch.
+	if (GIsEditor && !GetDefault<UImmutableAudienceSettings>()->bEnableInEditor)
+	{
+		return false;
+	}
+	return true;
+}
+
 void UImmutableAudienceSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	Impl = MakeShared<FImpl>();
+	// Several PIE clients share one process and one Saved/ folder: give each its own files.
+	FString StoreSubDir;
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (const FWorldContext* Context = GameInstance->GetWorldContext())
+		{
+			if (Context->WorldType == EWorldType::PIE)
+			{
+				StoreSubDir = FString::Printf(TEXT("ImmutableAudiencePIE/%d"), Context->PIEInstance);
+			}
+		}
+	}
+	Impl = MakeShared<FImpl>(StoreSubDir);
 	BindLifecycle();
 
 	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
@@ -213,6 +249,7 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;
 	Config.flush_size = Settings->FlushSize;
 	Config.base_url = ToStd(Settings->BaseUrl);
+	Config.session_pause_timeout_seconds = Settings->SessionPauseTimeoutSeconds;
 	Config.autocapture_first_launch = Settings->bTrackFirstLaunch;
 	Config.autocapture_app_updated = Settings->bTrackAppUpdated;
 	if (Settings->bEnableMobileAttribution)
@@ -223,10 +260,13 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
 
-	// Mirrors the Unity SDK's launch context. PENDING BACKEND CONFIRMATION: "engine_version".
-	Config.launch_properties.Set("platform", ToStd(FString(FPlatformProperties::IniPlatformName())));
+	// Mirrors the Unity SDK's launch properties and message context. PENDING BACKEND CONFIRMATION: "engine_version".
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
-	Config.launch_properties.Set("engine_version", ToStd(FEngineVersion::Current().ToString(EVersionComponent::Patch)));
+	CollectDeviceContext(Config.context, Config.launch_properties);
+	for (const TPair<FString, FString>& Override : Settings->ContextOverrides)
+	{
+		Config.context.Set(ToStd(Override.Key), ToStd(Override.Value));
+	}
 
 	TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
 	Config.on_error = [Weak](const core::AudienceError& E)
@@ -261,6 +301,11 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 bool UImmutableAudienceSubsystem::IsInitialized() const
 {
 	return Impl.IsValid() && Impl->Client.initialized();
+}
+
+FString UImmutableAudienceSubsystem::GetSessionId() const
+{
+	return Impl.IsValid() ? FromStd(Impl->Client.SessionId()) : FString();
 }
 
 bool UImmutableAudienceSubsystem::Track(const FString& EventName, const TMap<FString, FString>& Properties)
@@ -477,14 +522,18 @@ void UImmutableAudienceSubsystem::Flush()
 
 void UImmutableAudienceSubsystem::BindLifecycle()
 {
-	// Desktop focus changes and mobile background/foreground both pause and resume the
-	// session. Pause and Resume are idempotent, so overlapping signals are harmless.
+	// Like Unity: desktop pauses on focus loss only (an alt-tab must not roll the session on mobile, where focus
+	// events also fire for the keyboard and notifications); mobile pauses on background only.
+#if PLATFORM_IOS || PLATFORM_ANDROID
+	// The OS may kill a backgrounded app without any further callback, so write the queue to disk and start a send now.
+	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleBackground);
+	ForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
+#else
 	PauseHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
 	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
-	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
-	ForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
-	// Mobile can be killed without Deinitialize; persist what we have. The accessor replaces the public delegate
-	// member, which 5.5 deprecates and 5.8 removes.
+#endif
+	// Best effort only: mobile does not reliably deliver this, which is why background persists the queue itself. The
+	// accessor replaces the public delegate member, which 5.5 deprecates and 5.8 removes.
 	TerminateHandle = FCoreDelegates::GetApplicationWillTerminateDelegate().AddLambda(
 		[this]()
 		{
@@ -497,6 +546,7 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 
 void UImmutableAudienceSubsystem::UnbindLifecycle()
 {
+	// Removing a handle that was never added is a no-op.
 	FCoreDelegates::ApplicationWillDeactivateDelegate.Remove(PauseHandle);
 	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ResumeHandle);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
@@ -509,6 +559,14 @@ void UImmutableAudienceSubsystem::HandlePause()
 	if (Impl.IsValid())
 	{
 		Impl->Client.OnPause();
+	}
+}
+
+void UImmutableAudienceSubsystem::HandleBackground()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Client.OnBackground();
 	}
 }
 

@@ -26,7 +26,7 @@ void Session::Resume() {
   paused_at_.reset();
   if (pause < std::chrono::system_clock::duration::zero()) pause = {};  // clock rewind
   accumulated_pause_ += pause;
-  if (pause > kPauseTimeout) {
+  if (pause > pause_timeout_) {
     End(paused_at);
     Start();
   }

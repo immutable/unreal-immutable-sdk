@@ -1,5 +1,10 @@
 #include "ImmutableAudienceCore/Stores.h"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+
+#include "ImmutableAudienceCore/Constants.h"
 #include "Strings.h"
 
 namespace imtbl::audience {
@@ -19,6 +24,41 @@ std::optional<ConsentLevel> ConsentStore::Load() {
   if (text == "1") return ConsentLevel::kAnonymous;
   if (text == "2") return ConsentLevel::kFull;
   return std::nullopt;
+}
+
+std::string ConsentSyncStore::Add(const std::string& body) {
+  using namespace std::chrono;
+  const long long micros = duration_cast<microseconds>(clock_.NowUtc().time_since_epoch()).count();
+  char name[48];
+  std::snprintf(name, sizeof name, "%020lld_%06llu.json", micros < 0 ? 0 : micros, seq_++);
+  return files_.WriteAtomic(std::string(kConsentSyncDir) + "/" + name, body) ? name : std::string();
+}
+
+std::vector<ConsentSyncStore::Pending> ConsentSyncStore::Load() {
+  using namespace std::chrono;
+  const long long now = duration_cast<microseconds>(clock_.NowUtc().time_since_epoch()).count();
+  const long long oldest = now - duration_cast<microseconds>(hours(24 * kStaleEventDays)).count();
+  std::vector<std::string> names = files_.List(kConsentSyncDir);
+  std::sort(names.begin(), names.end());
+  std::vector<Pending> out;
+  for (const auto& n : names) {
+    if (n.size() < 6 || n.compare(n.size() - 5, 5, ".json") != 0) continue;  // also skips leftover .tmp files
+    std::string body;
+    Value v;
+    const std::string path = std::string(kConsentSyncDir) + "/" + n;
+    const bool ok = files_.ReadAll(path, &body) && Value::Parse(body, &v) && v.IsObject() && v.Find("status") &&
+                    std::strtoll(n.c_str(), nullptr, 10) >= oldest;
+    if (ok) {
+      out.push_back({n, std::move(body)});
+    } else {
+      files_.Remove(path);
+    }
+  }
+  return out;
+}
+
+void ConsentSyncStore::Remove(const std::string& name) {
+  if (!name.empty()) files_.Remove(std::string(kConsentSyncDir) + "/" + name);
 }
 
 std::string IdentityStore::Peek() {

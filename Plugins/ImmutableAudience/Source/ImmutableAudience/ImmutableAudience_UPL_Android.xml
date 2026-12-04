@@ -48,9 +48,10 @@
     </if>
   </androidManifestUpdates>
 
-  <!-- Deep-link capture: reads the launch intent's data in onCreate and onResume and passes a changed URL to C++.
-       onResume only sees a link that arrived through getIntent(); a link delivered with onNewIntent is missed unless
-       the engine calls setIntent. Never built in an engine. -->
+  <!-- Deep-link capture: reads the launch intent's data in onCreate, onResume and onNewIntent and passes a changed URL
+       to C++. The engine's onNewIntent calls setIntent first, so getIntent() already holds the warm link. The
+       onNewIntent hook (gameActivityOnNewIntentAdditions) was confirmed in the 5.8.4 GameActivity.java.template only;
+       an engine without it ignores the section and falls back to onResume. Never built in an engine. -->
   <gameActivityClassAdditions>
     <if condition="CaptureLinks">
       <true>
@@ -96,4 +97,14 @@
       </true>
     </if>
   </gameActivityOnResumeAdditions>
+
+  <gameActivityOnNewIntentAdditions>
+    <if condition="CaptureLinks">
+      <true>
+        <insert>
+          audienceCheckIntent();
+        </insert>
+      </true>
+    </if>
+  </gameActivityOnNewIntentAdditions>
 </root>

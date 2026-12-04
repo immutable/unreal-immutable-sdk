@@ -12,7 +12,8 @@ struct TransportRig {
   std::vector<AudienceError> errors;
   EventQueue queue{files, clock, ids, 20};
   Transport transport{queue, http, clock, "https://example.test/v1/audience/messages", "pk_test",
-                      [this](const AudienceError& e) { errors.push_back(e); }};
+                      [this](const AudienceError& e) { errors.push_back(e); }, [this] { return unit; }};
+  double unit = 0.5;  // jitter factor 1.0 unless a test says otherwise
 
   void Fill(int n) {
     for (int i = 0; i < n; ++i) {
@@ -72,10 +73,10 @@ TEST(transport_reports_partially_rejected_batches_but_deletes_them) {
 TEST(transport_drops_batch_on_4xx_and_surfaces_the_server_reason) {
   TransportRig r;
   r.Fill(1);
-  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(401, "unknown publishable key"); };
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(400, "bad field"); };
   CHECK_TRUE(r.Send());
   CHECK_EQ(r.queue.DiskCount(), std::size_t(0));
-  CHECK_EQ(r.errors[0].message, std::string("Batch rejected with 401: unknown publishable key"));
+  CHECK_EQ(r.errors[0].message, std::string("Batch rejected with 400: bad field"));
   CHECK_TRUE(!r.transport.InBackoffWindow());
 }
 
@@ -151,4 +152,101 @@ TEST(retry_after_parser_accepts_only_delta_seconds) {
   CHECK_EQ(ParseRetryAfterSeconds("-3"), -1LL);
   CHECK_EQ(ParseRetryAfterSeconds("1.5"), -1LL);
   CHECK_EQ(ParseRetryAfterSeconds("99999999999"), -1LL);
+}
+
+TEST(transport_backoff_is_jittered_by_plus_or_minus_25_percent) {
+  for (double unit : {0.0, 0.5, 0.999999}) {
+    TransportRig r;
+    r.unit = unit;
+    r.Fill(1);
+    r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(503); };
+    const auto before = r.clock.now;
+    r.Send();
+    CHECK_EQ(r.transport.BackoffMs(), 5000);  // the schedule itself is unchanged
+    const auto wait = std::chrono::duration_cast<std::chrono::milliseconds>(*r.transport.NextAttemptAt() - before).count();
+    CHECK_TRUE(wait >= 3750 && wait <= 6250);
+    if (unit == 0.0) CHECK_EQ(wait, 3750LL);
+    if (unit == 0.5) CHECK_EQ(wait, 5000LL);
+  }
+  CHECK_EQ(Jittered(std::chrono::milliseconds(60000), 0.0).count(), 45000LL);
+  CHECK_EQ(Jittered(std::chrono::milliseconds(60000), 5.0).count(), 75000LL);  // clamped
+  const double u = RandomUnit();
+  CHECK_TRUE(u >= 0.0 && u < 1.0);
+}
+
+TEST(transport_treats_408_like_429) {
+  TransportRig r;
+  r.Fill(1);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(408, "", "7"); };
+  const auto before = r.clock.now;
+  r.Send();
+  CHECK_EQ(r.queue.DiskCount(), std::size_t(1));
+  CHECK_TRUE(r.errors.empty());
+  CHECK_TRUE(*r.transport.NextAttemptAt() == before + std::chrono::seconds(7));
+  r.clock.AdvanceSeconds(8);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(408); };
+  r.Send();  // no Retry-After: the schedule
+  CHECK_EQ(r.queue.DiskCount(), std::size_t(1));
+  CHECK_EQ(r.transport.BackoffMs(), 10000);  // the Retry-After wait counted as the first failure
+}
+
+TEST(transport_keeps_the_queue_on_401_and_403_and_backs_off) {
+  for (int status : {401, 403}) {
+    TransportRig r;
+    r.Fill(2);
+    r.http.handler = [status](const HttpRequest&) { return FakeHttp::Status(status, "no"); };
+    CHECK_TRUE(r.Send());
+    CHECK_EQ(r.queue.DiskCount(), std::size_t(2));
+    CHECK_TRUE(r.transport.InBackoffWindow());
+    CHECK_TRUE(r.errors[0].code == ErrorCode::kFlushFailed);
+    // Fixing the key later delivers the same events.
+    r.clock.AdvanceSeconds(10);
+    r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+    r.Send();
+    CHECK_EQ(r.queue.DiskCount(), std::size_t(0));
+  }
+}
+
+TEST(transport_halves_the_batch_on_413_down_to_one_event_then_drops_it) {
+  TransportRig r;
+  r.Fill(8);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(413); };
+  std::vector<std::size_t> sizes;
+  for (int i = 0; i < 5; ++i) {
+    r.Send();
+    Value body;
+    Value::Parse(r.http.requests.back().body, &body);
+    sizes.push_back(body.Find("messages")->AsArray()->size());
+    CHECK_TRUE(!r.transport.InBackoffWindow());  // 413 retries at once
+  }
+  CHECK_EQ(sizes[0], std::size_t(8));
+  CHECK_EQ(sizes[1], std::size_t(4));
+  CHECK_EQ(sizes[2], std::size_t(2));
+  CHECK_EQ(sizes[3], std::size_t(1));
+  CHECK_EQ(sizes[4], std::size_t(1));
+  CHECK_EQ(r.queue.DiskCount(), std::size_t(6));  // only the two single oversized events were dropped
+  CHECK_TRUE(r.errors.back().code == ErrorCode::kValidationRejected);
+  // Successes grow the limit back.
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
+  r.Send();
+  CHECK_EQ(r.transport.BatchLimit(), std::size_t(2));
+}
+
+TEST(transport_drops_the_batch_on_permanent_statuses_but_not_on_other_5xx) {
+  for (int status : {400, 404, 410, 422, 501, 505}) {
+    TransportRig r;
+    r.Fill(1);
+    r.http.handler = [status](const HttpRequest&) { return FakeHttp::Status(status); };
+    r.Send();
+    CHECK_EQ(r.queue.DiskCount(), std::size_t(0));
+    CHECK_TRUE(!r.transport.InBackoffWindow());
+  }
+  for (int status : {500, 502, 503, 504}) {
+    TransportRig r;
+    r.Fill(1);
+    r.http.handler = [status](const HttpRequest&) { return FakeHttp::Status(status); };
+    r.Send();
+    CHECK_EQ(r.queue.DiskCount(), std::size_t(1));
+    CHECK_TRUE(r.transport.InBackoffWindow());
+  }
 }

@@ -46,6 +46,28 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	FString BaseUrl;
 
+	/**
+	 * A pause (desktop focus loss, mobile background) longer than this many seconds ends the session on resume and starts a
+	 * new one. 30 matches the Unity SDK, where it is fixed.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
+	int32 SessionPauseTimeoutSeconds = 30;
+
+	/**
+	 * Extra or replacement members of every message's "context", for example a timezone you want reported as is. Applied
+	 * after the automatic userAgent, timezone, locale and screen.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	TMap<FString, FString> ContextOverrides;
+
+	/**
+	 * Run in the editor and Play In Editor. Off by default so editor sessions never reach your dashboards (the SDK does not
+	 * start at all). Dedicated servers and commandlets never run it. With this on, every PIE client gets its own queue,
+	 * identity and consent files under Saved/ImmutableAudiencePIE/, so two clients never share state.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	bool bEnableInEditor = false;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	bool bTrackFirstLaunch = true;
 

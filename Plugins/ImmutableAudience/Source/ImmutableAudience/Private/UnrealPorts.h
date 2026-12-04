@@ -36,7 +36,8 @@ public:
 class FUnrealFileStore final : public imtbl::audience::IFileStore
 {
 public:
-	FUnrealFileStore();
+	/** SubDir isolates one instance (PIE client N) from the others: it becomes the root under Saved/. Empty = Saved/. */
+	explicit FUnrealFileStore(const FString& SubDir = FString());
 	bool ReadAll(const std::string& Path, std::string* Out) override;
 	bool WriteAtomic(const std::string& Path, const std::string& Data) override;
 	bool Remove(const std::string& Path) override;

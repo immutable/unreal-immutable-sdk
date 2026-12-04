@@ -22,13 +22,29 @@ public class ImmutableAudience : ModuleRules
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutableAudience", "Private"));
 
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
-		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings" });  // OnlineSubsystem: Steam detection and ID only
+		// OnlineSubsystem: Steam detection and ID only. It stays a hard dependency: see "Dependencies" in the README.
+		// ApplicationCore: screen size and DPI for the device context (DeviceInfo.cpp).
+		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore" });
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
 		{
 			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
 			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
 			PrivateDependencyModuleNames.Add("Launch");  // FIOSCoreDelegates::OnOpenURL (deep-link capture)
+
+			// Privacy manifest. Two variants, as in the Unity SDK: the attribution one (IDFA, tracking domain) when the
+			// project turns Enable Mobile Attribution on, the base one otherwise. Both files are named
+			// PrivacyInfo.xcprivacy, so each sits in its own folder. NOT VERIFIED on a real iOS build: see "iOS privacy
+			// manifest" in the README for how to check that the file lands in the .app, and the fallback.
+			bool bAttribution = false;
+			if (Target.ProjectFile != null)
+			{
+				ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Target.ProjectFile), Target.Platform);
+				GameConfig.GetBool("/Script/ImmutableAudience.ImmutableAudienceSettings", "bEnableMobileAttribution", out bAttribution);
+			}
+			string Manifest = Path.Combine(PluginDirectory, "Resources", "PrivacyManifest", bAttribution ? "Attribution" : "Base", "PrivacyInfo.xcprivacy");
+			// The empty subfolder puts the file at the root of the .app, where iOS looks for it.
+			AdditionalBundleResources.Add(new ModuleRules.BundleResource(Manifest, ""));
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android)
 		{

@@ -31,7 +31,8 @@ const char* const kPurchase[] = {"currency", "value"};
 const char* const kProgression[] = {"status"};
 const char* const kResource[] = {"flow", "currency", "amount"};
 const char* const kAchievement[] = {"achievement_id", "achievement_name"};
-const char* const kMilestone[] = {"name"};
+// "milestone_name", not "name": the backend reads a bare "name" property as the player's name.
+const char* const kMilestone[] = {"milestone_name"};
 
 }  // namespace
 
@@ -96,7 +97,7 @@ Result AchievementUnlockedEvent::Build(Event* out) const {
 Result MilestoneReachedEvent::Build(Event* out) const {
   if (name.empty()) return Result::Fail("MilestoneReached.name must not be empty");
   Event e{"milestone_reached"};
-  e.properties.Set("name", name);
+  e.properties.Set("milestone_name", name);
   *out = std::move(e);
   return Result::Ok();
 }

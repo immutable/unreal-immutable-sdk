@@ -28,6 +28,8 @@ class IMMUTABLEAUDIENCE_API UImmutableAudienceSubsystem : public UGameInstanceSu
 	GENERATED_BODY()
 
 public:
+	/** False for dedicated servers and commandlets, and for the editor and PIE unless Enable In Editor is on. GetSubsystem then returns null. */
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
@@ -47,6 +49,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	bool IsInitialized() const;
+
+	/** The current session id, empty at consent None or before Init. The SDK starts and ends sessions itself. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	FString GetSessionId() const;
 
 	/** Sends a custom event. Values are strings; use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
@@ -83,6 +89,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName);
 
+	/** Sent as the property milestone_name (a bare "name" would be read as the player's name). */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackMilestoneReached(const FString& Name);
 
@@ -138,6 +145,7 @@ private:
 	void UnbindLifecycle();
 	void HandlePause();
 	void HandleResume();
+	void HandleBackground();
 
 	struct FImpl;
 	TSharedPtr<FImpl> Impl;

@@ -1,6 +1,7 @@
 #include "ImmutableAudienceCore/Transport.h"
 
 #include <algorithm>
+#include <random>
 
 #include "ImmutableAudienceCore/Constants.h"
 
@@ -49,6 +50,16 @@ std::string FormatHttpError(const char* prefix, int status, const std::string& b
 
 }  // namespace
 
+double RandomUnit() {
+  static std::mt19937_64 gen{std::random_device{}()};
+  return std::uniform_real_distribution<double>(0.0, 1.0)(gen);
+}
+
+std::chrono::milliseconds Jittered(std::chrono::milliseconds base, double unit) {
+  unit = std::min(1.0, std::max(0.0, unit));
+  return std::chrono::milliseconds(static_cast<long long>(static_cast<double>(base.count()) * (0.75 + 0.5 * unit)));
+}
+
 long long ParseRetryAfterSeconds(const std::string& header) {
   if (header.empty()) return -1;
   long long v = 0;
@@ -72,7 +83,7 @@ int Transport::BackoffMs() const {
 }
 
 void Transport::SendBatch(std::size_t max_count, Done done) {
-  const std::vector<std::string> batch = queue_.ReadBatch(max_count);
+  const std::vector<std::string> batch = queue_.ReadBatch(std::min(max_count, batch_limit_));
   if (batch.empty()) {
     done(false);
     return;
@@ -116,6 +127,7 @@ void Transport::Handle(const std::vector<std::string>& batch, const HttpResponse
     auto rejections = RejectionsFromBody(r.body, &rejected);
     queue_.Delete(batch);
     ResetBackoff();
+    batch_limit_ = std::min<std::size_t>(batch_limit_ * 2, kMaxBatchSize);
     const long long count = std::max<long long>(rejected, static_cast<long long>(rejections.size()));
     if (count > 0) {
       Notify(ErrorCode::kValidationRejected,
@@ -125,7 +137,21 @@ void Transport::Handle(const std::vector<std::string>& batch, const HttpResponse
     }
     return;
   }
-  if (r.status == 429) {
+  if (r.status == 413) {
+    if (batch.size() > 1) {
+      batch_limit_ = std::max<std::size_t>(1, batch.size() / 2);  // kept; the caller sends again at once
+      return;
+    }
+    queue_.Delete(batch);  // one event alone is too large: it can never be sent
+    Notify(ErrorCode::kValidationRejected, FormatHttpError("Event dropped, too large", r.status, r.body));
+    return;
+  }
+  if (r.status == 401 || r.status == 403) {
+    RecordFailure();
+    Notify(ErrorCode::kFlushFailed, FormatHttpError("Unauthorized (check the publishable key), will retry", r.status, r.body));
+    return;
+  }
+  if (r.status == 408 || r.status == 429) {
     const long long secs = ParseRetryAfterSeconds(r.retry_after);
     if (secs >= 0) {
       ++consecutive_failures_;
@@ -135,7 +161,8 @@ void Transport::Handle(const std::vector<std::string>& batch, const HttpResponse
     }
     return;
   }
-  if (r.status >= 400 && r.status < 500) {
+  // 501 and 505 will never succeed on retry; the other 5xx codes are transient.
+  if ((r.status >= 400 && r.status < 500) || r.status == 501 || r.status == 505) {
     long long ignored = 0;
     auto rejections = RejectionsFromBody(r.body, &ignored);
     queue_.Delete(batch);
@@ -151,7 +178,7 @@ void Transport::RecordFailure() {
   const TimePoint now = clock_.NowUtc();
   if (next_attempt_ && now < *next_attempt_) return;  // inside a prior window; don't compound
   ++consecutive_failures_;
-  next_attempt_ = now + std::chrono::milliseconds(BackoffMs());
+  next_attempt_ = now + Jittered(std::chrono::milliseconds(BackoffMs()), jitter_());
 }
 
 void Transport::ResetBackoff() {

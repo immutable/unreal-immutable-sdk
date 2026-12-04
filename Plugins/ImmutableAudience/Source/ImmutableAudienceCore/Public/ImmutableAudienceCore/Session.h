@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "ImmutableAudienceCore/Constants.h"
 #include "ImmutableAudienceCore/Ports.h"
 #include "ImmutableAudienceCore/Value.h"
 
@@ -19,9 +20,11 @@ class Session {
                                      std::optional<TimePoint> timestamp)>;
 
   static constexpr std::chrono::seconds kHeartbeatInterval{60};
-  static constexpr std::chrono::seconds kPauseTimeout{30};  // longer pauses roll the session
 
-  Session(IClock& clock, IIdGenerator& ids, TrackFn track) : clock_(clock), ids_(ids), track_(std::move(track)) {}
+  // A pause longer than pause_timeout rolls the session.
+  Session(IClock& clock, IIdGenerator& ids, TrackFn track,
+          std::chrono::seconds pause_timeout = std::chrono::seconds(kDefaultPauseTimeoutSeconds))
+      : clock_(clock), ids_(ids), track_(std::move(track)), pause_timeout_(pause_timeout) {}
 
   void Start();
   void Pause();
@@ -39,6 +42,7 @@ class Session {
   IClock& clock_;
   IIdGenerator& ids_;
   TrackFn track_;
+  std::chrono::seconds pause_timeout_;
   std::string id_;
   TimePoint start_{}, last_heartbeat_{};
   std::optional<TimePoint> paused_at_;

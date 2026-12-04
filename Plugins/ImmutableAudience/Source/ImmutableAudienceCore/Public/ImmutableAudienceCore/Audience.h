@@ -76,6 +76,9 @@ class Client {
   void Tick();
   void OnPause();
   void OnResume();
+  // Mobile background: pauses the session, writes buffered events to disk and starts a send, because the OS may
+  // kill the app before it returns. Pair with OnResume.
+  void OnBackground();
 
   // For tests and diagnostics.
   std::size_t QueuedOnDisk() { return queue_ ? queue_->DiskCount() : 0; }
@@ -83,6 +86,7 @@ class Client {
  private:
   struct ConsentSync {
     std::string body;
+    std::string file;  // name in ConsentSyncStore, empty if it could not be persisted
     int attempt = 0;
     std::optional<std::chrono::system_clock::time_point> next_at;
     bool in_flight = false;
@@ -101,6 +105,7 @@ class Client {
   void FinishFlush();
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
   void TickConsentSync();
+  void SendConsentSync(const std::shared_ptr<ConsentSync>& sync);
   std::unique_ptr<Session> MakeSession();
 
   Deps d_;
@@ -111,6 +116,7 @@ class Client {
   std::optional<IdentityType> identity_type_;
 
   std::unique_ptr<ConsentStore> consent_store_;
+  std::unique_ptr<ConsentSyncStore> consent_sync_store_;
   std::unique_ptr<IdentityStore> identity_;
   std::unique_ptr<EventQueue> queue_;
   std::unique_ptr<Attribution> attribution_;
@@ -128,6 +134,7 @@ class Client {
   bool in_flight_ = false;
   bool more_pending_ = false;
   std::chrono::system_clock::time_point last_drain_{}, next_send_{};
+  std::function<double()> jitter_;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
