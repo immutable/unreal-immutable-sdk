@@ -49,7 +49,7 @@ Not ported: session-activity tracking (`im_addSessionActivity` is a no-op), `im_
 
 Tests: `sh Tests/passport/run_local.sh`, or CMake (`cmake -S Tests/passport -B build -G Ninja && cmake --build build && ctest --test-dir build`; verified on macOS). 66 tests; clean under ASan and UBSan.
 
-`Tools/passport-harness` runs the real core from a terminal against the live **sandbox** services, to find out whether the Magic TEE, relayer and guardian accept a native caller. See its README.
+`Tools/passport-harness` runs the real core from a terminal against the live **sandbox** services, to find out whether the Magic TEE, relayer and guardian accept a native caller. See its readme.
 
 ## Unreal module (`ImmutablePassport`, never compiled)
 

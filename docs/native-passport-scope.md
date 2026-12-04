@@ -83,7 +83,7 @@ Engineer-weeks for one engineer who knows Unreal and mobile native, AI-assisted.
 | 1 | M1 core: PKCE, token exchange, refresh, token model, tests | 2 to 3 |
 | 2 | M1 platform: secure storage x4, harden the four login sessions, Unreal glue, API parity, device testing | 3 to 5 |
 | 3 | M2 core: crypto + golden vectors, TEE/guardian/relayer/RPC clients, provider (send, sign, register, deploy) | 4 to 6 |
-| 4 | M2 Unreal glue, sample, sandbox E2E, migration notes | 2 to 3 |
+| 4 | M2 Unreal glue, sample, sandbox end-to-end, migration notes | 2 to 3 |
 | 5 | Security review fixes, docs, release | 2 to 3 |
 | | **Total, desktop and mobile, no consoles** | **14 to 21** |
 

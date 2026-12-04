@@ -20,8 +20,8 @@ v2 replaces the single JavaScript-bridge plugin of v1 with two native plugins an
 
 | Path | What it is |
 | --- | --- |
-| `Plugins/ImmutableAudience` | Audience analytics and attribution. Native C++, no embedded browser. See its [README](Plugins/ImmutableAudience/README.md). |
-| `Plugins/ImmutablePassport` | Native Passport sign-in and zkEVM wallet, no embedded browser. **Work in progress, not usable yet.** See its [README](Plugins/ImmutablePassport/README.md) and the [plan](docs/native-passport-scope.md). |
+| `Plugins/ImmutableAudience` | Audience analytics and attribution. Native C++, no embedded browser. See its [Readme](Plugins/ImmutableAudience/README.md). |
+| `Plugins/ImmutablePassport` | Native Passport sign-in and zkEVM wallet, no embedded browser. **Work in progress, not usable yet.** See its [Readme](Plugins/ImmutablePassport/README.md) and the [plan](docs/native-passport-scope.md). |
 | `Samples/ImmutableSample` | Empty C++ host project used to compile the plugins and run their Automation tests. |
 | `Tools/passport-harness` | Manual macOS harness that runs the Passport core against the live sandbox. |
 | `Tests/` | Engine-free tests for the Audience and Passport cores. See [Tests/README.md](Tests/README.md). |
@@ -35,14 +35,14 @@ folder, or use the release zips.
 
 ### Prerequisites
 
-- git
+- Git
 - Unreal Engine installed from the Epic Games Launcher or built from the source code. Supported versions: **5.5 to 5.8** (see [docs/supported-versions.md](docs/supported-versions.md)).
 - Microsoft Visual Studio. It is crucial to have a compatible version of Visual Studio installed. Please refer to the official documentation of Unreal Engine.
 
 ### Getting Started
 
 1. Copy `Plugins/<name>` into a project's `Plugins/` folder, or open `Samples/ImmutableSample`, an empty C++ project that
-   enables both plugins (link `Plugins` into it first, see its README).
+   enables both plugins (link `Plugins` into it first, see its readme).
 2. The engine-free cores build and test without Unreal: `sh Tests/core/run_local.sh` and `sh Tests/passport/run_local.sh`.
 3. How CI works, and what is not yet automated: [docs/ci.md](docs/ci.md).
 

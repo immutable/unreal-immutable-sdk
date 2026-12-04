@@ -42,4 +42,4 @@ them is assumed to match, not confirmed. Epic's documentation is blocked in the 
 ## When the range changes
 
 CI builds only the oldest and newest supported engine (an API that works on both almost always works in between, and each extra version is a slow, large job). Update this file, the `UE_VERSIONS` default in `.github/workflows/unreal-build.yml`, `EngineAssociation` in
-`Samples/ImmutableSample/ImmutableSample.uproject` (the oldest version), and the README line.
+`Samples/ImmutableSample/ImmutableSample.uproject` (the oldest version), and the readme line.

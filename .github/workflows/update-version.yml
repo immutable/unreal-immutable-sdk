@@ -30,11 +30,17 @@ jobs:
 
     - name: Check team membership
       id: check_team
+      env:
+        ACTOR: ${{ github.actor }}
+        GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
+      run: ./.github/scripts/check_team_membership.sh "$ACTOR"
+
+    - name: Require SDK team membership
+      env:
+        ACTOR: ${{ github.actor }}
+        IS_MEMBER: ${{ steps.check_team.outputs.IS_MEMBER }}
       run: |
-        ./.github/scripts/check_team_membership.sh "${{ github.actor }}" "${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}"
-        # shellcheck disable=SC1090
-        source "$GITHUB_ENV"
-        echo "${{ github.actor }} is a member of the SDK team: $IS_MEMBER"
+        echo "$ACTOR is a member of the SDK team: $IS_MEMBER"
         if [[ "$IS_MEMBER" != "true" ]]; then
           echo "Not a member of the SDK team, skipping update"
           exit 1
@@ -42,10 +48,11 @@ jobs:
 
     - name: Replace engine sdk version string
       id: replace_engine_sdk_version
+      env:
+        UPGRADE_TYPE: ${{ github.event.inputs.upgrade_type }}
+        MARK_AS_ALPHA: ${{ github.event.inputs.mark_as_alpha }}
       run: |
         FILE=./VERSION
-        UPGRADE_TYPE=${{ github.event.inputs.upgrade_type }}
-        MARK_AS_ALPHA=${{ github.event.inputs.mark_as_alpha }}
     
         RAW_VERSION=$(tr -d '\r\n ' < $FILE)
         VERSION=$(echo "$RAW_VERSION" | grep -oP '^[0-9]+\.[0-9]+\.[0-9]+')

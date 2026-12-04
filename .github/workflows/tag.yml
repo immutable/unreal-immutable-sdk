@@ -28,11 +28,11 @@ jobs:
 
           version=$(echo "$version" | tr -d '\r\n')
           
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Create Tag
         uses: negz/create-tag@39bae1e0932567a58c20dea5a1a0d18358503320 # v1
         with:
-          version: "v${{ env.VERSION }}"
-          message: "Version ${{ env.VERSION }}"
+          version: "v${{ steps.extract_version.outputs.version }}"
+          message: "Version ${{ steps.extract_version.outputs.version }}"
           token: ${{ secrets.GITHUB_TOKEN }}

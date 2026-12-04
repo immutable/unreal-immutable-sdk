@@ -69,7 +69,7 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
 
 ## Adding a new engine version
 
-1. Build and push the Linux image for the version (step 1 above). For macOS, zip the launcher
+1. Build and push the Linux image for the version (step 1 above). For macOS, ZIP the launcher
    install and push it as an OCI artifact (Sentry's `ue-oci-macos` workflow does this).
 2. Add the version to the layer-2 matrix and to the weekly custom-image workflow.
 3. Take the compiler and platform-SDK versions from Epic's release notes
@@ -87,4 +87,4 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
 
 ## Packaging
 
-`.github/scripts/package-plugin.sh <PluginName> [outdir]` builds a source-only, reproducible zip per plugin (no `Binaries`, `Intermediate` or `Saved`). Run twice on the same tree it gives byte-identical output. It is not yet wired into a release workflow, and Fab's submission rules have not been checked against the result.
+`.github/scripts/package-plugin.sh <PluginName> [outdir]` builds a source-only, reproducible ZIP per plugin (no `Binaries`, `Intermediate` or `Saved`). Run twice on the same tree it gives byte-identical output. It is not yet wired into a release workflow, and Fab's submission rules have not been checked against the result.

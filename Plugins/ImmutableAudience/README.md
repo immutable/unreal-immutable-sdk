@@ -9,7 +9,7 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency.
 
 ## Install
 
-Copy `Plugins/ImmutableAudience` into your project's `Plugins/` folder (or use a release zip),
+Copy `Plugins/ImmutableAudience` into your project's `Plugins/` folder (or use a release ZIP),
 then enable **Immutable Audience** in Edit > Plugins. A C++ project is not required.
 
 ## Set up

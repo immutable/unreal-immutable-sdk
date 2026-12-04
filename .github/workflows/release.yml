@@ -2,7 +2,7 @@
 name: 'Create Release'
 
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] only after Tag Release succeeds, and it checks out the default branch, not pull request code
     workflows: ["Tag Release"]
     types:
       - completed
@@ -27,7 +27,7 @@ jobs:
           fi
           version=$(echo "$version" | tr -d '\r\n')
           
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Build Changelog
         id: github_release
@@ -52,6 +52,6 @@ jobs:
       - name: Create Release
         uses: mikepenz/action-gh-release@7a1a2d94070db8d22681770f42cdb85a9c38d6ac # v3.1.0
         with:
-            tag_name: v${{ env.VERSION }}
+            tag_name: v${{ steps.extract_version.outputs.version }}
             body: |
               ${{steps.github_release.outputs.changelog}}

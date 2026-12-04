@@ -1,0 +1,5 @@
+[codespell]
+# ThirdParty is Unreal's folder name, "ue" is Unreal Engine, and the vendored XKCP code and test vectors hold hex
+# that looks like words.
+skip = ./Plugins/ImmutablePassport/Source/ImmutablePassportCore/ThirdParty,./Tests/passport/golden,.git
+ignore-words-list = ue,thirdparty,fo,abd,tru

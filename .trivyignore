@@ -1,0 +1,2 @@
+# Wallet.h ships Magic's public publishable key (the same value is in the TS SDK). Trivy mistakes it for a Stripe key.
+stripe-publishable-token
