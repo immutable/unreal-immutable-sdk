@@ -3,6 +3,7 @@
 #include "Engine/GameInstance.h"
 #include "GeneralProjectSettings.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/CommandLine.h"
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"

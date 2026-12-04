@@ -9,7 +9,7 @@
 using namespace ImmutableAudience;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreTest, "Immutable.Audience.Ports.FileStoreRoundTrip",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceFileStoreTest::RunTest(const FString&)
 {
 	FUnrealFileStore Files;
@@ -28,7 +28,7 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceIdTest, "Immutable.Audience.Ports.IdIsLowercaseUuid",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceIdTest::RunTest(const FString&)
 {
 	FUnrealIdGenerator Ids;

@@ -1,5 +1,7 @@
 #include "AttributionProviders.h"
 
+#include "CoreMinimal.h"
+
 #if PLATFORM_ANDROID
 
 #include "Android/AndroidApplication.h"

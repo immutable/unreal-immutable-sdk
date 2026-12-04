@@ -9,7 +9,7 @@
 using namespace ImmutablePassportPlatform;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassportSha256Test, "Immutable.Passport.Ports.Sha256KnownVector",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FPassportSha256Test::RunTest(const FString&)
 {
 	FUnrealHasher Hasher;
@@ -22,7 +22,7 @@ bool FPassportSha256Test::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassportRandomTest, "Immutable.Passport.Ports.RandomFillsAndDiffers",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FPassportRandomTest::RunTest(const FString&)
 {
 	FUnrealRandom Random;
@@ -34,7 +34,7 @@ bool FPassportRandomTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassportSecureStoreTest, "Immutable.Passport.Ports.SecureStoreRoundTrip",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FPassportSecureStoreTest::RunTest(const FString&)
 {
 	FUnrealSecureStore Store;
@@ -55,7 +55,7 @@ bool FPassportSecureStoreTest::RunTest(const FString&)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPassportStringRoundTripTest, "Immutable.Passport.Ports.Utf8RoundTrip",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FPassportStringRoundTripTest::RunTest(const FString&)
 {
 	const FString Text = TEXT("héllo 世界 \U0001F600");
