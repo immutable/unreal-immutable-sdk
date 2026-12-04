@@ -35,8 +35,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$JAVA_HOME_17_X64/bin:$PATH"  # preinstalled on ubuntu-latest
-          # Versions match the gradle lines in the two *_UPL_Android.xml files.
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH"  # the engine's Android tooling uses JDK 21
+          # Versions match the gradle lines in the two *_UPL_Android.xml files and docs/supported-versions.md.
           mkdir -p "$RUNNER_TEMP/libs" && cd "$RUNNER_TEMP/libs"
           fetch() { # group artifact version
             curl -fsSL "https://maven.google.com/$(echo "$1" | tr . /)/$2/$3/$2-$3.aar" -o "$2.aar"
@@ -46,7 +46,9 @@ jobs:
           fetch com.android.installreferrer installreferrer 2.2
           fetch com.google.android.gms play-services-ads-identifier 18.3.0
           fetch com.google.android.gms play-services-basement 18.9.0
-          ANDROID_JAR=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+          # Compile against the engine's minimum compile SDK (34), so newer-only APIs fail here. See docs/supported-versions.md.
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          test -f "$ANDROID_JAR" || { echo "android-34 platform missing on this runner" >&2; exit 1; }
           echo "Using $ANDROID_JAR"
           CP="$ANDROID_JAR"
           for j in "$PWD"/*.jar; do CP="$CP:$j"; done

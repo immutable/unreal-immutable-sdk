@@ -5,9 +5,9 @@ name: Unreal engine build and tests
 # This needs infrastructure that a plain GitHub-hosted runner does not have, so every job is switched on by a
 # repository variable. Nothing here fails a pull request until someone turns it on. See docs/ci.md for the setup.
 #   UE_CI_ENABLED = true       master switch
-#   UE_VERSION                 engine version for the Linux container, default 5.5
+#   UE_VERSIONS                JSON list of engine versions for the Linux container, default ["5.5","5.6","5.7","5.8"]
 #   UE_LINUX_RUNNER            runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
-#   UE_MAC_ROOT, UE_WIN_ROOT, UE_ANDROID_ROOT, UE_IOS_ROOT   engine install path on that self-hosted runner;
+#   UE_MAC_ROOT, UE_WIN_ROOT, UE_ANDROID_ROOT, UE_IOS_ROOT   engine install path on that self-hosted runner (one engine each; install 5.5, the oldest supported);
 #                              leave one unset to skip that platform
 # Secrets for the Linux container image: EPIC_GHCR_USER, EPIC_GHCR_TOKEN (a GitHub account linked to Epic, token with read:packages).
 on:
@@ -30,12 +30,16 @@ concurrency:
 
 jobs:
   linux:
-    name: Unreal / Linux (editor build + tests)
+    name: Unreal / Linux ${{ matrix.ue }} (editor build + tests)
     if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        ue: ${{ fromJSON(vars.UE_VERSIONS || '["5.5","5.6","5.7","5.8"]') }}
     container:
-      image: ghcr.io/epicgames/unreal-engine:dev-${{ vars.UE_VERSION || '5.5' }}
+      image: ghcr.io/epicgames/unreal-engine:dev-${{ matrix.ue }}
       credentials:
         username: ${{ secrets.EPIC_GHCR_USER }}
         password: ${{ secrets.EPIC_GHCR_TOKEN }}
@@ -53,7 +57,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: unreal-linux
+          name: unreal-linux-${{ matrix.ue }}
           path: ue-ci-out/automation.log
           if-no-files-found: ignore
 

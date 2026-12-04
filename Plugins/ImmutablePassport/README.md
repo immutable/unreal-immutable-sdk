@@ -1,5 +1,7 @@
 # Immutable Passport (native)
 
+Supports Unreal Engine 5.5 to 5.8. Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+
 Passport for Unreal (native, no webview): sign-in and the zkEVM wallet, with no webview. **Work in progress: not usable yet.** This replaces the v1 JS-bridge plugin, which is gone from this branch; v1 stays at its last release tag.
 
 Plan, design and open questions: [docs/native-passport-scope.md](../../docs/native-passport-scope.md).

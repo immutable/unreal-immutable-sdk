@@ -25,7 +25,7 @@ v2 replaces the single JavaScript-bridge plugin of v1 with two native plugins an
 | `Samples/ImmutableSample` | Empty C++ host project used to compile the plugins and run their Automation tests. |
 | `Tools/passport-harness` | Manual macOS harness that runs the Passport core against the live sandbox. |
 | `Tests/` | Engine-free tests for the Audience and Passport cores. See [Tests/README.md](Tests/README.md). |
-| `docs/` | Design notes and CI runbooks. |
+| `docs/` | Design notes, [supported versions](docs/supported-versions.md) and CI runbooks. |
 
 Installing by cloning this repository straight into a project's `Plugins/` folder no longer works,
 because the plugins moved one level down. Copy `Plugins/<name>` into your project's `Plugins/`
@@ -36,7 +36,7 @@ folder, or use the release zips.
 ### Prerequisites
 
 - git
-- Unreal Engine installed from the Epic Games Launcher or built from the source code. Make sure to check the list of currently supported Unreal Engine versions.
+- Unreal Engine installed from the Epic Games Launcher or built from the source code. Supported versions: **5.5 to 5.8** (see [docs/supported-versions.md](docs/supported-versions.md)).
 - Microsoft Visual Studio. It is crucial to have a compatible version of Visual Studio installed. Please refer to the official documentation of Unreal Engine.
 
 ### Getting Started

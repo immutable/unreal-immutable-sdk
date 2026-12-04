@@ -1,5 +1,7 @@
 # Immutable Audience for Unreal Engine
 
+Supports Unreal Engine 5.5 to 5.8. Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+
 > **Status:** alpha. APIs and behaviour may change between releases.
 
 Analytics and attribution for [Immutable Audience](https://docs.immutable.com/docs/products/audience).
