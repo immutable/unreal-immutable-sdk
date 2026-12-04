@@ -151,8 +151,14 @@ bool FUnrealSecureStore::Set(const std::string& Key, const std::string& Value)
 	const FString Temp = Path + TEXT(".tmp");
 	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
 	Files.CreateDirectoryTree(*FPaths::GetPath(Path));
-	// Write then move over the old file so a crash never leaves a torn token.
-	return FFileHelper::SaveArrayToFile(Blob, *Temp) && Files.MoveFile(*Path, *Temp);
+	// Write then move over the old file so a crash never leaves a torn token. MoveFile does not replace an
+	// existing file on Windows, so remove it first; the window between the two is the cost.
+	if (!FFileHelper::SaveArrayToFile(Blob, *Temp))
+	{
+		return false;
+	}
+	Files.DeleteFile(*Path);
+	return Files.MoveFile(*Path, *Temp);
 #elif PLATFORM_ANDROID
 	return AndroidKeystoreSet(Key, Value);
 #else
