@@ -1,17 +1,30 @@
 using System.IO;
 using UnrealBuildTool;
 
-// Unreal glue for ImmutablePassportCore. Never compiled in CI yet.
+// Unreal glue plus the engine-free core (Source/ImmutablePassportCore).
 public class ImmutablePassport : ModuleRules
 {
 	public ImmutablePassport(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		CppStandard = CppStandardVersion.Cpp17;
-		bUseUnity = false;
+		bUseUnity = false;  // anonymous-namespace helpers repeat across files
+		bEnableExceptions = false;  // the core is built with -fno-exceptions everywhere
 
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutablePassportCore" });
+		// One module, two source trees. The engine-free core (Source/ImmutablePassportCore) is compiled into this module
+		// instead of being its own module: a separate module becomes a separate shared library, and the core has
+		// no export macros (it is built as a static library by CMake).
+		PublicIncludePaths.AddRange(new[]
+		{
+			Path.Combine(ModuleDirectory, "ImmutablePassport", "Public"),
+			Path.Combine(ModuleDirectory, "ImmutablePassportCore", "Public"),
+		});
+		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutablePassport", "Private"));
+
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects" });
+		// Vendored XKCP (C, CC0): Keccak-256. See ThirdParty/xkcp/README.md.
+		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutablePassportCore", "ThirdParty", "xkcp"));
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)
 		{
@@ -33,7 +46,7 @@ public class ImmutablePassport : ModuleRules
 			// JNI helpers (FAndroidApplication) live in Launch. The UPL ships the Java side: Keystore store, Custom
 			// Tab login and the redirect activity.
 			PrivateDependencyModuleNames.Add("Launch");
-			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutablePassport_UPL_Android.xml"));
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutablePassport", "ImmutablePassport_UPL_Android.xml"));
 		}
 	}
 }

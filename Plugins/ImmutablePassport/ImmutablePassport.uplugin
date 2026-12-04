@@ -14,11 +14,6 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "ImmutablePassportCore",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "ImmutablePassport",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
