@@ -64,6 +64,28 @@ std::string BuildQuery(const Params& params) {
   return out;
 }
 
+bool ParseCustomSchemeRedirect(const std::string& uri, std::string* scheme) {
+  const std::size_t sep = uri.find("://");
+  if (sep == std::string::npos || sep == 0 || sep + 3 >= uri.size()) return false;
+  std::string s = uri.substr(0, sep);
+  if (!std::isalpha(static_cast<unsigned char>(s[0]))) return false;
+  for (char& c : s) {
+    const unsigned char u = static_cast<unsigned char>(c);
+    if (!std::isalnum(u) && c != '+' && c != '-' && c != '.') return false;
+    c = static_cast<char>(std::tolower(u));
+  }
+  if (s == "http" || s == "https") return false;
+  if (scheme) *scheme = s;
+  return true;
+}
+
+std::string FindRedirectInArgs(const std::vector<std::string>& args, const std::string& expected) {
+  for (const std::string& a : args) {
+    if (ParseRedirect(a, expected).matched) return a;
+  }
+  return std::string();
+}
+
 Redirect ParseRedirect(const std::string& url, const std::string& expected) {
   Redirect r;
   const std::size_t n = expected.size();

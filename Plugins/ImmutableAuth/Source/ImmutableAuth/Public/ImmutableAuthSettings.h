@@ -47,6 +47,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Auth|Android")
 	FString AndroidRedirectHost;
 
+	/**
+	 * Windows and Linux with a custom-scheme RedirectUri: register this game as the current user's handler for the scheme
+	 * at startup (HKCU, or a .desktop file plus xdg-mime). Off by default: a shipped game's installer should own the
+	 * registration. Never registers in the editor.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Auth|Desktop")
+	bool bRegisterProtocolHandler = false;
+
 	/** Leave empty for production (https://auth.immutable.com). Must be https. */
 	UPROPERTY(Config, EditAnywhere, Category = "Auth|Advanced")
 	FString AuthenticationDomain;

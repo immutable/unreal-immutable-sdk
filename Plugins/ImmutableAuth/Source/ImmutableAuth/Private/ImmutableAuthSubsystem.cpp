@@ -2,7 +2,10 @@
 
 #include "Async/Async.h"
 #include "CoreGlobals.h"
+#include "DesktopRedirect.h"
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/PlatformProcess.h"
+#include "ImmutableAuthCore/Url.h"
 #include "ImmutableAuthCore/Auth.h"
 #include "ImmutableAuthSettings.h"
 #include "Misc/App.h"
@@ -148,6 +151,7 @@ void UImmutableAuthSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Config.RedirectUri = Settings->RedirectUri;
 	Config.LogoutRedirectUri = Settings->LogoutRedirectUri;
 	Config.AuthenticationDomain = Settings->AuthenticationDomain;
+	Config.bRegisterProtocolHandler = Settings->bRegisterProtocolHandler;
 	FString Error;
 	if (!Configure(Config, Error))
 	{
@@ -184,12 +188,42 @@ bool UImmutableAuthSubsystem::Configure(const FImmutableAuthConfig& Config, FStr
 	Client = MoveTemp(NewClient);
 	RedirectUri = Config.RedirectUri;
 	LogoutRedirectUri = Config.LogoutRedirectUri;
+#if !PLATFORM_ANDROID && !PLATFORM_APPLE
+	StopRedirectSpool();
+	std::string Scheme;
+	if (imtbl::passport::ParseCustomSchemeRedirect(ToStd(RedirectUri), &Scheme))
+	{
+		if (Config.bRegisterProtocolHandler)
+		{
+			const FString Why = RegisterProtocolHandler(FromStd(Scheme));
+			if (!Why.IsEmpty())
+			{
+				UE_LOG(LogImmutableAuth, Warning, TEXT("Could not register the %s:// handler: %s"), *FromStd(Scheme), *Why);
+			}
+		}
+		// Another game instance is running: it gets the redirect, this launch was only the OS handler.
+		if (SpoolLaunchRedirect(RedirectUri))
+		{
+			FPlatformMisc::RequestExit(true);
+		}
+		TWeakObjectPtr<UImmutableAuthSubsystem> Weak(this);
+		StartRedirectSpool([Weak](const FString& Url) {
+			if (UImmutableAuthSubsystem* Self = Weak.Get())
+			{
+				Self->HandleRedirect(Url);
+			}
+		});
+	}
+#endif
 	return true;
 }
 
 void UImmutableAuthSubsystem::Deinitialize()
 {
 	ImmutableAuthPlatform::ClearRedirectTarget(this);
+#if !PLATFORM_ANDROID && !PLATFORM_APPLE
+	StopRedirectSpool();
+#endif
 	CloseLoginPage();
 	Client.Reset();  // late HTTP and timer callbacks are ignored by the core
 	Forwarder.Reset();

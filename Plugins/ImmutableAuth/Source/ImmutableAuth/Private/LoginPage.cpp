@@ -71,6 +71,15 @@ FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<
 			return ListenError;
 		}
 	}
+	else
+	{
+		std::string Scheme;
+		if (!imtbl::passport::ParseCustomSchemeRedirect(ToStd(RedirectUri), &Scheme))
+		{
+			return TEXT("on Windows and Linux the redirect URI must be http://127.0.0.1:<port>/... or a custom scheme such as mygame://callback");
+		}
+		// The OS delivers a custom-scheme redirect by starting the game; DesktopRedirect.cpp spools it to this process.
+	}
 	FString Error;
 	FPlatformProcess::LaunchURL(*Url, nullptr, &Error);
 	if (!Error.IsEmpty())

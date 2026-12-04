@@ -36,6 +36,14 @@ IMTBL_API Redirect ParseRedirect(const std::string& url, const std::string& expe
 // port must be fixed and registered for the client: ephemeral ports (port 0) are not supported.
 IMTBL_API bool ParseLoopbackRedirect(const std::string& uri, int* port, std::string* path);
 
+// A custom-scheme redirect URI such as `mygame://callback`: a scheme (RFC 3986: letter, then letters, digits, '+', '-',
+// '.') other than http or https, then "://" and a non-empty rest. Writes the lowercased scheme. False for anything else.
+IMTBL_API bool ParseCustomSchemeRedirect(const std::string& uri, std::string* scheme);
+
+// The first command-line argument that is a redirect for `expected` (see ParseRedirect), or "" if none. This is how a
+// protocol handler launch delivers the sign-in redirect to a desktop game.
+IMTBL_API std::string FindRedirectInArgs(const std::vector<std::string>& args, const std::string& expected);
+
 enum class LoopbackParse { kNeedMore, kReject, kOk };
 
 // Reads the first request a loopback listener received (RFC 8252 section 7.3). `raw` is everything read so far.

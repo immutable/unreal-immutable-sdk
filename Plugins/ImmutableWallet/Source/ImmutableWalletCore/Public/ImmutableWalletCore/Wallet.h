@@ -61,6 +61,10 @@ struct WalletConfig {
   int relayer_poll_retries = 30;       // after the first attempt
   double relayer_poll_interval_seconds = 1.0;
 
+  // Decimal chain id the RPC must report; empty accepts whatever it says. Testnet() and Mainnet() set it, so a wrong or
+  // hijacked RPC URL cannot get the player to sign digests for another chain.
+  std::string expected_chain_id;
+
   static WalletConfig Testnet();  // Immutable zkEVM Testnet (chain 13473)
   static WalletConfig Mainnet();  // Immutable zkEVM (chain 13371)
   bool Valid(std::string* why) const;  // all URLs must be https
@@ -69,6 +73,9 @@ struct WalletConfig {
 // What the guardian asked the player to confirm. Keep it simple: the game shows its own UI.
 struct ConfirmationRequest {
   bool is_transaction = false;  // false: a message or typed-data signature
+  // What would be signed, as text for the confirmation dialog: every call of a transaction (target, value in wei, data),
+  // including the relayer fee, or the message or typed data. Show all of it: it is the part the player is agreeing to.
+  std::string summary;
 };
 // Called when the guardian says a request needs the player's confirmation. Call `answer(true)` to
 // continue, `answer(false)` to refuse. Calling it more than once is ignored; never calling it leaves

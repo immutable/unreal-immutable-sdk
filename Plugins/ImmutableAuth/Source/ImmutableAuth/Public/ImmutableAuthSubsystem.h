@@ -83,6 +83,8 @@ struct IMMUTABLEAUTH_API FImmutableAuthConfig
 	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Auth") FString LogoutRedirectUri;
 	/** Empty for production (https://auth.immutable.com). Must be https. */
 	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Auth") FString AuthenticationDomain;
+	/** Windows and Linux with a custom-scheme RedirectUri: register this game as the current user's handler for the scheme. */
+	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Auth") bool bRegisterProtocolHandler = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FImmutableAuthUserDelegate, bool, bSuccess, EImmutableAuthError, ErrorCode, const FString&, Error, const FImmutableAuthUser&, User);

@@ -149,7 +149,7 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 			PendingConfirmation(false);  // a newer request replaces one nobody answered
 		}
 		PendingConfirmation = [Answer = std::move(Answer)](bool bApproved) { Answer(bApproved); };
-		OnConfirmationRequested.Broadcast(Request.is_transaction);
+		OnConfirmationRequested.Broadcast(Request.is_transaction, FromStd(Request.summary));
 	});
 	return true;
 }

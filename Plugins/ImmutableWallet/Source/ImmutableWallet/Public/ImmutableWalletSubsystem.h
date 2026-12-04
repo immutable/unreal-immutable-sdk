@@ -50,8 +50,8 @@ DECLARE_DELEGATE_OneParam(FImmutableWalletCallback, const FImmutableWalletResult
 
 /** RequestId is the id returned by the call this answers. On failure ErrorCode is an EIP-1193 / JSON-RPC code (e.g. -32003 = rejected by the guardian, 4100 = not signed in or no wallet). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FImmutableWalletResponseDelegate, int32, RequestId, bool, bSuccess, const FString&, ResultJson, int32, ErrorCode, const FString&, ErrorMessage);
-/** The guardian wants the player to confirm a request. Show your own UI, then call RespondToConfirmation. */
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FImmutableWalletConfirmationDelegate, bool, bIsTransaction);
+/** The guardian wants the player to confirm a request. Show your own UI, including Summary (what would be signed: targets, values, data, or the message), then call RespondToConfirmation. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableWalletConfirmationDelegate, bool, bIsTransaction, const FString&, Summary);
 /** The connected wallet changed: ConnectWallet succeeded (bConnected, Address) or the user signed out (false, empty). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableWalletStateDelegate, bool, bConnected, const FString&, Address);
 

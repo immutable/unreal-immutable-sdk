@@ -243,6 +243,21 @@ TEST(Loopback_redirect_uri_parsing) {
   }
 }
 
+TEST(Custom_scheme_redirect_and_command_line_lookup) {
+  std::string scheme;
+  CHECK_TRUE(ParseCustomSchemeRedirect("MyGame://callback", &scheme));
+  CHECK_EQ(scheme, "mygame");
+  for (const char* bad : {"https://x/c", "HTTP://x/c", "http://127.0.0.1:8080/c", "mygame:/callback", "mygame://", "://x",
+                          "1game://x", "my game://x", "my_game://x"}) {
+    CHECK_TRUE(!ParseCustomSchemeRedirect(bad, &scheme));
+  }
+  const std::string expected = "mygame://callback";
+  CHECK_EQ(FindRedirectInArgs({"Game.exe", "-log", "mygame://callback?code=a&state=b"}, expected), "mygame://callback?code=a&state=b");
+  CHECK_EQ(FindRedirectInArgs({"Game.exe", "MYGAME://callback/?code=a"}, expected), "MYGAME://callback/?code=a");
+  CHECK_EQ(FindRedirectInArgs({"Game.exe", "mygame://callbackx?code=a", "mygame://other"}, expected), "");
+  CHECK_EQ(FindRedirectInArgs({}, expected), "");
+}
+
 TEST(Device_login_network_errors_slow_polling_and_long_server_intervals_are_honoured) {
   {
     Rig rig;

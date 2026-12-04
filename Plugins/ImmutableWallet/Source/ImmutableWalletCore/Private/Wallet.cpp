@@ -98,6 +98,7 @@ WalletConfig WalletConfig::Testnet() {
   c.rpc_url = "https://rpc.testnet.immutable.com";
   c.relayer_url = "https://api.sandbox.immutable.com/relayer-mr";
   c.api_url = "https://api.sandbox.immutable.com";
+  c.expected_chain_id = "13473";
   return c;
 }
 
@@ -106,6 +107,7 @@ WalletConfig WalletConfig::Mainnet() {
   c.rpc_url = "https://rpc.immutable.com";
   c.relayer_url = "https://api.immutable.com/relayer-mr";
   c.api_url = "https://api.immutable.com";
+  c.expected_chain_id = "13371";
   return c;
 }
 
@@ -117,6 +119,10 @@ bool WalletConfig::Valid(std::string* why) const {
       if (why) *why = std::string(u.first) + " must be an https URL without a trailing slash";
       return false;
     }
+  }
+  if (!std::all_of(expected_chain_id.begin(), expected_chain_id.end(), [](char ch) { return ch >= '0' && ch <= '9'; })) {
+    if (why) *why = "expected_chain_id must be a decimal number or empty";
+    return false;
   }
   if (fee_token_symbol.empty() || magic_api_key.empty() || magic_provider_id.empty()) {
     if (why) *why = "fee_token_symbol, magic_api_key and magic_provider_id are required";
@@ -258,6 +264,8 @@ struct WalletClient::Impl {
               const std::string* s = r.result.AsString();
               U256 c;
               if (!s || !U256::FromHex(*s, &c) || c.IsZero()) return cb(E(kRpcInternalError, "RPC returned an invalid chain id"), U256{});
+              if (!cfg.expected_chain_id.empty() && c.ToDecimal() != cfg.expected_chain_id)
+                return cb(E(kRpcInternalError, "RPC reported chain " + c.ToDecimal() + " but " + cfg.expected_chain_id + " was expected"), U256{});
               has_chain = true;
               chain_id = c;
               cb(RpcError{}, c);
@@ -337,11 +345,11 @@ struct WalletClient::Impl {
 
   // Returns no error only when the guardian approved without needing confirmation. Anything else, including a
   // response that does not say so, is a refusal.
-  void Guardian(const std::string& path, Value body, bool is_transaction, std::function<void(RpcError)> cb) {
-    WithUser([this, path, body, is_transaction, cb](RpcError e, User u) {
+  void Guardian(const std::string& path, Value body, bool is_transaction, std::string summary, std::function<void(RpcError)> cb) {
+    WithUser([this, path, body, is_transaction, summary, cb](RpcError e, User u) {
       if (e.code != 0) return cb(e);
       Send("POST", cfg.api_url + path, Json({{"Authorization", "Bearer " + u.access_token}}), body.ToJson(),
-           [this, is_transaction, cb](HttpJson j) {
+           [this, is_transaction, summary, cb](HttpJson j) {
              if (j.failed()) {
                if (is_transaction && j.net.code == 0) {
                  if (j.status == 403) return cb(E(kRpcInternalError, "Service unavailable"));
@@ -362,6 +370,7 @@ struct WalletClient::Impl {
                auto answered = std::make_shared<bool>(false);
                ConfirmationRequest req;
                req.is_transaction = is_transaction;
+               req.summary = summary;
                return confirm(req, G([answered, cb](bool ok) {
                                 if (*answered) return;
                                 *answered = true;
@@ -533,7 +542,7 @@ struct WalletClient::Impl {
     Value request, typed, out;
     Bytes sig;
     Hash32 digest{};
-    std::string guardian_path, relayer_method;
+    std::string guardian_path, relayer_method, summary;
     Value guardian_body, relayer_params;
   };
   using CtxP = std::shared_ptr<Ctx>;
@@ -558,6 +567,14 @@ struct WalletClient::Impl {
     std::vector<MetaTx> v;
     for (const Planned& p : c.txs) v.push_back(p.tx);
     return v;
+  }
+
+  static std::string TxSummary(const std::vector<Planned>& txs) {
+    std::string out;
+    for (const Planned& p : txs) {
+      out += "To: " + p.to_text + "\nValue (wei): " + p.tx.value.ToDecimal() + "\nData: " + (p.data_text.size() > 200 ? Preview(p.data_text) : p.data_text) + "\n\n";
+    }
+    return out;
   }
 
   // Calls back with the relayer's id for the submitted transaction.
@@ -588,7 +605,7 @@ struct WalletClient::Impl {
               n(RpcError{});
             },
             // Guardian first, so nothing is signed that the guardian would refuse.
-            [this, c](Next n) { Guardian("/guardian/v1/transactions/evm/evaluate", GuardianTxBody(c->chain, c->nonce, c->from, c->txs), true, n); },
+            [this, c](Next n) { Guardian("/guardian/v1/transactions/evm/evaluate", GuardianTxBody(c->chain, c->nonce, c->from, c->txs), true, TxSummary(c->txs), n); },
             [this, c](Next n) {
               const Hash32 hash = SubDigestHash(c->chain, c->wallet, DigestOfTxsAndNonce(c->nonce, Metas(*c)));
               TeeSignHash(hash, [c, n](RpcError e, Bytes sig, Address) {
@@ -658,7 +675,7 @@ struct WalletClient::Impl {
   // guardian -> relayer co-signature -> TEE signature over the sub-digest -> packed. The caller fills
   // guardian_path/body, relayer_method/params, digest and chain first.
   void AppendSignSteps(std::vector<Step>* steps, CtxP c) {
-    steps->push_back([this, c](Next n) { Guardian(c->guardian_path, c->guardian_body, false, n); });
+    steps->push_back([this, c](Next n) { Guardian(c->guardian_path, c->guardian_body, false, c->summary, n); });
     steps->push_back([this, c](Next n) {
       RelayerThen(c->relayer_method, c->relayer_params, [c](const Value& v) -> RpcError {
         const std::string* s = v.AsString();
@@ -722,6 +739,7 @@ struct WalletClient::Impl {
     }
     steps.push_back([c](Next n) {
       c->digest = HashPersonalMessage(c->payload);
+      c->summary = c->payload;
       c->guardian_path = "/guardian/v1/erc191-messages/evaluate";
       c->guardian_body = Value::MakeObject();
       c->guardian_body.Set("chainID", Eip155(c->chain));
@@ -816,6 +834,7 @@ struct WalletClient::Impl {
       if (!NormalizeTypedData(typed_in, c->chain, &c->typed, &nerr)) return n(nerr);
       std::string why;
       if (!HashTypedData(c->typed, &c->digest, &why)) return n(E(kRpcInvalidParams, "Invalid typed data: " + why));
+      c->summary = c->typed.ToJson();
       c->guardian_path = "/guardian/v1/messages/evaluate";
       c->guardian_body = Value::MakeObject();
       c->guardian_body.Set("chainID", c->chain.ToDecimal());  // decimal here, unlike personal_sign's eip155 form

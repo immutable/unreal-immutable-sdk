@@ -468,6 +468,8 @@ TEST(Wallet_confirmation_handler_can_approve_or_decline) {
   rig.wallet->SetConfirmationHandler([&](const imtbl::passport::ConfirmationRequest& req, std::function<void(bool)> done) {
     ++asked;
     CHECK_TRUE(req.is_transaction);
+    CHECK_TRUE(req.summary.find("To: 0x") != std::string::npos);  // the dialog can show what is being signed
+    CHECK_TRUE(req.summary.find("Value (wei): ") != std::string::npos);
     done(answer);
     done(!answer);  // a second answer must be ignored
   });
@@ -487,6 +489,26 @@ TEST(Wallet_confirmation_handler_can_approve_or_decline) {
   rig.wallet->SetConfirmationHandler(nullptr);
   r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
   CHECK_EQ(r.error.code, static_cast<int>(kRpcTransactionRejected));
+}
+
+TEST(Wallet_refuses_an_rpc_that_reports_another_chain_than_expected) {
+  WRig rig;
+  rig.Login();
+  WalletConfig bad = WRig::Cfg();
+  bad.expected_chain_id = "13371";  // the fake RPC says 13473
+  rig.Build(bad);
+  RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
+  CHECK_EQ(rig.Count("tee.sign"), 0);
+  WalletConfig good = WRig::Cfg();
+  good.expected_chain_id = "13473";
+  rig.Build(good);
+  CHECK_TRUE(rig.Call("eth_chainId", Value::MakeArray()).ok());
+  CHECK_EQ(WalletConfig::Mainnet().expected_chain_id, "13371");
+  CHECK_EQ(WalletConfig::Testnet().expected_chain_id, "13473");
+  WalletConfig junk = WRig::Cfg();
+  junk.expected_chain_id = "0x1";
+  CHECK_TRUE(!junk.Valid(nullptr));
 }
 
 TEST(Wallet_guardian_http_errors_map_like_the_ts_sdk) {
