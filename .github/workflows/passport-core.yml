@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       # Regenerates the wallet digests with the library the TS SDK uses and fails if the committed copy differs.
       - name: Regenerate
-        run: |
+        run: |  # zizmor: ignore[adhoc-packages] viem is pinned to the exact version the golden vectors are defined against
           npm install --prefix "$RUNNER_TEMP/viem" viem@2.18.8 --ignore-scripts --no-audit --no-fund
           VIEM_DIR="$RUNNER_TEMP/viem/node_modules/viem" node Tests/passport/golden/gen.mjs > "$RUNNER_TEMP/golden.json"
       - run: diff -u Tests/passport/golden/golden.json "$RUNNER_TEMP/golden.json"
