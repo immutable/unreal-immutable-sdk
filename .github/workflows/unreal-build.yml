@@ -61,19 +61,47 @@ jobs:
           path: ue-ci-out/automation.log
           if-no-files-found: ignore
 
+  # Only platforms whose engine path variable is set get a job, so a missing self-hosted runner never leaves a check
+  # queued forever.
+  plan:
+    name: Unreal / plan self-hosted platforms
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          UE_MAC_ROOT: ${{ vars.UE_MAC_ROOT }}
+          UE_IOS_ROOT: ${{ vars.UE_IOS_ROOT }}
+          UE_WIN_ROOT: ${{ vars.UE_WIN_ROOT }}
+          UE_ANDROID_ROOT: ${{ vars.UE_ANDROID_ROOT }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          rows = [
+              ("mac", ["self-hosted", "macOS", "unreal"], "UE_MAC_ROOT"),
+              ("ios", ["self-hosted", "macOS", "unreal"], "UE_IOS_ROOT"),
+              ("win64", ["self-hosted", "Windows", "unreal"], "UE_WIN_ROOT"),
+              ("android", ["self-hosted", "Linux", "unreal"], "UE_ANDROID_ROOT"),
+          ]
+          include = [{"platform": p, "runner": json.dumps(r), "root": os.environ[v]} for p, r, v in rows if os.environ.get(v)]
+          print("matrix=" + json.dumps({"include": include}))
+          print("any=" + ("true" if include else "false"))
+          PY
+
   self-hosted:
     name: Unreal / ${{ matrix.platform }}
-    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
     runs-on: ${{ fromJSON(matrix.runner) }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { platform: mac, runner: '["self-hosted", "macOS", "unreal"]', root_var: UE_MAC_ROOT }
-          - { platform: ios, runner: '["self-hosted", "macOS", "unreal"]', root_var: UE_IOS_ROOT }
-          - { platform: win64, runner: '["self-hosted", "Windows", "unreal"]', root_var: UE_WIN_ROOT }
-          - { platform: android, runner: '["self-hosted", "Linux", "unreal"]', root_var: UE_ANDROID_ROOT }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +109,6 @@ jobs:
       - name: Run
         shell: bash
         env:
-          UE_ROOT: ${{ vars[matrix.root_var] }}
-        run: |
-          if [ -z "$UE_ROOT" ]; then echo "${{ matrix.root_var }} is not set: skipping ${{ matrix.platform }}"; exit 0; fi
-          .github/scripts/unreal-ci.sh "$UE_ROOT" "${{ matrix.platform }}"
+          UE_ROOT: ${{ matrix.root }}
+          PLATFORM: ${{ matrix.platform }}
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" "$PLATFORM"
