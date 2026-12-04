@@ -28,7 +28,7 @@ Set these under Settings, Secrets and variables, Actions.
 
 `.github/scripts/unreal-ci.sh <UE_ROOT> <platform>` does the work and can be run by hand. It packages each plugin, then
 (Linux, Mac, Windows) builds the sample project's editor target and runs `Automation RunTests Immutable`. It reads the
-Automation report instead of trusting the editor's exit code, and fails if fewer than 6 tests ran, which means the
+Automation report instead of trusting the editor's exit code, and fails if fewer than 7 tests ran, which means the
 plugins did not load. Pull requests from forks are skipped, because they cannot read the secrets.
 
 **It was written from the UAT and container documentation and has never been run. Expect to fix paths, flags and
