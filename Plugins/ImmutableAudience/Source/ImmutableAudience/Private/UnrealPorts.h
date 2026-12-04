@@ -14,7 +14,10 @@ inline std::string ToStd(const FString& S)
 
 inline FString FromStd(const std::string& S)
 {
-	return FString(FUTF8ToTCHAR(S.c_str(), static_cast<int32>(S.size())).Get());
+	// The converter's buffer is not null-terminated when given a length, so pass the length to FString too.
+	// FString(Get()) read past the end and appended whatever followed: random suffixes on paths, URLs and bodies.
+	const FUTF8ToTCHAR Tchar(S.c_str(), static_cast<int32>(S.size()));
+	return FString(Tchar.Length(), Tchar.Get());
 }
 
 class FUnrealClock final : public imtbl::audience::IClock

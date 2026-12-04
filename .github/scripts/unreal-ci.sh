@@ -73,6 +73,6 @@ import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 ok, bad, total = r.get("succeeded", 0), r.get("failed", 0), len(r.get("tests", []))
 print(f"Automation: {ok} passed, {bad} failed, {total} reported")
-if bad or total < 6:
-    sys.exit("Automation tests failed, or fewer than the 6 expected ran")
+if bad or total < 7:
+    sys.exit("Automation tests failed, or fewer than the 7 expected ran")
 PY
