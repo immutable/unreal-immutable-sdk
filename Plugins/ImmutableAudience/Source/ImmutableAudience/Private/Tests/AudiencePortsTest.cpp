@@ -17,10 +17,17 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	const std::string Path = Dir + "/nested/file";
 	std::string Out;
 	TestTrue(TEXT("write creates parents"), Files.WriteAtomic(Path, "one"));
-	TestTrue(TEXT("read"), Files.ReadAll(Path, &Out) && Out == "one");
+	const bool bRead = Files.ReadAll(Path, &Out);
+	TestTrue(*FString::Printf(TEXT("read (ok=%d, got '%hs')"), bRead, Out.c_str()), bRead && Out == "one");
 	TestTrue(TEXT("atomic replace"), Files.WriteAtomic(Path, "two") && Files.ReadAll(Path, &Out) && Out == "two");
 	TestTrue(TEXT("exists"), Files.Exists(Path));
-	TestTrue(TEXT("list"), Files.List(Dir + "/nested").size() == 1);
+	const std::vector<std::string> Listed = Files.List(Dir + "/nested");
+	FString ListedNames;
+	for (const std::string& Name : Listed)
+	{
+		ListedNames += FString::Printf(TEXT("[%hs]"), Name.c_str());
+	}
+	TestTrue(*FString::Printf(TEXT("list (got %d: %s)"), static_cast<int32>(Listed.size()), *ListedNames), Listed.size() == 1);
 	TestTrue(TEXT("remove"), Files.Remove(Path));
 	TestFalse(TEXT("gone"), Files.Exists(Path));
 	Files.Remove(Dir);

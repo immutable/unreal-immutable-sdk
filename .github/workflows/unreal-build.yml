@@ -38,22 +38,30 @@ jobs:
       fail-fast: false
       matrix:
         ue: ${{ fromJSON(vars.UE_VERSIONS || '["5.5","5.8"]') }}
-    container:
-      image: ghcr.io/epicgames/unreal-engine:dev-${{ matrix.ue }}
-      credentials:
-        username: ${{ secrets.EPIC_GHCR_USER }}
-        password: ${{ secrets.EPIC_GHCR_TOKEN }}
-      options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The engine image plus a build does not fit in a stock runner's disk (5.8 died with "No space left on device"),
+      # so free the preinstalled toolchains first. That is why this is a docker run and not a job container: a job
+      # container is pulled before any step can free space.
+      - name: Free disk space
+        shell: bash
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force > /dev/null
+          df -h /
       # Unreal refuses to run as root, so hand the workspace to the image's ue4 user and run as them.
       - name: Run
         shell: bash
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
         run: |
-          chown -R ue4:ue4 "$GITHUB_WORKSPACE"
-          su ue4 -c "cd '$GITHUB_WORKSPACE' && .github/scripts/unreal-ci.sh /home/ue4/UnrealEngine linux"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:dev-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine linux'"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
