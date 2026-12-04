@@ -46,9 +46,10 @@ jobs:
           fetch com.android.installreferrer installreferrer 2.2
           fetch com.google.android.gms play-services-ads-identifier 18.0.1
           fetch com.google.android.gms play-services-basement 18.1.0
-          ANDROID_JAR=$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)
+          ANDROID_JAR=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
           echo "Using $ANDROID_JAR"
-          CP="$ANDROID_JAR:$(ls "$PWD"/*.jar | tr '\n' ':')"
+          CP="$ANDROID_JAR"
+          for j in "$PWD"/*.jar; do CP="$CP:$j"; done
           mkdir -p "$RUNNER_TEMP/out"
           # shellcheck disable=SC2046
           javac -Xlint:all -Xlint:-processing -Xlint:-classfile -cp "$CP" -d "$RUNNER_TEMP/out" \

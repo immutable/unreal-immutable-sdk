@@ -72,7 +72,7 @@ The store data already pins a purchase to the right app, and the backend can enf
 publishable key and an app is deliberately left for later, and can be added without a breaking change:
 
 - **App allow-list.** The backend registers a bundle ID, package name or Steam app ID against each key and rejects
-  a mismatch. Client side that is one new optional `Config` field (for example `app_id`) sent in the message
+  a mismatch. On the client that is one new optional `Config` field (for example `app_id`) sent in the message
   `context`, which already accepts extra members. It is self-reported, so it only stops casual reuse of a leaked key.
   For purchases, check the `bundleId` in Apple's signed transaction or the package name in Google's purchase against
   the app registered for the key. That check cannot be forged without a real purchase and needs no client change.
