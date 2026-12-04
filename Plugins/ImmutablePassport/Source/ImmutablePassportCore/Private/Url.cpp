@@ -131,8 +131,8 @@ std::string Lower(std::string s) {
 
 bool ParseLoopbackRedirect(const std::string& uri, int* port, std::string* path) {
   std::string rest;
+  // 127.0.0.1 only: `localhost` may resolve to ::1, where the listener is not bound (RFC 8252 section 8.3).
   if (uri.rfind("http://127.0.0.1:", 0) == 0) rest = uri.substr(17);
-  else if (uri.rfind("http://localhost:", 0) == 0) rest = uri.substr(17);
   else return false;
   std::size_t i = 0;
   long p = 0;

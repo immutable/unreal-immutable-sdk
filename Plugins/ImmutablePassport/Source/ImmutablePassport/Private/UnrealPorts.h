@@ -37,6 +37,7 @@ bool AndroidOpenLoginBrowser(const std::string& Url);
 
 // Where platform code delivers a redirect or an abandoned login (Android only; a no-op elsewhere).
 void SetRedirectTarget(UImmutablePassportSubsystem* Target);
+void ClearRedirectTarget(UImmutablePassportSubsystem* Target);
 
 inline FString FromStd(const std::string& S) { return FString(UTF8_TO_TCHAR(S.c_str())); }
 inline std::string ToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }

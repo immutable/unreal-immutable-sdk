@@ -16,7 +16,7 @@ constexpr int32 kMaxRequestBytes = 8192;
 constexpr int32 kMaxClients = 8;
 constexpr double kClientTimeoutSeconds = 5.0;
 // No external resources, no script. Referrer-Policy keeps the authorization code out of any later request.
-const TCHAR* kDonePage = TEXT("<!doctype html><meta charset=utf-8><title>Signed in</title><p>You can close this tab and return to the game.");
+const TCHAR* kDonePage = TEXT("<!doctype html><meta charset=utf-8><title>Immutable</title><p>You can close this tab and return to the game.");
 } // namespace
 
 FLoopbackListener::~FLoopbackListener()
@@ -111,7 +111,7 @@ bool FLoopbackListener::Service(FClient& Client)
 	}
 
 	const std::vector<std::string> Hosts = {
-		std::string("127.0.0.1:") + std::to_string(Port), std::string("localhost:") + std::to_string(Port)};
+		std::string("127.0.0.1:") + std::to_string(Port)};
 	std::string Target;
 	switch (imtbl::passport::ParseLoopbackRequest(ToStd(Client.Raw), Hosts, &Target))
 	{

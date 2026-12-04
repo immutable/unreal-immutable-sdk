@@ -50,6 +50,19 @@ public final class PassportBrowser {
         }
     }
 
+    private static String stashed;
+
+    public static synchronized void stashRedirect(String url) {
+        stashed = url;
+    }
+
+    // Returns the redirect that arrived before the game was running, once.
+    public static synchronized String takeStashedRedirect() {
+        String s = stashed;
+        stashed = null;
+        return s;
+    }
+
     // Called by PassportRedirectActivity before it forwards the URL: the login is not abandoned.
     public static void redirectReceived() {
         MAIN.post(new Runnable() {

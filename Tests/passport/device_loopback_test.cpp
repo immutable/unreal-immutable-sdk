@@ -232,12 +232,29 @@ TEST(Loopback_redirect_uri_parsing) {
   CHECK_TRUE(ParseLoopbackRedirect("http://127.0.0.1:8080/callback", &port, &path));
   CHECK_EQ(port, 8080);
   CHECK_EQ(path, "/callback");
-  CHECK_TRUE(ParseLoopbackRedirect("http://localhost:65535/a/b", &port, &path));
+  CHECK_TRUE(ParseLoopbackRedirect("http://127.0.0.1:65535/a/b", &port, &path));
   CHECK_EQ(port, 65535);
+  CHECK_TRUE(!ParseLoopbackRedirect("http://localhost:8080/callback", &port, &path));
   for (const char* bad : {"https://127.0.0.1:8080/c", "http://127.0.0.1/c", "http://127.0.0.1:0/c", "http://127.0.0.1:65536/c",
                           "http://127.0.0.1:8080", "http://127.0.0.1:8080c", "http://127.0.0.1:8080/c?x=1",
                           "http://127.0.0.1:8080/c#f", "http://evil.example:8080/c", "http://127.0.0.1:123456/c",
                           "http://127.0.0.1:/c", "myapp://callback"}) {
     CHECK_TRUE(!ParseLoopbackRedirect(bad, &port, &path));
+  }
+}
+
+TEST(Device_login_network_errors_slow_polling_and_long_server_intervals_are_honoured) {
+  {
+    Rig rig;
+    rig.poll_errors = {"network"};
+    auto o = rig.Begin();
+    rig.sched.RunNext(&rig.clock);
+    CHECK_EQ(rig.sched.queue.front().first, 10.0);  // RFC 8628 section 3.5: slower after a timeout
+  }
+  {
+    Rig rig;
+    rig.device_body = R"({"device_code":"dc1","user_code":"X","verification_uri":"https://auth.example.com/a","expires_in":900,"interval":120})";
+    auto o = rig.Begin();
+    CHECK_EQ(rig.sched.queue.front().first, 120.0);  // no 60 s clamp
   }
 }

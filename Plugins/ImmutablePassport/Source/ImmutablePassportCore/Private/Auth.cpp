@@ -150,6 +150,12 @@ struct AuthClient::Impl {
       std::string why;
       if (!ValidateIdToken(n.id, &n.claims, &why)) { *st = Fail(ErrorCode::kInvalidResponse, why); return false; }
       n.id_exp = *n.claims.Find("exp")->AsInt();
+      // A refresh must not switch the account: the subject is the one that signed in.
+      const std::string prev_sub = StrOr(prev.claims, "sub");
+      if (is_refresh && !prev_sub.empty() && StrOr(n.claims, "sub") != prev_sub) {
+        *st = Fail(ErrorCode::kInvalidResponse, "refreshed ID token is for a different subject");
+        return false;
+      }
     } else if (is_refresh && !prev.id.empty()) {
       n.id = prev.id;  // refresh responses may omit the ID token
       n.claims = prev.claims;
@@ -208,12 +214,13 @@ struct AuthClient::Impl {
       return Fail(ErrorCode::kInvalidConfig, "timeouts must be positive");
     }
     cfg = std::move(c);
-    CancelPending();
+    ResetPendingMemory();
     ++gen;
     t = Tokens{};
     std::string stored;
     if (d.store->Get(RefreshKey(), &stored)) t.refresh = std::move(stored);
     inited = true;
+    RestorePending();
     return Status{};
   }
 
@@ -252,32 +259,37 @@ struct AuthClient::Impl {
 
     CancelPending();
     pending = Pending{true, verifier, state, Now() + cfg.login_timeout_seconds};
+    SavePending();
     *url = Domain() + "/authorize?" + BuildQuery(p);
     return Status{};
   }
 
   void CompleteLogin(const std::string& url, std::function<void(UserResult)> done) {
     if (!inited) return done(ErrorResult(ErrorCode::kInvalidConfig, "Init has not been called"));
-    if (!pending.active) return done(ErrorResult(ErrorCode::kInvalidState, "no login in progress"));
+    // Is it ours at all? Checked before anything else: a game deep link must never read as a failed login.
     const Redirect r = ParseRedirect(url, cfg.redirect_uri);
     if (!r.matched) return done(ErrorResult(ErrorCode::kNotARedirect, "not a Passport redirect"));
+    // Ours, but nothing to complete (a duplicate delivery, or a login that already ended): ignored, not consumed.
+    if (!pending.active) return done(ErrorResult(ErrorCode::kInvalidState, "no login in progress"));
     if (Now() > pending.expires) {
-      pending = Pending{};
-      return done(ErrorResult(ErrorCode::kInvalidState, "login expired; start again"));
+      CancelPending();
+      return done(EndedError(ErrorCode::kInvalidState, "login expired; start again"));
     }
-    // Anything that fails before the state matches leaves the login pending: another app can
-    // fire our custom-scheme URL (RFC 8252 section 8.6) and must not be able to cancel it.
+    // Anything that fails before the state matches leaves the login pending (consumed stays false): another app,
+    // or a web page that can reach a loopback port, can fire our redirect (RFC 8252 section 8.6) and must not be
+    // able to cancel it.
     if (!r.ok) return done(ErrorResult(ErrorCode::kInvalidResponse, r.reason));
     if (r.state.empty() || !ConstantTimeEqual(r.state, pending.state)) {
       return done(ErrorResult(ErrorCode::kInvalidState, "state mismatch"));
     }
     Pending p = std::move(pending);  // an authorization code is single-use
     pending = Pending{};
+    ErasePendingStored();
     if (!r.error.empty()) {
       const ErrorCode c = r.error == "access_denied" ? ErrorCode::kAccessDenied : ErrorCode::kServer;
-      return done(ErrorResult(c, r.error_description.empty() ? r.error : r.error_description));
+      return done(EndedError(c, r.error_description.empty() ? r.error : r.error_description));
     }
-    if (r.code.empty()) return done(ErrorResult(ErrorCode::kInvalidResponse, "redirect is missing code"));
+    if (r.code.empty()) return done(EndedError(ErrorCode::kInvalidResponse, "redirect is missing code"));
 
     const std::uint64_t g = ++gen;
     PostForm("/oauth/token",
@@ -293,29 +305,63 @@ struct AuthClient::Impl {
     const bool parsed = ParseTokens(resp, false, Tokens{}, &n, &st);
     if (g != gen) {  // logout or another login happened meanwhile
       if (parsed && !n.refresh.empty()) Revoke(n.refresh);  // do not leave a live orphan token
-      return done(ErrorResult(ErrorCode::kInvalidState, "login superseded"));
+      return done(ErrorResult(ErrorCode::kInvalidState, "login superseded"));  // not consumed: a newer login owns the UI
     }
-    if (!parsed) return done(ErrResult(st));
+    if (!parsed) { UserResult e = ErrResult(st); e.consumed = true; return done(std::move(e)); }
     if (n.refresh.empty()) {
       // No refresh token issued: never keep a previous user's stored token.
       if (!d.store->Erase(RefreshKey())) {
-        return done(ErrorResult(ErrorCode::kSecureStore, "could not clear the previous session"));
+        return done(EndedError(ErrorCode::kSecureStore, "could not clear the previous session"));
       }
     } else if (!d.store->Set(RefreshKey(), n.refresh)) {
       Revoke(n.refresh);
-      return done(ErrorResult(ErrorCode::kSecureStore, "could not store the refresh token securely"));
+      return done(EndedError(ErrorCode::kSecureStore, "could not store the refresh token securely"));
     }
     ++gen;  // commit: any refresh started during the exchange is now stale
     t = std::move(n);
     UserResult ok;
     ok.user = MakeUser();
+    ok.consumed = true;
     done(std::move(ok));
   }
 
+  // Forgets the login in progress, in memory and in the store. Bumps gen so a code exchange already on the wire is
+  // discarded (and its token revoked) instead of signing the player in after they cancelled.
   void CancelPending() {
+    ResetPendingMemory();
+    ++gen;
+    ErasePendingStored();
+  }
+  void ResetPendingMemory() {
     pending = Pending{};
     device = Device{};
     ++device_id;
+  }
+
+  // A browser login can outlive the process (Android may kill the game while the player reads a code in a mail app).
+  // The verifier and state are kept in the secure store, like the refresh token, until the login ends.
+  std::string PendingKey() const {
+    return "immutable.passport.pending_login|" + cfg.client_id + "|" + Normalize(Domain());
+  }
+  void SavePending() {
+    Value v = Value::MakeObject();
+    v.Set("v", pending.verifier).Set("s", pending.state).Set("e", pending.expires);
+    d.store->Set(PendingKey(), v.ToJson());  // best effort: without it a login still works, it just cannot survive a kill
+  }
+  void ErasePendingStored() {
+    if (inited) d.store->Erase(PendingKey());
+  }
+  void RestorePending() {
+    std::string raw;
+    Value v;
+    if (!d.store->Get(PendingKey(), &raw) || !Value::Parse(raw, &v) || !v.IsObject()) return;
+    const std::string verifier = StrOr(v, "v"), state = StrOr(v, "s");
+    const Value* e = v.Find("e");
+    if (verifier.empty() || state.empty() || !e || !e->AsInt() || *e->AsInt() <= Now()) {
+      d.store->Erase(PendingKey());
+      return;
+    }
+    pending = Pending{true, verifier, state, *e->AsInt()};
   }
 
   void BeginDeviceLogin(std::function<void(Status, DeviceCode)> started, std::function<void(UserResult)> done) {
@@ -351,7 +397,7 @@ struct AuthClient::Impl {
                device.active = true;
                device.device_code = code;
                device.expires = Now() + dc.expires_in;
-               device.interval = iv && iv->AsInt() ? std::min<std::int64_t>(std::max<std::int64_t>(*iv->AsInt(), 1), 60) : 5;
+               device.interval = iv && iv->AsInt() ? std::max<std::int64_t>(*iv->AsInt(), 1) : 5;  // honour the server's interval, however long
                started(Status{}, dc);
                SchedulePoll(id, std::move(done));
              });
@@ -368,7 +414,7 @@ struct AuthClient::Impl {
   void Poll(std::uint64_t id, std::function<void(UserResult)> done) {
     if (Now() > device.expires) {
       device = Device{};
-      return done(ErrorResult(ErrorCode::kInvalidState, "login expired; start again"));
+      return done(EndedError(ErrorCode::kInvalidState, "login expired; start again"));
     }
     const std::uint64_t g = gen;
     PostForm("/oauth/token",
@@ -376,22 +422,31 @@ struct AuthClient::Impl {
               {"device_code", device.device_code}},
              [this, id, g, done = std::move(done)](HttpResponse resp) mutable {
                if (id != device_id || !device.active) return;  // cancelled while in flight
-               if (resp.network_error) return SchedulePoll(id, std::move(done));  // transient: keep polling to expiry
+               if (resp.network_error) {
+                 device.interval += 5;  // RFC 8628 section 3.5: a timeout must slow polling down, not repeat at the same rate
+                 return SchedulePoll(id, std::move(done));  // transient: keep polling to expiry
+               }
                Value v;
                std::string err;
                if (resp.status >= 400 && Value::Parse(resp.body, &v) && v.IsObject()) err = StrOr(v, "error");
                if (err == "authorization_pending") return SchedulePoll(id, std::move(done));
                if (err == "slow_down") {
-                 device.interval = std::min<std::int64_t>(device.interval + 5, 60);
+                 device.interval += 5;  // RFC 8628 section 3.5
                  return SchedulePoll(id, std::move(done));
                }
                device = Device{};
-               if (err == "expired_token") return done(ErrorResult(ErrorCode::kInvalidState, "login expired; start again"));
+               if (err == "expired_token") return done(EndedError(ErrorCode::kInvalidState, "login expired; start again"));
                FinishLogin(resp, g, done);  // success, access_denied and anything else
              });
   }
 
   static UserResult ErrorResult(ErrorCode c, std::string m) { return ErrResult(Fail(c, std::move(m))); }
+  // A failure that ends the login attempt (UserResult::consumed), as opposed to a redirect that is ignored.
+  static UserResult EndedError(ErrorCode c, std::string m) {
+    UserResult r = ErrorResult(c, std::move(m));
+    r.consumed = true;
+    return r;
+  }
 
   void Revoke(const std::string& token) {
     PostForm("/oauth/revoke", {{"client_id", cfg.client_id}, {"token", token}, {"token_type_hint", "refresh_token"}},

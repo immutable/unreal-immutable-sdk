@@ -596,3 +596,109 @@ TEST(Auth_store_keys_are_per_client_and_domain) {
   CHECK_TRUE(rig.auth->Init(other).ok());
   CHECK_TRUE(!rig.auth->HasStoredSession());  // the other environment's token is not visible
 }
+
+namespace {
+UserResult Complete(Rig& rig, const std::string& url) {
+  UserResult out;
+  bool called = false;
+  rig.auth->CompleteLogin(url, [&](UserResult r) { out = std::move(r); called = true; });
+  CHECK_TRUE(called);
+  return out;
+}
+}  // namespace
+
+TEST(Auth_foreign_and_duplicate_redirects_are_ignored_not_failures) {
+  Rig rig;
+  CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+  // A game deep link with nothing pending: not ours.
+  UserResult r = Complete(rig, "mygame://inventory?item=1");
+  CHECK_TRUE(r.status.code == ErrorCode::kNotARedirect && !r.consumed);
+  // Ours, but nothing pending (a duplicate delivery): ignored.
+  r = Complete(rig, std::string(kRedirect) + "?code=abc&state=zzz");
+  CHECK_TRUE(r.status.code == ErrorCode::kInvalidState && !r.consumed);
+  // With a login pending, a foreign link, a malformed one and a wrong-state one all leave it pending.
+  std::string url;
+  CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+  CHECK_TRUE(!Complete(rig, "mygame://inventory").consumed);
+  CHECK_TRUE(!Complete(rig, std::string(kRedirect) + "?code=a&code=b&state=x").consumed);
+  CHECK_TRUE(!Complete(rig, std::string(kRedirect) + "?code=abc&state=wrong").consumed);
+  // The real redirect still completes it, and that result is consumed.
+  r = Complete(rig, std::string(kRedirect) + "?code=abc&state=" + rig.StateOf(url));
+  CHECK_TRUE(r.status.ok() && r.consumed);
+  // A second delivery of the same redirect is now a no-op.
+  r = Complete(rig, std::string(kRedirect) + "?code=abc&state=" + rig.StateOf(url));
+  CHECK_TRUE(!r.status.ok() && !r.consumed);
+}
+
+TEST(Auth_error_redirect_with_the_right_state_ends_the_login) {
+  Rig rig;
+  CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+  std::string url;
+  CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+  UserResult r = Complete(rig, std::string(kRedirect) + "?error=access_denied&state=" + rig.StateOf(url));
+  CHECK_TRUE(r.status.code == ErrorCode::kAccessDenied && r.consumed);
+}
+
+TEST(Auth_cancel_during_the_code_exchange_discards_the_tokens) {
+  Rig rig;
+  CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+  std::string url;
+  CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+  rig.http.defer = true;
+  UserResult out;
+  bool called = false;
+  rig.auth->CompleteLogin(std::string(kRedirect) + "?code=abc&state=" + rig.StateOf(url),
+                          [&](UserResult r) { out = std::move(r); called = true; });
+  rig.auth->CancelLogin();  // the player cancelled while /oauth/token was in flight
+  rig.http.defer = false;
+  rig.http.Release();
+  CHECK_TRUE(called && !out.status.ok() && !out.consumed);  // superseded: nobody is told it signed in
+  CHECK_TRUE(!rig.auth->HasStoredSession());
+  CHECK_TRUE(rig.revoke_calls >= 1);  // and the token that was issued is revoked
+}
+
+TEST(Auth_pending_login_survives_a_restart) {
+  Rig rig;
+  CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+  std::string url;
+  CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+  const std::string state = rig.StateOf(url);
+  rig.Build();  // the process died and restarted: new client, same secure store
+  CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+  UserResult r = Complete(rig, std::string(kRedirect) + "?code=abc&state=" + state);
+  CHECK_TRUE(r.status.ok() && r.consumed);
+  CHECK_TRUE(rig.store.m.size() == 1);  // only the refresh token remains: the pending record was erased
+}
+
+TEST(Auth_expired_or_cancelled_pending_login_is_not_restored) {
+  {
+    Rig rig;
+    CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+    std::string url;
+    CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+    rig.clock.now += 601;
+    rig.Build();
+    CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+    CHECK_TRUE(!Complete(rig, std::string(kRedirect) + "?code=abc&state=" + rig.StateOf(url)).status.ok());
+    CHECK_TRUE(rig.store.m.empty());
+  }
+  {
+    Rig rig;
+    CHECK_TRUE(rig.auth->Init(rig.Cfg()).ok());
+    std::string url;
+    CHECK_TRUE(rig.auth->BeginLogin({}, &url).ok());
+    rig.auth->CancelLogin();
+    CHECK_TRUE(rig.store.m.empty());
+  }
+}
+
+TEST(Auth_refresh_for_a_different_subject_is_rejected) {
+  Rig rig;
+  CHECK_TRUE(rig.Login().status.ok());
+  Value c = rig.Claims();
+  c.Set("sub", "auth0|someone-else");
+  rig.id_override = MakeJwt(c);
+  rig.clock.now += 3590;  // access token about to expire
+  UserResult r = rig.GetUser();
+  CHECK_TRUE(r.status.code == ErrorCode::kInvalidResponse);
+}

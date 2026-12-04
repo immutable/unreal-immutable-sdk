@@ -124,9 +124,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
 	void RequestUser();
 
-	/** Clears the local session (and revokes the refresh token). Result on OnLogoutComplete. */
+	/**
+	 * Clears the local session (and revokes the refresh token). Result on OnLogoutComplete, which reports the local
+	 * logout only. With bEndBrowserSession the system browser is also sent to Immutable's logout page, so the next
+	 * Login asks for credentials again (shared devices); it returns to LogoutRedirectUri if set. Whether that
+	 * ends the single sign-on session server-side is unconfirmed.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
-	void Logout();
+	void Logout(bool bEndBrowserSession = false);
 
 	// ---- Wallet (zkEVM). Every call returns a RequestId; the answer arrives on OnWalletResponse. ----
 
@@ -176,6 +181,7 @@ public:
 
 private:
 	bool bLoginPending = false;
+	int32 LoginSerial = 0;  // identifies the current login so a stale browser callback cannot cancel a newer one
 	TFunction<void(bool)> PendingConfirmation;
 	struct FPorts;
 	// TSharedPtr, not TUniquePtr: UHT's .gen.cpp instantiates this class's special members where these are

@@ -41,6 +41,35 @@ struct FJni
 void SetRedirectTarget(UImmutablePassportSubsystem* Target)
 {
 	GRedirectTarget = Target;
+	// A redirect that reached the app before the game process was up (killed while the browser was open).
+	FJni J("com/immutable/passport/PassportBrowser");
+	jmethodID M = J.Ok() ? J.Env->GetStaticMethodID(J.Class, "takeStashedRedirect", "()Ljava/lang/String;") : nullptr;
+	if (!M || J.Failed())
+	{
+		return;
+	}
+	jstring JUrl = static_cast<jstring>(J.Env->CallStaticObjectMethod(J.Class, M));
+	if (J.Failed() || !JUrl)
+	{
+		return;
+	}
+	const FString Url = FJavaHelper::FStringFromLocalRef(J.Env, JUrl);
+	AsyncTask(ENamedThreads::GameThread, [Weak = TWeakObjectPtr<UImmutablePassportSubsystem>(Target), Url]()
+	{
+		if (UImmutablePassportSubsystem* Self = Weak.Get())
+		{
+			Self->HandleRedirect(Url);
+		}
+	});
+}
+
+void ClearRedirectTarget(UImmutablePassportSubsystem* Target)
+{
+	// One PIE instance going away must not unhook another that registered later.
+	if (GRedirectTarget.Get() == Target)
+	{
+		GRedirectTarget.Reset();
+	}
 }
 
 bool AndroidKeystoreSet(const std::string& Key, const std::string& Value)

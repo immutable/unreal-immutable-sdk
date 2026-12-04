@@ -138,7 +138,7 @@ void UImmutablePassportSubsystem::RespondToConfirmation(bool bApproved)
 
 void UImmutablePassportSubsystem::Deinitialize()
 {
-	ImmutablePassportPlatform::SetRedirectTarget(nullptr);
+	ImmutablePassportPlatform::ClearRedirectTarget(this);
 	PendingConfirmation = nullptr;
 	Wallet.Reset();  // late HTTP and timer callbacks are ignored by the core
 	Client.Reset();
@@ -184,6 +184,7 @@ bool UImmutablePassportSubsystem::Login(EImmutablePassportLoginMethod Method, co
 		return false;
 	}
 	TWeakObjectPtr<UImmutablePassportSubsystem> Weak(this);
+	const int32 Serial = ++LoginSerial;
 	// Platform specifics (Custom Tab, system sign-in sheet, default browser) live in LoginPage.cpp.
 	const FString LaunchError = ImmutablePassportPlatform::OpenLoginPage(
 		Url, GetDefault<UImmutablePassportSettings>()->RedirectUri,
@@ -194,9 +195,10 @@ bool UImmutablePassportSubsystem::Login(EImmutablePassportLoginMethod Method, co
 				Self->HandleRedirect(RedirectUrl);
 			}
 		},
-		[Weak]()
+		[Weak, Serial]()
 		{
-			if (UImmutablePassportSubsystem* Self = Weak.Get())
+			// A page from an earlier login closing late must not cancel the one that replaced it.
+			if (UImmutablePassportSubsystem* Self = Weak.Get(); Self && Self->LoginSerial == Serial)
 			{
 				Self->HandleLoginAbandoned();
 			}
@@ -238,7 +240,7 @@ bool UImmutablePassportSubsystem::LoginWithDeviceCode(FString& Error)
 		},
 		[Weak](imtbl::passport::UserResult Result)
 		{
-			if (UImmutablePassportSubsystem* Self = Weak.Get())
+			if (UImmutablePassportSubsystem* Self = Weak.Get(); Self && Result.consumed)
 			{
 				Self->bLoginPending = false;
 				Self->OnLoginComplete.Broadcast(Result.status.ok(), Describe(Result.status), ToBlueprint(Result.user));
@@ -254,8 +256,8 @@ void UImmutablePassportSubsystem::HandleRedirect(const FString& Url)
 		return;
 	}
 	Client->CompleteLogin(ToStd(Url), [this](imtbl::passport::UserResult Result) {
-		// A redirect that is not ours is not a login failure: ignore it quietly.
-		if (Result.status.code == imtbl::passport::ErrorCode::kNotARedirect)
+		// Only a result that ended the login counts. Foreign links, duplicates and wrong-state redirects leave it pending.
+		if (!Result.consumed)
 		{
 			return;
 		}
@@ -277,6 +279,7 @@ void UImmutablePassportSubsystem::HandleLoginAbandoned()
 
 void UImmutablePassportSubsystem::CancelLogin()
 {
+	++LoginSerial;
 	bLoginPending = false;
 	ImmutablePassportPlatform::CloseLoginPage();
 	if (Client)
@@ -297,7 +300,7 @@ void UImmutablePassportSubsystem::RequestUser()
 	});
 }
 
-void UImmutablePassportSubsystem::Logout()
+void UImmutablePassportSubsystem::Logout(bool bEndBrowserSession)
 {
 	if (!Client)
 	{
@@ -305,7 +308,20 @@ void UImmutablePassportSubsystem::Logout()
 		return;
 	}
 	ConnectedAddress.Empty();
+	CancelLogin();
+	const FString BrowserLogoutUrl = bEndBrowserSession ? FromStd(Client->LogoutUrl()) : FString();
 	Client->Logout([this](imtbl::passport::Status Status) { OnLogoutComplete.Broadcast(Status.ok(), Describe(Status)); });
+	if (!BrowserLogoutUrl.IsEmpty())
+	{
+		const UImmutablePassportSettings* Settings = GetDefault<UImmutablePassportSettings>();
+		const FString Return = Settings->LogoutRedirectUri.IsEmpty() ? Settings->RedirectUri : Settings->LogoutRedirectUri;
+		// The page only has to be shown and dismissed; nothing is waiting for its redirect.
+		const FString Error = ImmutablePassportPlatform::OpenLoginPage(BrowserLogoutUrl, Return, [](const FString&) {}, []() {});
+		if (!Error.IsEmpty())
+		{
+			UE_LOG(LogImmutablePassport, Warning, TEXT("Could not open the browser logout page: %s"), *Error);
+		}
+	}
 }
 
 int32 UImmutablePassportSubsystem::Submit(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback)

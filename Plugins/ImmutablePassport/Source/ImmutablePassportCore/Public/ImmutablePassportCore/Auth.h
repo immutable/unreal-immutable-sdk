@@ -75,6 +75,11 @@ struct DeviceCode {
 struct UserResult {
   Status status;
   User user;
+  // True when this result ends a login attempt (success, or a failure the player should hear about). False when the
+  // call was ignored and any login in progress is untouched: not our redirect, a duplicate redirect with nothing
+  // pending, a malformed or wrong-state redirect, or a login superseded by a newer one. Only act on consumed
+  // results from CompleteLogin and BeginDeviceLogin; GetUser, RefreshUser and the like always leave it false.
+  bool consumed = false;
 };
 
 class AuthClient {

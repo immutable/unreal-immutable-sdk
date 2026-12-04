@@ -166,14 +166,18 @@ bool FUnrealSecureStore::Set(const std::string& Key, const std::string& Value)
 	const FString Temp = Path + TEXT(".tmp");
 	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
 	Files.CreateDirectoryTree(*FPaths::GetPath(Path));
-	// Write then move over the old file so a crash never leaves a torn token. MoveFile does not replace an
-	// existing file on Windows, so remove it first; the window between the two is the cost.
+	// Write to a temp file, then replace the old one atomically: a crash leaves either the old token or the new one,
+	// never neither. (A plain delete-then-move would lose the session if the process died between the two.)
 	if (!FFileHelper::SaveArrayToFile(Blob, *Temp))
 	{
 		return false;
 	}
-	Files.DeleteFile(*Path);
-	return Files.MoveFile(*Path, *Temp);
+	if (!::MoveFileExW(*Temp, *Path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		Files.DeleteFile(*Temp);
+		return false;
+	}
+	return true;
 #elif PLATFORM_ANDROID
 	return AndroidKeystoreSet(Key, Value);
 #elif PLATFORM_LINUX

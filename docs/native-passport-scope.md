@@ -15,7 +15,7 @@ The legacy plugin is **not** a pure webview. It is split:
 
 Calls that cross the bridge (`PASSPORT_FUNCTIONS` in `game-bridge/src/index.ts`): `init`, `getPKCEAuthUrl`, `loginPKCE`, `relogin`, `logout`, `getAccessToken`, `getIdToken`, `getEmail`, `getPassportId`, `getLinkedAddresses`, `storeTokens`, `connectEvm`, `zkEvmRequestAccounts`, `zkEvmGetBalance`, `zkEvmSendTransaction`, `zkEvmSendTransactionWithConfirmation`, `zkEvmGetTransactionReceipt`, `zkEvmSignTypedDataV4`.
 
-Platforms with Passport code paths: Android, iOS, Mac, Windows (loopback sign-in), Linux (loopback sign-in, libsecret store). Consoles: the device-code flow and a secure-store hook only, unverified on any console.
+Platforms with Passport code paths: Android, iOS, Mac, Windows (loopback sign-in, or a custom scheme you forward to `HandleRedirect`), Linux (same, libsecret store). Consoles: the device-code flow and a secure-store hook only, unverified on any console.
 
 So "native Passport" means **replacing the JS**, not the browser launch. That part already exists and can be reused and hardened.
 
@@ -91,8 +91,8 @@ M1 alone is about 6 to 9 weeks. Consoles are not estimated: they depend on open 
 
 ## 6. Open questions that gate the plan
 
-1. **Redirect policy per client.** Does the auth server accept loopback redirects with an arbitrary port, and HTTPS claimed links? Which redirect URIs do customers register in Hub today?
-2. **Console login.** I found no device-code flow in `auth`, `wallet`, `game-bridge` or `passport` (grepped for device code and device authorization). Without one there is no console login. Does the auth tenant support RFC 8628?
+1. **Redirect policy per client.** Redirect URIs are matched exactly (no wildcards, no fragments), so a loopback redirect needs a registered fixed port; whether the server (Ory Hydra) also accepts any port for `127.0.0.1` is unconfirmed. Custom schemes and HTTPS links are exact-match too. The v1 plugin (1.11.5) had **no** loopback or Linux sign-in: it used a custom protocol with a registry watcher on Windows and `ASWebAuthenticationSession` on Mac, so a registered custom-scheme URI is the one known to work today. Which redirect URIs customers register in Hub is still to ask.
+2. **Console login.** Backend source (platform-services) shows `/oauth/device/code` is implemented and branded, **per client**: the client must have `enable_device_code_grant_type` set. I could not confirm it is enabled for any production client. Ask for it on the console client before relying on `LoginWithDeviceCode`. (The first scoping pass found no device flow in the TypeScript SDKs: they do not use it.)
 3. **Magic TEE for native clients.** The TEE call is authorised by the Immutable ID token. Is that contract stable and supported for non-browser callers, and are there rate or origin restrictions? The bridge sends a fake referrer (`imtblgamesdk.local`) for the RPC.
 4. **Migration.** Existing users' tokens sit in CEF IndexedDB and cannot be read natively. Assume one forced re-login on switch. Is that acceptable?
 5. **Guardian confirmation.** Native parity means "rejected" when confirmation is required. If a customer needs real confirmation, that is a separate feature (system-browser confirmation page) and not in this estimate.

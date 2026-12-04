@@ -22,8 +22,8 @@ model summary, and for 5.8 the page served under the 5.9 URL was used, so treat 
 | 5.8 | 17+ | 26.0 for iOS (summary) | VS 2022 17.14+, VS 2026 recommended | 20 | not found |
 
 What this means for the code:
-- Our modules pin `CppStandard = Cpp17`, which works on every version (5.3 and later compile engine modules as C++20 and
-  allow other modules to stay on C++17). The cores use only C++17 library features, mainly `std::variant` and
+- Our modules do not set `CppStandard`: 5.8 rejects `Cpp17`, and every supported engine defaults to C++20. The cores stay
+  valid C++17 (CI builds them as C++17 and as C++20 under sanitizers) and use only C++17 library features, mainly `std::variant` and
   `std::optional`. They do not use `<filesystem>` or `<charconv>`, which older macOS and libc++ lack.
 - ATT needs iOS 14 and `ASWebAuthenticationSession` needs iOS 12, both below the lowest target SDK above (15).
 

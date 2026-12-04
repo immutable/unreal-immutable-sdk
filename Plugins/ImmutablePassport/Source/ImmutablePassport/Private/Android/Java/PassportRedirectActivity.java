@@ -13,14 +13,20 @@ public class PassportRedirectActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            // Recreated by the system (rotation, process restore): the redirect was already handled once.
+            finish();
+            return;
+        }
         PassportBrowser.redirectReceived();
         Uri data = getIntent() == null ? null : getIntent().getData();
         if (data != null) {
             try {
                 GameActivity.passportRedirect(data.toString());
             } catch (UnsatisfiedLinkError gameNotRunning) {
-                // The game process was killed while the browser was open: the login state is gone, so there is
-                // nothing to complete. Just bring the game back.
+                // The game process was killed while the browser was open. Keep the URL: the restarted game picks it
+                // up (SetRedirectTarget) and completes the login from the persisted pending record.
+                PassportBrowser.stashRedirect(data.toString());
             }
         }
         Intent back = new Intent(this, GameActivity.class);

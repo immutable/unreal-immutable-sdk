@@ -29,7 +29,7 @@ struct Redirect {
 // percent-decoded; a repeated code/state/error parameter is rejected.
 Redirect ParseRedirect(const std::string& url, const std::string& expected);
 
-// A loopback redirect URI (RFC 8252 section 7.3): `http://127.0.0.1:<port><path>` or `http://localhost:<port><path>`,
+// A loopback redirect URI (RFC 8252 section 7.3): `http://127.0.0.1:<port><path>` (not `localhost`),
 // with an explicit port 1-65535 and a path that starts with '/' (no query or fragment). False for anything else. The
 // port must be fixed and registered for the client: ephemeral ports (port 0) are not supported.
 bool ParseLoopbackRedirect(const std::string& uri, int* port, std::string* path);

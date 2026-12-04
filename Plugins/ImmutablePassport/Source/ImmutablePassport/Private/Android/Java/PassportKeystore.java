@@ -38,7 +38,18 @@ public final class PassportKeystore {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
         if (ks.containsAlias(ALIAS)) {
-            return (SecretKey) ks.getKey(ALIAS, null);
+            try {
+                SecretKey existing = (SecretKey) ks.getKey(ALIAS, null);
+                if (existing != null) {
+                    return existing;
+                }
+            } catch (Exception invalidated) {
+                // fall through: an invalidated key (lock-screen change, restore) is replaced below
+            }
+            if (!create) {
+                return null;
+            }
+            ks.deleteEntry(ALIAS);  // old ciphertext becomes unreadable; the user simply logs in again
         }
         if (!create) {
             return null;

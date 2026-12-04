@@ -22,6 +22,7 @@ void CloseLoginPage()
 
 #if !PLATFORM_ANDROID
 void SetRedirectTarget(UImmutablePassportSubsystem*) {}
+void ClearRedirectTarget(UImmutablePassportSubsystem*) {}
 #endif
 
 FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<void(const FString&)> OnRedirect, TFunction<void()> OnAbandoned)
@@ -52,6 +53,10 @@ FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<
 	return bStarted ? FString() : FString(TEXT("could not start the sign-in session (a custom scheme, or an https link on iOS 17.4 / macOS 14.4 and later)"));
 #else
 	CloseLoginPage();
+	if (RedirectUri.StartsWith(TEXT("http://localhost")))
+	{
+		return TEXT("use http://127.0.0.1:<port>/... for the loopback redirect URI, not localhost");
+	}
 	int Port = 0;
 	std::string Path;
 	if (imtbl::passport::ParseLoopbackRedirect(ToStd(RedirectUri), &Port, &Path))
