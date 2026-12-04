@@ -275,7 +275,7 @@ struct WalletClient::Impl {
 
   // The owner address the TEE holds for this user; created on first use (the endpoint is idempotent).
   void EnsureTee(const User& u, std::function<void(RpcError, Address)> cb) {
-    auto check = [u](const Address& a) -> RpcError {
+    auto check_wallet = [u](const Address& a) -> RpcError {
       Address admin;
       if (u.has_zkevm) {
         if (!ParseAddress(u.zkevm_user_admin_address, &admin)) return E(kRpcInternalError, "invalid admin address in the ID token");
@@ -285,11 +285,11 @@ struct WalletClient::Impl {
       return RpcError{};
     };
     if (tee.set && tee.sub == u.sub) {
-      const RpcError e = check(tee.address);
+      const RpcError e = check_wallet(tee.address);
       return cb(e, e.code ? Address{} : tee.address);
     }
     if (u.id_token.empty()) return cb(E(kRpcInternalError, "the sign-in response had no ID token"), Address{});
-    Send("POST", cfg.tee_url + "/v1/wallet", TeeHeaders(u), "", G([this, cb, u, check](HttpJson j) {
+    Send("POST", cfg.tee_url + "/v1/wallet", TeeHeaders(u), "", G([this, cb, u, check_wallet](HttpJson j) {
            if (j.failed()) return cb(HttpFail("MagicTEE: Failed to initialise EOA", j), Address{});
            Address a{};
            if (!j.parsed || !ParseAddress(StrOr(j.body.Find("public_address")), &a))
@@ -297,7 +297,7 @@ struct WalletClient::Impl {
            tee.set = true;
            tee.sub = u.sub;
            tee.address = a;
-           const RpcError e = check(a);
+           const RpcError e = check_wallet(a);
            cb(e, e.code ? Address{} : a);
          }));
   }
@@ -888,8 +888,8 @@ struct WalletClient::Impl {
                      Json({{"Authorization", "Bearer " + fresh.access_token}}), body.ToJson(), [c, n](HttpJson r) {
                        if (r.failed()) return n(E(kRpcInternalError, "Failed to create counterfactual address: " + HttpFail("Passport API", r).message));
                        c->address = r.parsed ? StrOr(r.body.Find("counterfactual_address")) : "";
-                       Address check;
-                       if (!ParseAddress(c->address, &check)) return n(E(kRpcInternalError, "Failed to create counterfactual address: invalid response"));
+                       Address parsed;
+                       if (!ParseAddress(c->address, &parsed)) return n(E(kRpcInternalError, "Failed to create counterfactual address: invalid response"));
                        n(RpcError{});
                      });
               });

@@ -16,6 +16,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/EngineVersionComparison.h"
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
 #include "UnrealPorts.h"
@@ -247,11 +248,11 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		if (Settings->bCaptureDeepLinks)
 		{
 			TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
-			StartDeepLinkCapture([Weak](const FString& Url)
+			StartDeepLinkCapture([Weak](const FString& LaunchUrl)
 			{
 				if (UImmutableAudienceSubsystem* Self = Weak.Get())
 				{
-					Self->HandleDeepLink(Url);
+					Self->HandleDeepLink(LaunchUrl);
 				}
 			});
 		}
@@ -484,7 +485,9 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
 	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
 	ForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
-	// Mobile can be killed without Deinitialize; persist what we have.
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
+	// Mobile can be killed without Deinitialize; persist what we have. 5.8 has no ApplicationWillTerminateDelegate
+	// (the build says so), so there the pause and background handlers above are the last chance.
 	TerminateHandle = FCoreDelegates::ApplicationWillTerminateDelegate.AddLambda(
 		[this]()
 		{
@@ -493,6 +496,7 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 				Impl->Client.Shutdown();
 			}
 		});
+#endif
 }
 
 void UImmutableAudienceSubsystem::UnbindLifecycle()
@@ -501,7 +505,9 @@ void UImmutableAudienceSubsystem::UnbindLifecycle()
 	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ResumeHandle);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ForegroundHandle);
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
 	FCoreDelegates::ApplicationWillTerminateDelegate.Remove(TerminateHandle);
+#endif
 }
 
 void UImmutableAudienceSubsystem::HandlePause()
