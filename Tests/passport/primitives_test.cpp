@@ -1,6 +1,6 @@
 #include "check.h"
 #include "fakes.h"
-#include "ImmutablePassportCore/Jwt.h"
+#include "ImmutableAuthCore/Jwt.h"
 
 using namespace fakes;
 

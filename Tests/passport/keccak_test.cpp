@@ -1,5 +1,5 @@
-#include "ImmutablePassportCore/Crypto.h"
-#include "ImmutablePassportCore/Keccak.h"
+#include "ImmutableAuthCore/Crypto.h"
+#include "ImmutableWalletCore/Keccak.h"
 #include "check.h"
 
 using namespace imtbl::passport;

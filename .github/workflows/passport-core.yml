@@ -4,14 +4,16 @@ name: Passport core tests
 on:
   pull_request:
     paths:
-      - "Plugins/ImmutablePassport/Source/ImmutablePassportCore/**"
+      - "Plugins/ImmutableAuth/Source/ImmutableAuthCore/**"
+      - "Plugins/ImmutableWallet/Source/ImmutableWalletCore/**"
       - "Tests/passport/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/passport-core.yml"
   push:
     branches: [main]
     paths:
-      - "Plugins/ImmutablePassport/Source/ImmutablePassportCore/**"
+      - "Plugins/ImmutableAuth/Source/ImmutableAuthCore/**"
+      - "Plugins/ImmutableWallet/Source/ImmutableWalletCore/**"
       - "Tests/passport/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/passport-core.yml"
@@ -76,8 +78,8 @@ jobs:
       - name: Build
         run: >
           clang++ -std=c++17 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
-          -IPlugins/ImmutablePassport/Source/ImmutablePassportCore/Public Tests/passport/fuzz/fuzz_parsers.cpp
-          Plugins/ImmutablePassport/Source/ImmutablePassportCore/Private/{Value,Url,Jwt,Crypto}.cpp
+          -IPlugins/ImmutableAuth/Source/ImmutableAuthCore/Public Tests/passport/fuzz/fuzz_parsers.cpp
+          Plugins/ImmutableAuth/Source/ImmutableAuthCore/Private/{Value,Url,Jwt,Crypto}.cpp
           -o "$RUNNER_TEMP/fuzz_parsers"
       - name: Run
         run: |

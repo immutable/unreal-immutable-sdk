@@ -50,7 +50,8 @@ Reasons it is not free: a second implementation of wallet code must be kept in s
 
 Same shape as the Audience plugin, for the same reasons.
 
-- **Separate plugin `ImmutablePassport`**, independent of `ImmutableAudience`. The legacy v1 plugin was removed in v2.
+- **Three plugins: `ImmutableAudience`, `ImmutableAuth`, `ImmutableWallet`**, so a game takes only what it uses (the Unity SDK also ships Audience and Passport separately). Wallet depends on Auth, through the small `ITokenSource` interface that lives in Auth (the dependency points one way, so the interface sits in the lower plugin); Audience depends on neither. Unreal builds every module of an enabled plugin, which is why this is separate plugins rather than modules of one. The legacy v1 plugin was removed in v2.
+- **Cross-plugin linking:** the Auth core has no export macros of its own; `Export.h` maps `IMTBL_API` to the module's `IMMUTABLEAUTH_API` for the few pieces Wallet links against (`Value`, `Url`, `Crypto`). Missing one shows up as a Linux link error in the engine build (hidden visibility), not in the CMake tests.
 - **Engine-free core** (`namespace imtbl::passport`, C++17, `-fno-exceptions -fno-rtti`, single-threaded, `Tick()`-driven) with ports: `IHttpClient`, `IClock`, `IRandom`, `ISecureStore`, `IBrowserSession`. Runs in CI on hosted Linux/macOS/Windows with sanitizers, with no engine.
 - **One public API.** The Unreal layer implements the existing `UImmutablePassport` surface (same Blueprint async actions), so moving from bridge to native is a setting, not a rewrite. An `IPassportBackend` interface has two implementations: bridge and native.
 - **Three milestones, shippable separately:**

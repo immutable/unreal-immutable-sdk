@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 fail=0
 
-for pair in ImmutableAudience:ImmutableAudienceCore ImmutablePassport:ImmutablePassportCore; do
+for pair in ImmutableAudience:ImmutableAudienceCore ImmutableAuth:ImmutableAuthCore ImmutableWallet:ImmutableWalletCore; do
   plugin=${pair%%:*}; name=${pair##*:}
   core=Plugins/$plugin/Source/$name
 

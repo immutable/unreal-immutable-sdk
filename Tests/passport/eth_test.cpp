@@ -2,7 +2,7 @@
 #include <fstream>
 #include <sstream>
 
-#include "ImmutablePassportCore/Eth.h"
+#include "ImmutableWalletCore/Eth.h"
 #include "check.h"
 
 using namespace imtbl::passport;

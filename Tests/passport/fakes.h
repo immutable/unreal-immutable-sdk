@@ -2,11 +2,11 @@
 
 #include <map>
 
-#include "ImmutablePassportCore/Auth.h"
+#include "ImmutableAuthCore/Auth.h"
 #include "test_sha256.h"
-#include "ImmutablePassportCore/Crypto.h"
-#include "ImmutablePassportCore/Url.h"
-#include "ImmutablePassportCore/Value.h"
+#include "ImmutableAuthCore/Crypto.h"
+#include "ImmutableAuthCore/Url.h"
+#include "ImmutableAuthCore/Value.h"
 
 namespace fakes {
 

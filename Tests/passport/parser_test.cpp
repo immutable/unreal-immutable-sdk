@@ -1,9 +1,9 @@
 #include <cstdint>
 #include <string>
 
-#include "ImmutablePassportCore/Jwt.h"
-#include "ImmutablePassportCore/Url.h"
-#include "ImmutablePassportCore/Value.h"
+#include "ImmutableAuthCore/Jwt.h"
+#include "ImmutableAuthCore/Url.h"
+#include "ImmutableAuthCore/Value.h"
 #include "check.h"
 
 using namespace imtbl::passport;

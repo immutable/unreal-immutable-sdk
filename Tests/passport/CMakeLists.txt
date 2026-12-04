@@ -1,18 +1,18 @@
 cmake_minimum_required(VERSION 3.16)
-project(ImmutablePassportCoreTests C CXX)
+project(ImmutablePassportCoreTests C CXX)  # the Auth and Wallet cores together
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutablePassport/Source/ImmutablePassportCore)
+set(AUTH ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableAuth/Source/ImmutableAuthCore)
+set(WALLET ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableWallet/Source/ImmutableWalletCore)
 
-file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${CORE}/Private/*.cpp)
-list(FILTER CORE_SOURCES EXCLUDE REGEX "ImmutablePassportCoreModule\\.cpp$")  # needs Unreal headers
-file(GLOB XKCP_SOURCES ${CORE}/ThirdParty/xkcp/*.c)
+file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${AUTH}/Private/*.cpp ${WALLET}/Private/*.cpp)
+file(GLOB XKCP_SOURCES ${WALLET}/ThirdParty/xkcp/*.c)
 add_library(passport_core STATIC ${CORE_SOURCES} ${XKCP_SOURCES})
-target_include_directories(passport_core PRIVATE ${CORE}/ThirdParty/xkcp)
-target_include_directories(passport_core PUBLIC ${CORE}/Public)
+target_include_directories(passport_core PRIVATE ${WALLET}/ThirdParty/xkcp)
+target_include_directories(passport_core PUBLIC ${AUTH}/Public ${WALLET}/Public)
 # Warnings are errors for our C++ only; the vendored XKCP C code is compiled as shipped.
 if(MSVC)
   target_compile_options(passport_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/wd4324>")

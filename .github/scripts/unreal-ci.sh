@@ -42,7 +42,9 @@ XML
 fi
 
 
-for PLUGIN in ImmutableAudience ImmutablePassport; do
+# ImmutableWallet depends on ImmutableAuth, and BuildPlugin packages one plugin in isolation, so it cannot resolve that
+# dependency. Wallet is compiled by the sample editor build below instead (every plugin is symlinked into the sample).
+for PLUGIN in ImmutableAudience ImmutableAuth; do
   echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
   "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
     -TargetPlatforms="$UAT_PLATFORM" -Rocket

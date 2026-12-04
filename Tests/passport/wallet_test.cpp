@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <deque>
 
-#include "ImmutablePassportCore/Eth.h"
-#include "ImmutablePassportCore/Wallet.h"
+#include "ImmutableWalletCore/Eth.h"
+#include "ImmutableWalletCore/Wallet.h"
 #include "check.h"
 #include "fakes.h"
 
@@ -790,4 +790,31 @@ TEST(Wallet_destroyed_client_silences_pending_callbacks) {
   rig.wallet.reset();
   while (!rig.sched.queue.empty()) rig.sched.RunNext();
   CHECK_TRUE(!called);
+}
+
+namespace {
+// Not an AuthClient: proves the wallet only needs the ITokenSource seam.
+struct SignedOutTokens : imtbl::passport::ITokenSource {
+  int calls = 0;
+  void GetUser(std::function<void(imtbl::passport::UserResult)> done) override {
+    ++calls;
+    imtbl::passport::UserResult r;
+    r.status.code = imtbl::passport::ErrorCode::kNotLoggedIn;
+    done(std::move(r));
+  }
+  void RefreshUser(std::function<void(imtbl::passport::UserResult)> done) override { GetUser(std::move(done)); }
+};
+}  // namespace
+
+TEST(Wallet_runs_against_any_token_source_and_answers_4100_when_signed_out) {
+  WRig rig;
+  SignedOutTokens tokens;
+  rig.wallet = std::make_unique<WalletClient>(WalletClient::Deps{&rig.sched, &rig.http, &tokens}, WRig::Cfg());
+  RpcResult out;
+  bool called = false;
+  rig.wallet->Request("eth_requestAccounts", Value::MakeArray(), [&](RpcResult r) { out = std::move(r); called = true; });
+  while (!called && !rig.sched.queue.empty()) rig.sched.RunNext();
+  CHECK_TRUE(called);
+  CHECK_EQ(out.error.code, 4100);
+  CHECK_TRUE(tokens.calls >= 1);
 }

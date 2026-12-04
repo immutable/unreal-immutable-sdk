@@ -21,9 +21,9 @@
 #include <string>
 #include <thread>
 
-#include "ImmutablePassportCore/Auth.h"
-#include "ImmutablePassportCore/Value.h"
-#include "ImmutablePassportCore/Wallet.h"
+#include "ImmutableAuthCore/Auth.h"
+#include "ImmutableAuthCore/Value.h"
+#include "ImmutableWalletCore/Wallet.h"
 
 using namespace imtbl::passport;
 using Clock_ = std::chrono::steady_clock;
