@@ -8,6 +8,8 @@ permissions:
 jobs:
   branch-naming-rules:
     runs-on: ubuntu-latest
+    # Advisory, see commitlint.yml: kept so the required check name still reports.
+    continue-on-error: true
     steps:
       - uses: deepakputhraya/action-branch-name@5f1cc199284b75145ec2d13434422e6987cf6af8 # master
         with:

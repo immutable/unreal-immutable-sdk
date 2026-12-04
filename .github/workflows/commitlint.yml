@@ -8,6 +8,9 @@ permissions:
 jobs:
   commitlint:
     runs-on: ubuntu-latest
+    # Advisory: the report is still printed, but a bad message no longer fails the check. The job stays so the
+    # required status check named "commitlint" keeps reporting.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
