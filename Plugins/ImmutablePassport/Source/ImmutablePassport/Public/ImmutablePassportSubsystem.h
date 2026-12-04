@@ -75,10 +75,7 @@ class IMMUTABLEPASSPORT_API UImmutablePassportSubsystem : public UGameInstanceSu
 	GENERATED_BODY()
 
 public:
-	// Out of line: the members below hold types that are incomplete in this header.
-	// Out of line, with the FObjectInitializer overload UHT would otherwise inline in the .gen.cpp, where the
-	// TUniquePtr members below are incomplete types.
-	UImmutablePassportSubsystem(const FObjectInitializer& ObjectInitializer);
+	UImmutablePassportSubsystem();
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual ~UImmutablePassportSubsystem() override;
@@ -168,9 +165,11 @@ private:
 	bool bLoginPending = false;
 	TFunction<void(bool)> PendingConfirmation;
 	struct FPorts;
-	TUniquePtr<FPorts> Ports;
-	TUniquePtr<imtbl::passport::AuthClient> Client;
-	TUniquePtr<imtbl::passport::WalletClient> Wallet;  // after Client: destroyed first
+	// TSharedPtr, not TUniquePtr: UHT's .gen.cpp instantiates this class's special members where these are
+	// still incomplete types, and a shared pointer captures its deleter at MakeShared time.
+	TSharedPtr<FPorts> Ports;
+	TSharedPtr<imtbl::passport::AuthClient> Client;
+	TSharedPtr<imtbl::passport::WalletClient> Wallet;  // after Client: destroyed first
 	int32 NextRequestId = 1;
 	FString ConnectedAddress;
 	int32 Submit(const FString& Method, const FString& ParamsJson, FImmutablePassportWalletCallback Callback = FImmutablePassportWalletCallback());

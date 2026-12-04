@@ -64,7 +64,7 @@ FString MethodString(EImmutablePassportLoginMethod M)
 }
 } // namespace
 
-UImmutablePassportSubsystem::UImmutablePassportSubsystem(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer) {}
+UImmutablePassportSubsystem::UImmutablePassportSubsystem() = default;
 UImmutablePassportSubsystem::~UImmutablePassportSubsystem() = default;
 
 void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -72,8 +72,8 @@ void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 	Super::Initialize(Collection);
 	const UImmutablePassportSettings* Settings = GetDefault<UImmutablePassportSettings>();
 
-	Ports = MakeUnique<FPorts>();
-	auto NewClient = MakeUnique<imtbl::passport::AuthClient>(imtbl::passport::AuthClient::Deps{
+	Ports = MakeShared<FPorts>();
+	auto NewClient = MakeShared<imtbl::passport::AuthClient>(imtbl::passport::AuthClient::Deps{
 		&Ports->Clock, &Ports->Random, &Ports->Hasher, &Ports->Store, &Ports->Http});
 
 	imtbl::passport::Config Config;
@@ -107,7 +107,7 @@ void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 		// Wallet calls will answer with an error that says so; sign-in still works.
 		UE_LOG(LogImmutablePassport, Warning, TEXT("Wallet configuration is invalid: %s"), *FromStd(WhyInvalid));
 	}
-	Wallet = MakeUnique<imtbl::passport::WalletClient>(
+	Wallet = MakeShared<imtbl::passport::WalletClient>(
 		imtbl::passport::WalletClient::Deps{&Ports->Scheduler, &Ports->Http, Client.Get()}, WalletConfig);
 	Wallet->SetConfirmationHandler([this](const imtbl::passport::ConfirmationRequest& Request, std::function<void(bool)> Answer)
 	{
