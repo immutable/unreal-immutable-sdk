@@ -42,8 +42,6 @@ bool FAudienceIdTest::RunTest(const FString&)
 	return true;
 }
 
-#endif // WITH_DEV_AUTOMATION_TESTS
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceStringConvTest, "Immutable.Audience.Ports.StringConversionIsExact",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceStringConvTest::RunTest(const FString&)
@@ -58,3 +56,5 @@ bool FAudienceStringConvTest::RunTest(const FString&)
 	}
 	return true;
 }
+
+#endif // WITH_DEV_AUTOMATION_TESTS
