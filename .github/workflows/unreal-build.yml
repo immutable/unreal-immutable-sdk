@@ -48,8 +48,8 @@ jobs:
       - name: Free disk space
         shell: bash
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
-          sudo docker image prune --all --force > /dev/null
+          # In the background: the image pull below takes minutes and does not need the space until it nears the end.
+          (sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift &)
           df -h /
       # Unreal refuses to run as root, so hand the workspace to the image's ue4 user and run as them.
       - name: Run

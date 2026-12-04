@@ -16,7 +16,6 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/EngineVersionComparison.h"
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
 #include "UnrealPorts.h"
@@ -484,10 +483,9 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
 	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
 	ForegroundHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
-#if UE_VERSION_OLDER_THAN(5, 8, 0)
-	// Mobile can be killed without Deinitialize; persist what we have. 5.8 has no ApplicationWillTerminateDelegate
-	// (the build says so), so there the pause and background handlers above are the last chance.
-	TerminateHandle = FCoreDelegates::ApplicationWillTerminateDelegate.AddLambda(
+	// Mobile can be killed without Deinitialize; persist what we have. The accessor replaces the public delegate
+	// member, which 5.5 deprecates and 5.8 removes.
+	TerminateHandle = FCoreDelegates::GetApplicationWillTerminateDelegate().AddLambda(
 		[this]()
 		{
 			if (Impl.IsValid())
@@ -495,7 +493,6 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 				Impl->Client.Shutdown();
 			}
 		});
-#endif
 }
 
 void UImmutableAudienceSubsystem::UnbindLifecycle()
@@ -504,9 +501,7 @@ void UImmutableAudienceSubsystem::UnbindLifecycle()
 	FCoreDelegates::ApplicationHasReactivatedDelegate.Remove(ResumeHandle);
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ForegroundHandle);
-#if UE_VERSION_OLDER_THAN(5, 8, 0)
-	FCoreDelegates::ApplicationWillTerminateDelegate.Remove(TerminateHandle);
-#endif
+	FCoreDelegates::GetApplicationWillTerminateDelegate().Remove(TerminateHandle);
 }
 
 void UImmutableAudienceSubsystem::HandlePause()
