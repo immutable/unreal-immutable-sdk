@@ -3,7 +3,7 @@
 #include "Async/Async.h"
 #include "CoreGlobals.h"
 #include "DesktopRedirect.h"
-#include "GenericPlatform/GenericPlatformMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "ImmutableAuthCore/Url.h"
 #include "ImmutableAuthCore/Auth.h"

@@ -32,7 +32,7 @@ public class ImmutableAuth : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			PublicSystemLibraries.AddRange(new[] { "bcrypt.lib", "crypt32.lib" });
+			PublicSystemLibraries.AddRange(new[] { "bcrypt.lib", "crypt32.lib", "advapi32.lib" });  // advapi32: the protocol handler registry keys
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Android || Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
 		{

@@ -2,7 +2,7 @@
 
 #include "DesktopRedirect.h"
 #include "CoreGlobals.h"
-#include "GenericPlatform/GenericPlatformMisc.h"
+#include "HAL/PlatformMisc.h"
 #include "ImmutableAuthSettings.h"
 
 void FImmutableAuthModule::StartupModule()
