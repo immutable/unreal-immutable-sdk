@@ -1,5 +1,7 @@
 #include "ImmutableWalletSubsystem.h"
 
+#include "HAL/PlatformProcess.h"
+
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "HAL/PlatformTime.h"
@@ -97,6 +99,9 @@ void UImmutableWalletSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Config.RelayerUrlOverride = Settings->RelayerUrlOverride;
 	Config.ApiUrlOverride = Settings->ApiUrlOverride;
 	Config.MagicTeeUrlOverride = Settings->MagicTeeUrlOverride;
+	Config.MaxFeeWei = Settings->MaxFeeWei;
+	Config.bUseHostedConfirmation = Settings->bUseHostedConfirmation;
+	Config.PassportDomainOverride = Settings->PassportDomainOverride;
 	FString Error;
 	if (!Configure(Config, Error))
 	{
@@ -128,6 +133,8 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 	if (!Config.MagicTeeUrlOverride.IsEmpty()) { Core.tee_url = ToStd(Config.MagicTeeUrlOverride); }
 	if (!Config.FeeTokenSymbol.IsEmpty()) { Core.fee_token_symbol = ToStd(Config.FeeTokenSymbol); }
 	Core.force_scw_deploy_before_message_signature = Config.bForceDeployBeforeMessageSignature;
+	Core.max_fee_wei = ToStd(Config.MaxFeeWei);
+	if (!Config.PassportDomainOverride.IsEmpty()) { Core.passport_domain = ToStd(Config.PassportDomainOverride); }
 	std::string WhyInvalid;
 	if (!Core.Valid(&WhyInvalid))
 	{
@@ -136,6 +143,16 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 	}
 	Wallet = MakeShared<imtbl::passport::WalletClient>(
 		imtbl::passport::WalletClient::Deps{AuthSubsystem->GetScheduler(), AuthSubsystem->GetHttp(), AuthSubsystem->GetTokenSource()}, Core);
+	if (Config.bUseHostedConfirmation)
+	{
+		// A plain browser launch: ASWebAuthenticationSession and Custom Tabs are for flows that redirect back, and this one is polled.
+		Wallet->SetBrowserOpener([](const std::string& Url)
+		{
+			FString LaunchError;
+			FPlatformProcess::LaunchURL(*FromStd(Url), nullptr, &LaunchError);
+			return LaunchError.IsEmpty();
+		});
+	}
 	Wallet->SetConfirmationHandler([this](const imtbl::passport::ConfirmationRequest& Request, std::function<void(bool)> Answer)
 	{
 		// No listener: keep the safe default and reject, rather than leave the request hanging.
@@ -152,6 +169,14 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 		OnConfirmationRequested.Broadcast(Request.is_transaction, FromStd(Request.summary));
 	});
 	return true;
+}
+
+void UImmutableWalletSubsystem::CancelPendingConfirmation()
+{
+	if (Wallet)
+	{
+		Wallet->CancelPendingConfirmation();
+	}
 }
 
 void UImmutableWalletSubsystem::RespondToConfirmation(bool bApproved)

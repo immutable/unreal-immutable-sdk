@@ -144,6 +144,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Wallet")
 	void RespondToConfirmation(bool bApproved);
 
+	/**
+	 * With hosted confirmation: stops waiting for the browser and rejects the request (-32003). Call it if the player
+	 * says they closed the page. The wallet cannot see the browser close; without this it waits up to five minutes.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Wallet")
+	void CancelPendingConfirmation();
+
 private:
 	using FRawCallback = TFunction<void(const FImmutableWalletResult&)>;
 	// Runs the request and answers Done on a later frame. No OnWalletResponse event.

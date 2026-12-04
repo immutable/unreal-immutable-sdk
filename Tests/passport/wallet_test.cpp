@@ -94,11 +94,14 @@ struct WRig {
   std::string fee_symbol = "IMX";
   int guardian_status = 200;
   std::string guardian_body = "{\"confirmationRequired\":false}";
+  std::deque<std::string> confirm_statuses;  // what GET .../transactions|messages/<id> answers, then the last one repeats
+  int confirm_http = 200;
   std::deque<std::string> poll_statuses{"SUBMITTED"};
   std::string status_message;
   std::string relayer_sig;
   std::vector<std::string> calls;     // labels in the order the services were hit
   std::vector<HttpRequest> reqs;
+  std::vector<std::string> status_urls;
   std::string last_tee_text, last_guardian_body, last_register_body, last_relayer_data;
   Value last_relayer_params, last_im_sign_params;
   int auth_token_calls = 0;
@@ -236,6 +239,14 @@ struct WRig {
         last_im_sign_params = params;
         return Resp(200, RpcOk(Value(relayer_sig)));
       }
+    }
+    if (u.rfind("https://api.example.com/guardian/v1/transactions/t", 0) == 0 || u.rfind("https://api.example.com/guardian/v1/messages/m", 0) == 0 ||
+        u.rfind("https://api.example.com/guardian/v1/erc191-messages/m", 0) == 0) {
+      calls.push_back("guardian.status");
+      status_urls.push_back(u);
+      const std::string st = confirm_statuses.size() > 1 ? confirm_statuses.front() : (confirm_statuses.empty() ? "pending" : confirm_statuses.front());
+      if (confirm_statuses.size() > 1) confirm_statuses.pop_front();
+      return Resp(confirm_http, "{\"status\":\"" + st + "\"}");
     }
     if (u == "https://api.example.com/guardian/v1/transactions/evm/evaluate") {
       calls.push_back("guardian.tx");
@@ -509,6 +520,116 @@ TEST(Wallet_refuses_an_rpc_that_reports_another_chain_than_expected) {
   WalletConfig junk = WRig::Cfg();
   junk.expected_chain_id = "0x1";
   CHECK_TRUE(!junk.Valid(nullptr));
+}
+
+TEST(Wallet_hosted_confirmation_opens_the_passport_page_and_polls_until_confirmed) {
+  WRig rig;
+  rig.Login();
+  WalletConfig cfg = WRig::Cfg();
+  cfg.passport_domain = "https://passport.example.com";
+  rig.Build(cfg);
+  std::vector<std::string> opened;
+  rig.wallet->SetBrowserOpener([&](const std::string& url) { opened.push_back(url); return true; });
+  bool handler_asked = false;  // the hosted page wins over an in-game handler
+  rig.wallet->SetConfirmationHandler([&](const imtbl::passport::ConfirmationRequest&, std::function<void(bool)> done) { handler_asked = true; done(true); });
+  rig.guardian_body = "{\"confirmationRequired\":true,\"transactionId\":\"t1\"}";
+  rig.confirm_statuses = {"pending", "pending", "confirmed"};
+  const RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_TRUE(r.ok());
+  CHECK_TRUE(!handler_asked);
+  CHECK_EQ(opened.size(), static_cast<std::size_t>(1));
+  CHECK_EQ(opened[0], std::string("https://passport.example.com/transaction-confirmation/zkevm/transaction?transactionID=t1&etherAddress=") +
+                          kWallet + "&chainType=evm&chainID=eip155%3A13473");
+  CHECK_EQ(rig.Count("guardian.status"), 3);
+  CHECK_EQ(rig.status_urls[0], "https://api.example.com/guardian/v1/transactions/t1?chainType=evm&chainID=eip155%3A13473");
+  CHECK_TRUE(rig.Index("guardian.status") < rig.Index("tee.sign"));  // nothing is signed before the server says confirmed
+  for (const auto& q : rig.reqs)
+    if (q.url.find("/guardian/v1/transactions/t1") != std::string::npos) CHECK_EQ(q.headers[0].second, "Bearer at1");
+}
+
+TEST(Wallet_hosted_confirmation_times_out_cancels_and_reports_a_browser_that_will_not_open) {
+  {
+    WRig rig;
+    rig.Login();
+    WalletConfig cfg = WRig::Cfg();
+    cfg.passport_domain = "https://passport.example.com";
+    cfg.confirmation_timeout_seconds = 4;
+    cfg.confirmation_poll_interval_seconds = 2;
+    rig.Build(cfg);
+    rig.wallet->SetBrowserOpener([&](const std::string&) { return true; });
+    rig.guardian_body = "{\"confirmationRequired\":true,\"transactionId\":\"t1\"}";
+    rig.confirm_statuses = {"pending"};
+    const RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+    CHECK_EQ(r.error.code, static_cast<int>(kRpcTransactionRejected));
+    CHECK_EQ(r.error.message, "Confirmation timed out");
+    CHECK_EQ(rig.Count("tee.sign"), 0);
+  }
+  {
+    WRig rig;
+    rig.Login();
+    WalletConfig cfg = WRig::Cfg();
+    cfg.passport_domain = "https://passport.example.com";
+    rig.Build(cfg);
+    rig.wallet->SetBrowserOpener([&](const std::string&) { return true; });
+    rig.guardian_body = "{\"confirmationRequired\":true,\"transactionId\":\"t1\"}";
+    rig.confirm_statuses = {"pending"};
+    RpcResult out;
+    bool called = false;
+    rig.wallet->Request("eth_sendTransaction", Arr({WRig::TxRequest()}), [&](RpcResult r) { out = std::move(r); called = true; });
+    for (int i = 0; i < 2 && !rig.sched.queue.empty(); ++i) rig.sched.RunNext();
+    CHECK_TRUE(!called);
+    rig.wallet->CancelPendingConfirmation();
+    CHECK_TRUE(called);
+    CHECK_EQ(out.error.code, static_cast<int>(kRpcTransactionRejected));
+    while (!rig.sched.queue.empty()) rig.sched.RunNext();  // a leftover poll does nothing
+    CHECK_EQ(rig.Count("tee.sign"), 0);
+    rig.wallet->CancelPendingConfirmation();  // nothing waiting: harmless
+  }
+  {
+    WRig rig;
+    rig.Login();
+    WalletConfig cfg = WRig::Cfg();
+    cfg.passport_domain = "https://passport.example.com";
+    rig.Build(cfg);
+    rig.wallet->SetBrowserOpener([&](const std::string&) { return false; });
+    rig.guardian_body = "{\"confirmationRequired\":true,\"transactionId\":\"t1\"}";
+    const RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+    CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
+    CHECK_EQ(rig.Count("guardian.status"), 0);
+  }
+  CHECK_TRUE(!([] { WalletConfig c = WRig::Cfg(); c.passport_domain = "http://passport.example.com"; return c; }()).Valid(nullptr));
+}
+
+TEST(Wallet_hosted_confirmation_for_messages_uses_the_message_page_and_status_endpoint) {
+  WRig rig;
+  rig.Login();
+  WalletConfig cfg = WRig::Cfg();
+  cfg.passport_domain = "https://passport.example.com";
+  rig.Build(cfg);
+  std::string opened;
+  rig.wallet->SetBrowserOpener([&](const std::string& url) { opened = url; return true; });
+  rig.guardian_body = "{\"confirmationRequired\":true,\"messageId\":\"m1\"}";
+  rig.confirm_statuses = {"confirmed"};
+  CHECK_TRUE(rig.Call("personal_sign", Arr({Value("hello"), Value(kWallet)})).ok());
+  CHECK_EQ(opened, std::string("https://passport.example.com/transaction-confirmation/zkevm/message?messageID=m1&etherAddress=") + kWallet + "&messageType=erc191");
+  CHECK_EQ(rig.status_urls[0], "https://api.example.com/guardian/v1/erc191-messages/m1");
+}
+
+TEST(Wallet_refuses_a_relayer_fee_above_the_cap) {
+  WRig rig;
+  rig.Login();
+  WalletConfig cfg = WRig::Cfg();
+  cfg.max_fee_wei = "249";  // the fake relayer asks 250
+  rig.Build(cfg);
+  RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+  CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
+  CHECK_EQ(rig.Count("guardian.tx"), 0);
+  CHECK_EQ(rig.Count("tee.sign"), 0);
+  cfg.max_fee_wei = "250";  // equal is allowed
+  rig.Build(cfg);
+  CHECK_TRUE(rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()})).ok());
+  cfg.max_fee_wei = "abc";
+  CHECK_TRUE(!cfg.Valid(nullptr));
 }
 
 TEST(Wallet_guardian_http_errors_map_like_the_ts_sdk) {

@@ -9,13 +9,15 @@ An external review of Wallet is still required before real money flows (see `Plu
 | # | Finding | Fix |
 |---|---|---|
 | 1 | Wallet: the chain id came from the RPC unchecked. A wrong or hijacked `rpc_url` could get the player to sign digests (and send guardian and relayer requests) for another chain. | `WalletConfig::expected_chain_id`, set by `Mainnet()` and `Testnet()`; mismatch fails before any signing. Test added. |
+| 3 | Wallet: no confirmation outside the game process (a compromised game could answer its own dialog). | Hosted confirmation: Passport's page in the system browser, polled via the guardian, plus the relayer's own server-side check (opt-in; unverified against the live pages). |
+| 4 | Wallet: the relayer's fee was uncapped. | `MaxFeeWei`. |
 | 2 | Wallet: the confirmation callback carried only `is_transaction`, so a dialog could not show what the player was approving, and a confirmation without details protects nothing. | `ConfirmationRequest::summary` and the Blueprint delegate's `Summary` hold every call (target, value, data, including the relayer fee), or the message or typed data. |
 
 ## Open, in order of concern
 
 **Medium**
-1. **The confirmation is not a security boundary** (known, documented). The game draws the dialog and answers it, and any code in the game process can call `SendTransaction` when the guardian does not ask for confirmation. Only a confirmation outside the game process fixes this (see "hosted confirmation page" in the README). Also note `WalletRequest` exposes the whole JSON-RPC surface to Blueprint and any plugin.
-2. **The relayer sets the fee.** `tokenPrice` and `recipientAddress` from `im_getFeeOptions` go into the signed batch with no cap. The guardian evaluates the batch including the fee, so Immutable's own policy is the control; a compromised relayer plus a permissive guardian could drain the fee token. Defence in depth: a `max_fee_wei` setting. Not built (it needs a sensible default per environment from the backend team).
+1. **The in-game confirmation is not a security boundary** (known, documented); hosted confirmation (above) is, once enabled and verified. The game draws the dialog and answers it, and any code in the game process can call `SendTransaction` when the guardian does not ask for confirmation. Only a confirmation outside the game process fixes this (see "hosted confirmation page" in the README). Also note `WalletRequest` exposes the whole JSON-RPC surface to Blueprint and any plugin.
+2. **The relayer sets the fee (now optionally capped by `MaxFeeWei`, default off).** `tokenPrice` and `recipientAddress` from `im_getFeeOptions` go into the signed batch with no cap. The guardian evaluates the batch including the fee, so Immutable's own policy is the control; a compromised relayer plus a permissive guardian could drain the fee token. Defence in depth: a `max_fee_wei` setting. Not built (it needs a sensible default per environment from the backend team).
 3. **Windows protocol handler argument injection** (new, custom-scheme sign-in). The registered command is `"exe" "%1"`. A browser that does not percent-encode `"` in a custom-scheme link could let a web page append engine arguments (`-ExecCmds=...`), and the engine parses its command line before the plugin runs. Modern browsers encode quotes, but this is the class of bug Electron and others shipped fixes for. Prefer the loopback redirect; the plugin cannot filter arguments the engine has already consumed.
 4. **TEE signatures and address are not verified locally.** The plugin has no secp256k1 (deliberately, no hand-rolled crypto), so the signature the TEE returns and the owner address it reports are trusted. For registration the address is checked against the profile claim when one exists; otherwise a bad TEE response fails on chain or at the API, not in the client.
 
@@ -41,3 +43,7 @@ An external review of Wallet is still required before real money flows (see `Plu
 ## Not covered
 
 Dependency review (XKCP, androidx.browser), supply-chain and build-signing questions, the backend (guardian, relayer, Hydra), a fuzz run over the new parsers beyond the existing corpus, and any dynamic testing on a device.
+
+## Update: hosted confirmation
+
+Read from the guardian and evm-relayer sources: the relayer refuses transactions the guardian has not marked `confirmed`, so a skipped or faked in-game confirmation already fails server-side for transactions; the hosted flow adds the player-visible, out-of-process approval and a client that waits for it. The guardian has no `rejected` status. Still unverified: the page in a plain tab, the `transact` scope on the status endpoints, and the guardian's treatment of messages (not read).

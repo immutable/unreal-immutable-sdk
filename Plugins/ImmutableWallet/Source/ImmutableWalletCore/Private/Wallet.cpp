@@ -99,6 +99,7 @@ WalletConfig WalletConfig::Testnet() {
   c.relayer_url = "https://api.sandbox.immutable.com/relayer-mr";
   c.api_url = "https://api.sandbox.immutable.com";
   c.expected_chain_id = "13473";
+  c.passport_domain = "https://passport.sandbox.immutable.com";
   return c;
 }
 
@@ -108,6 +109,7 @@ WalletConfig WalletConfig::Mainnet() {
   c.relayer_url = "https://api.immutable.com/relayer-mr";
   c.api_url = "https://api.immutable.com";
   c.expected_chain_id = "13371";
+  c.passport_domain = "https://passport.immutable.com";
   return c;
 }
 
@@ -124,6 +126,19 @@ bool WalletConfig::Valid(std::string* why) const {
     if (why) *why = "expected_chain_id must be a decimal number or empty";
     return false;
   }
+  if (!passport_domain.empty() && (passport_domain.rfind("https://", 0) != 0 || passport_domain.size() <= 8 || passport_domain.back() == '/')) {
+    if (why) *why = "passport_domain must be an https URL without a trailing slash, or empty";
+    return false;
+  }
+  U256 cap;
+  if (!max_fee_wei.empty() && !U256::FromDecimal(max_fee_wei, &cap)) {
+    if (why) *why = "max_fee_wei must be a decimal number or empty";
+    return false;
+  }
+  if (confirmation_poll_interval_seconds <= 0 || confirmation_timeout_seconds <= 0) {
+    if (why) *why = "confirmation timings must be positive";
+    return false;
+  }
   if (fee_token_symbol.empty() || magic_api_key.empty() || magic_provider_id.empty()) {
     if (why) *why = "fee_token_symbol, magic_api_key and magic_provider_id are required";
     return false;
@@ -134,6 +149,11 @@ bool WalletConfig::Valid(std::string* why) const {
 struct WalletClient::Impl {
   Deps d;
   ConfirmationHandler confirm;
+  BrowserOpener open_browser;
+  struct Hosted {
+    std::uint64_t serial = 0;
+    std::function<void(RpcError)> done;  // set while a hosted confirmation is waiting
+  } hosted;
   WalletConfig cfg;
   std::string config_error;
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
@@ -345,11 +365,18 @@ struct WalletClient::Impl {
 
   // Returns no error only when the guardian approved without needing confirmation. Anything else, including a
   // response that does not say so, is a refusal.
-  void Guardian(const std::string& path, Value body, bool is_transaction, std::string summary, std::function<void(RpcError)> cb) {
-    WithUser([this, path, body, is_transaction, summary, cb](RpcError e, User u) {
+  // What the guardian is evaluating, so a hosted confirmation can name the right page and status endpoint.
+  struct ConfirmTarget {
+    enum Kind { kTransaction, kErc191, kEip712 } kind = kTransaction;
+    std::string address, chain;  // wallet address; eip155:<id>
+  };
+
+  void Guardian(const std::string& path, Value body, ConfirmTarget target, std::string summary, std::function<void(RpcError)> cb) {
+    const bool is_transaction = target.kind == ConfirmTarget::kTransaction;
+    WithUser([this, path, body, is_transaction, target, summary, cb](RpcError e, User u) {
       if (e.code != 0) return cb(e);
       Send("POST", cfg.api_url + path, Json({{"Authorization", "Bearer " + u.access_token}}), body.ToJson(),
-           [this, is_transaction, summary, cb](HttpJson j) {
+           [this, is_transaction, target, summary, cb](HttpJson j) {
              if (j.failed()) {
                if (is_transaction && j.net.code == 0) {
                  if (j.status == 403) return cb(E(kRpcInternalError, "Service unavailable"));
@@ -365,6 +392,8 @@ struct WalletClient::Impl {
              const bool* required = c ? c->AsBool() : nullptr;
              if (!required) return cb(E(kRpcInternalError, "the guardian response did not say whether confirmation is required"));
              if (*required) {
+               const std::string id = StrOr(j.body.Find(is_transaction ? "transactionId" : "messageId"));
+               if (open_browser && !cfg.passport_domain.empty() && !id.empty()) return HostedConfirm(target, id, cb);
                if (!confirm) return cb(E(kRpcTransactionRejected, kNeedsConfirmation));
                // One answer only; a handler that answers twice must not run the flow twice.
                auto answered = std::make_shared<bool>(false);
@@ -380,6 +409,65 @@ struct WalletClient::Impl {
              cb(RpcError{});
            });
     });
+  }
+
+  // ---------------------------------------------------------------- hosted confirmation
+
+  void EndHosted(std::uint64_t serial, RpcError e) {
+    if (hosted.serial != serial || !hosted.done) return;
+    auto done = std::move(hosted.done);
+    hosted.done = nullptr;
+    done(e);
+  }
+
+  void HostedConfirm(const ConfirmTarget& t, const std::string& id, std::function<void(RpcError)> cb) {
+    if (hosted.done) EndHosted(hosted.serial, E(kRpcTransactionRejected, "Replaced by a newer confirmation request"));
+    // Built from the configured domain and server-issued ids only, never from anything the game passes in.
+    std::string url = cfg.passport_domain + "/transaction-confirmation/zkevm/";
+    if (t.kind == ConfirmTarget::kTransaction) {
+      url += "transaction?transactionID=" + PercentEncode(id) + "&etherAddress=" + PercentEncode(t.address) +
+             "&chainType=evm&chainID=" + PercentEncode(t.chain);
+    } else {
+      url += "message?messageID=" + PercentEncode(id) + "&etherAddress=" + PercentEncode(t.address) +
+             "&messageType=" + (t.kind == ConfirmTarget::kErc191 ? "erc191" : "eip712");
+    }
+    if (!open_browser(url)) return cb(E(kRpcInternalError, "could not open the browser for confirmation"));
+    const std::uint64_t serial = ++hosted.serial;
+    hosted.done = std::move(cb);
+    const int polls = static_cast<int>(cfg.confirmation_timeout_seconds / cfg.confirmation_poll_interval_seconds) + 1;
+    PollConfirmation(serial, t, id, polls);
+  }
+
+  void PollConfirmation(std::uint64_t serial, const ConfirmTarget& t, const std::string& id, int polls_left) {
+    if (hosted.serial != serial || !hosted.done) return;
+    if (polls_left <= 0) return EndHosted(serial, E(kRpcTransactionRejected, "Confirmation timed out"));
+    std::string path;
+    switch (t.kind) {
+      case ConfirmTarget::kTransaction: path = "/guardian/v1/transactions/" + PercentEncode(id) + "?chainType=evm&chainID=" + PercentEncode(t.chain); break;
+      case ConfirmTarget::kErc191: path = "/guardian/v1/erc191-messages/" + PercentEncode(id); break;
+      case ConfirmTarget::kEip712: path = "/guardian/v1/messages/" + PercentEncode(id); break;
+    }
+    WithUser(G([this, serial, t, id, polls_left, path](RpcError e, User u) {
+      auto again = [this, serial, t, id, polls_left]() {
+        d.scheduler->After(cfg.confirmation_poll_interval_seconds, G([this, serial, t, id, polls_left] { PollConfirmation(serial, t, id, polls_left - 1); }));
+      };
+      if (e.code == kRpcUnauthorized) return EndHosted(serial, e);
+      if (e.code != 0) return again();  // transient (offline, refresh failed): keep waiting until the timeout
+      Send("GET", cfg.api_url + path, {{"Authorization", "Bearer " + u.access_token}}, "", G([this, serial, again](HttpJson j) {
+             if (hosted.serial != serial || !hosted.done) return;
+             if (j.net.code != 0 || j.status >= 500 || j.status == 429) return again();
+             if (j.status < 200 || j.status >= 300)
+               return EndHosted(serial, E(kRpcInternalError, "Confirmation status failed: " + HttpFail("Guardian", j).message));
+             // The guardian knows only `pending` and `confirmed`; there is no server-side rejection, so declining
+             // shows up as a timeout or a CancelPendingConfirmation.
+             if (j.parsed && StrOr(j.body.Find("status")) == "confirmed") return EndHosted(serial, RpcError{});
+             again();
+           }));
+    }));
+  }
+
+  void CancelHosted() {
+    if (hosted.done) EndHosted(hosted.serial, E(kRpcTransactionRejected, "The user declined the confirmation"));
   }
 
   // ---------------------------------------------------------------- transactions
@@ -435,6 +523,10 @@ struct WalletClient::Impl {
                 std::string err;
                 if (!price || !ParseUint256(*price, &f.price, &err) || !ParseAddress(f.recipient_text, &f.recipient))
                   return cb(E(kRpcInternalError, "Invalid fee option received from relayer"), Fee{});
+                U256 cap;
+                if (!cfg.max_fee_wei.empty() && U256::FromDecimal(cfg.max_fee_wei, &cap) &&
+                    std::lexicographical_compare(cap.be.begin(), cap.be.end(), f.price.be.begin(), f.price.be.end()))
+                  return cb(E(kRpcInternalError, "The relayer's fee " + f.price.ToDecimal() + " is above max_fee_wei " + cfg.max_fee_wei), Fee{});
                 return cb(RpcError{}, std::move(f));
               }
               cb(E(kRpcInternalError, "Failed to retrieve fees for " + cfg.fee_token_symbol + " token"), Fee{});
@@ -543,6 +635,7 @@ struct WalletClient::Impl {
     Bytes sig;
     Hash32 digest{};
     std::string guardian_path, relayer_method, summary;
+    bool erc191 = false;
     Value guardian_body, relayer_params;
   };
   using CtxP = std::shared_ptr<Ctx>;
@@ -605,7 +698,8 @@ struct WalletClient::Impl {
               n(RpcError{});
             },
             // Guardian first, so nothing is signed that the guardian would refuse.
-            [this, c](Next n) { Guardian("/guardian/v1/transactions/evm/evaluate", GuardianTxBody(c->chain, c->nonce, c->from, c->txs), true, TxSummary(c->txs), n); },
+            [this, c](Next n) { Guardian("/guardian/v1/transactions/evm/evaluate", GuardianTxBody(c->chain, c->nonce, c->from, c->txs),
+                                              ConfirmTarget{ConfirmTarget::kTransaction, c->from, Eip155(c->chain)}, TxSummary(c->txs), n); },
             [this, c](Next n) {
               const Hash32 hash = SubDigestHash(c->chain, c->wallet, DigestOfTxsAndNonce(c->nonce, Metas(*c)));
               TeeSignHash(hash, [c, n](RpcError e, Bytes sig, Address) {
@@ -675,7 +769,7 @@ struct WalletClient::Impl {
   // guardian -> relayer co-signature -> TEE signature over the sub-digest -> packed. The caller fills
   // guardian_path/body, relayer_method/params, digest and chain first.
   void AppendSignSteps(std::vector<Step>* steps, CtxP c) {
-    steps->push_back([this, c](Next n) { Guardian(c->guardian_path, c->guardian_body, false, c->summary, n); });
+    steps->push_back([this, c](Next n) { Guardian(c->guardian_path, c->guardian_body, ConfirmTarget{c->erc191 ? ConfirmTarget::kErc191 : ConfirmTarget::kEip712, c->from, Eip155(c->chain)}, c->summary, n); });
     steps->push_back([this, c](Next n) {
       RelayerThen(c->relayer_method, c->relayer_params, [c](const Value& v) -> RpcError {
         const std::string* s = v.AsString();
@@ -740,6 +834,7 @@ struct WalletClient::Impl {
     steps.push_back([c](Next n) {
       c->digest = HashPersonalMessage(c->payload);
       c->summary = c->payload;
+      c->erc191 = true;
       c->guardian_path = "/guardian/v1/erc191-messages/evaluate";
       c->guardian_body = Value::MakeObject();
       c->guardian_body.Set("chainID", Eip155(c->chain));
@@ -1020,6 +1115,8 @@ struct WalletClient::Impl {
 
 WalletClient::WalletClient(Deps deps, WalletConfig config) : impl_(std::make_unique<Impl>(deps, std::move(config))) {}
 void WalletClient::SetConfirmationHandler(ConfirmationHandler handler) { impl_->confirm = std::move(handler); }
+void WalletClient::SetBrowserOpener(BrowserOpener opener) { impl_->open_browser = std::move(opener); }
+void WalletClient::CancelPendingConfirmation() { impl_->CancelHosted(); }
 
 WalletClient::~WalletClient() = default;
 void WalletClient::Request(const std::string& method, const Value& params, std::function<void(RpcResult)> done) {

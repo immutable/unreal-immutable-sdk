@@ -65,6 +65,17 @@ struct WalletConfig {
   // hijacked RPC URL cannot get the player to sign digests for another chain.
   std::string expected_chain_id;
 
+  // Optional ceiling for the relayer's fee, in wei of the fee token (decimal). The relayer names the price and the
+  // recipient, and both go into the batch the player signs; with a cap, a compromised relayer cannot ask for more.
+  // Empty: no cap (the guardian still evaluates the batch). A sensible value depends on the fee token.
+  std::string max_fee_wei;
+
+  // Passport's hosted confirmation pages (the same ones the web SDK opens), e.g. https://passport.immutable.com. Used
+  // only when a browser opener is set (SetBrowserOpener). Empty disables the hosted flow.
+  std::string passport_domain;
+  double confirmation_poll_interval_seconds = 2.0;
+  int confirmation_timeout_seconds = 300;
+
   static WalletConfig Testnet();  // Immutable zkEVM Testnet (chain 13473)
   static WalletConfig Mainnet();  // Immutable zkEVM (chain 13371)
   bool Valid(std::string* why) const;  // all URLs must be https
@@ -81,6 +92,9 @@ struct ConfirmationRequest {
 // continue, `answer(false)` to refuse. Calling it more than once is ignored; never calling it leaves
 // the request pending. With no handler set, such requests are rejected (-32003).
 using ConfirmationHandler = std::function<void(const ConfirmationRequest&, std::function<void(bool)> answer)>;
+
+// Opens a URL in the system browser (not a webview). Returns false if it could not.
+using BrowserOpener = std::function<bool(const std::string& url)>;
 
 class WalletClient {
  public:
@@ -104,6 +118,15 @@ class WalletClient {
   // eth_getStorageAt, eth_call, eth_estimateGas, eth_gasPrice, eth_blockNumber, eth_getBlockByHash,
   // eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionReceipt.
   void SetConfirmationHandler(ConfirmationHandler handler);
+
+  // Confirmation outside the game process. When the guardian asks for confirmation and an opener is set, the request is
+  // approved on Passport's hosted page in the system browser, and the wallet polls the guardian until the server says
+  // `confirmed`. The relayer refuses unconfirmed transactions on its own, so skipping this only fails later. A game
+  // cannot answer for the player. Takes precedence over the ConfirmationHandler. Closing the browser is not
+  // detectable: call CancelPendingConfirmation (or wait for confirmation_timeout_seconds).
+  void SetBrowserOpener(BrowserOpener opener);
+  // Rejects the request waiting for hosted confirmation, if any (-32003 "declined").
+  void CancelPendingConfirmation();
 
   void Request(const std::string& method, const Value& params, std::function<void(RpcResult)> done);
 
