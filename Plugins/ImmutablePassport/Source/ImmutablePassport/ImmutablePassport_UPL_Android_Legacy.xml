@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreal Plugin Language: Android pieces of the native Passport (Custom Tab login, redirect capture, Keystore).
+     Never built in an engine yet. The redirect scheme/host come from Project Settings > Immutable Passport. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <init>
+    <setStringFromProperty result="Scheme" ini="Game" section="/Script/ImmutablePassport.ImmutablePassportSettings" property="AndroidRedirectScheme" default=""/>
+    <setStringFromProperty result="Host" ini="Game" section="/Script/ImmutablePassport.ImmutablePassportSettings" property="AndroidRedirectHost" default=""/>
+    <setBoolIsEqual result="NoScheme" arg1="$S(Scheme)" arg2=""/>
+    <setBoolIsEqual result="NoHost" arg1="$S(Host)" arg2=""/>
+  </init>
+
+  <prebuildCopies>
+    <copyDir src="$S(PluginDir)/Private/Android/Java" dst="$S(BuildDir)/src/com/immutable/passport"/>
+  </prebuildCopies>
+
+  <buildGradleAdditions>
+    <insert>
+      dependencies {
+        implementation 'androidx.browser:browser:1.3.0'  // engines before 5.5 ship older Gradle and compile SDKs: this is the newest release with no compile SDK requirement
+      }
+    </insert>
+  </buildGradleAdditions>
+
+  <proguardAdditions>
+    <insert>
+      -keep class com.immutable.passport.** { *; }
+    </insert>
+  </proguardAdditions>
+
+  <androidManifestUpdates>
+    <addElements tag="queries">
+      <intent>
+        <action android:name="android.support.customtabs.action.CustomTabsService"/>
+      </intent>
+    </addElements>
+    <if condition="NoScheme">
+      <false>
+        <if condition="NoHost">
+          <true>
+            <!-- Custom scheme. Another app can register the same scheme; PKCE and the state check keep a stolen
+                 redirect useless, but prefer an https App Link (set the host) where you can. -->
+            <addElements tag="application">
+              <activity android:name="com.immutable.passport.PassportRedirectActivity"
+                        android:exported="true" android:noHistory="true" android:excludeFromRecents="true"
+                        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+                <intent-filter>
+                  <action android:name="android.intent.action.VIEW"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <category android:name="android.intent.category.BROWSABLE"/>
+                  <data android:scheme="$S(Scheme)"/>
+                </intent-filter>
+              </activity>
+            </addElements>
+          </true>
+          <false>
+            <addElements tag="application">
+              <activity android:name="com.immutable.passport.PassportRedirectActivity"
+                        android:exported="true" android:noHistory="true" android:excludeFromRecents="true"
+                        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+                <intent-filter android:autoVerify="true">
+                  <action android:name="android.intent.action.VIEW"/>
+                  <category android:name="android.intent.category.DEFAULT"/>
+                  <category android:name="android.intent.category.BROWSABLE"/>
+                  <data android:scheme="$S(Scheme)" android:host="$S(Host)"/>
+                </intent-filter>
+              </activity>
+            </addElements>
+          </false>
+        </if>
+      </false>
+    </if>
+  </androidManifestUpdates>
+
+  <gameActivityClassAdditions>
+    <insert>
+      // Called from PassportRedirectActivity on the Android UI thread; the C++ side moves it to the game thread.
+      public static native void passportRedirect(String url);
+      // Called when the player returned from the Custom Tab without a redirect (login abandoned).
+      public static native void passportCancelled();
+    </insert>
+  </gameActivityClassAdditions>
+</root>

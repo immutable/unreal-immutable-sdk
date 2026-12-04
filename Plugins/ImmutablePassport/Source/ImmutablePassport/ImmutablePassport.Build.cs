@@ -33,7 +33,10 @@ public class ImmutablePassport : ModuleRules
 			// JNI helpers (FAndroidApplication) live in Launch. The UPL ships the Java side: Keystore store, Custom
 			// Tab login and the redirect activity.
 			PrivateDependencyModuleNames.Add("Launch");
-			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutablePassport_UPL_Android.xml"));
+			// Engines before 5.5 ship older Gradle and compile SDKs, which androidx.browser 1.8.0 does not support.
+			// The two UPL files differ only in that dependency's version (checked in CI).
+			bool bLegacyAndroid = Target.Version.MajorVersion == 5 && Target.Version.MinorVersion < 5;
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, bLegacyAndroid ? "ImmutablePassport_UPL_Android_Legacy.xml" : "ImmutablePassport_UPL_Android.xml"));
 		}
 	}
 }

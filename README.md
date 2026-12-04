@@ -36,7 +36,7 @@ folder, or use the release zips.
 ### Prerequisites
 
 - git
-- Unreal Engine installed from the Epic Games Launcher or built from the source code. Supported versions: **5.5 to 5.8** (see [docs/supported-versions.md](docs/supported-versions.md)).
+- Unreal Engine installed from the Epic Games Launcher or built from the source code. Supported versions: **5.0 to 5.8** (5.0 to 5.4 never compiled) (see [docs/supported-versions.md](docs/supported-versions.md)).
 - Microsoft Visual Studio. It is crucial to have a compatible version of Visual Studio installed. Please refer to the official documentation of Unreal Engine.
 
 ### Getting Started

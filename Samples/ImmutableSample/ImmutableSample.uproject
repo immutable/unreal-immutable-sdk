@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.5",
+	"EngineAssociation": "5.0",
 	"Category": "",
 	"Description": "Host project for compiling and testing the Immutable plugins. Not a game.",
 	"Modules": [
