@@ -26,7 +26,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Passport")
 	FString ClientId;
 
-	/** Must match a redirect URI registered for the client, e.g. mygame://callback. */
+	/**
+	 * Must match a redirect URI registered for the client. mygame://callback; an https link (iOS 17.4+, Mac 14.4+, Android
+	 * App Link); or on Windows and Linux http://127.0.0.1:8080/callback, which the plugin listens on itself.
+	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Passport")
 	FString RedirectUri;
 

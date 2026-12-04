@@ -40,7 +40,20 @@ bool FPassportSecureStoreTest::RunTest(const FString&)
 	FUnrealSecureStore Store;
 	const std::string Key = "automation-test|key";
 	std::string Out;
-#if PLATFORM_APPLE || PLATFORM_WINDOWS || PLATFORM_ANDROID
+#if PLATFORM_LINUX
+	// Needs a running Secret Service (GNOME Keyring or similar). Without one the store fails closed, which is the
+	// correct behaviour, so either outcome passes: what must never happen is a store that accepts and then loses it.
+	if (Store.Set(Key, "secret-1"))
+	{
+		TestTrue(TEXT("get after set"), Store.Get(Key, &Out) && Out == "secret-1");
+		TestTrue(TEXT("erase"), Store.Erase(Key));
+		TestFalse(TEXT("gone after erase"), Store.Get(Key, &Out));
+	}
+	else
+	{
+		TestFalse(TEXT("get fails closed"), Store.Get(Key, &Out));
+	}
+#elif PLATFORM_APPLE || PLATFORM_WINDOWS || PLATFORM_ANDROID
 	TestTrue(TEXT("set"), Store.Set(Key, "secret-1"));
 	TestTrue(TEXT("get"), Store.Get(Key, &Out) && Out == "secret-1");
 	TestTrue(TEXT("overwrite"), Store.Set(Key, "secret-2") && Store.Get(Key, &Out) && Out == "secret-2");

@@ -23,7 +23,7 @@ public class ImmutablePassport : ModuleRules
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutablePassport", "Private"));
 
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
-		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects" });
+		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "Sockets" });  // Sockets: the loopback sign-in listener (desktop)
 		// Vendored XKCP (C, CC0): Keccak-256. See ThirdParty/xkcp/README.md.
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutablePassportCore", "ThirdParty", "xkcp"));
 
@@ -40,6 +40,10 @@ public class ImmutablePassport : ModuleRules
 		{
 			// SHA-256 comes from the engine's bundled OpenSSL on these platforms.
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "OpenSSL");
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))
+			{
+				PublicSystemLibraries.Add("dl");  // libsecret is loaded with dlopen (Private/Linux/LinuxSecretStore.cpp)
+			}
 		}
 
 		if (Target.Platform == UnrealTargetPlatform.Android)

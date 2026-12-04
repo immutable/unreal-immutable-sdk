@@ -15,7 +15,7 @@ The legacy plugin is **not** a pure webview. It is split:
 
 Calls that cross the bridge (`PASSPORT_FUNCTIONS` in `game-bridge/src/index.ts`): `init`, `getPKCEAuthUrl`, `loginPKCE`, `relogin`, `logout`, `getAccessToken`, `getIdToken`, `getEmail`, `getPassportId`, `getLinkedAddresses`, `storeTokens`, `connectEvm`, `zkEvmRequestAccounts`, `zkEvmGetBalance`, `zkEvmSendTransaction`, `zkEvmSendTransactionWithConfirmation`, `zkEvmGetTransactionReceipt`, `zkEvmSignTypedDataV4`.
 
-Platforms with Passport code paths: Android, iOS, Mac, Windows. Nothing for Linux or consoles.
+Platforms with Passport code paths: Android, iOS, Mac, Windows (loopback sign-in), Linux (loopback sign-in, libsecret store). Consoles: the device-code flow and a secure-store hook only, unverified on any console.
 
 So "native Passport" means **replacing the JS**, not the browser launch. That part already exists and can be reused and hardened.
 

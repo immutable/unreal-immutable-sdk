@@ -1,9 +1,25 @@
 #include "Async/Async.h"
 #include "HAL/PlatformProcess.h"
+#include "ImmutablePassportCore/Url.h"
+#include "LoopbackListener.h"
 #include "UnrealPorts.h"
 
 namespace ImmutablePassportPlatform
 {
+#if !PLATFORM_ANDROID && !PLATFORM_APPLE
+namespace
+{
+TSharedPtr<FLoopbackListener> GListener;
+} // namespace
+#endif
+
+void CloseLoginPage()
+{
+#if !PLATFORM_ANDROID && !PLATFORM_APPLE
+	GListener.Reset();
+#endif
+}
+
 #if !PLATFORM_ANDROID
 void SetRedirectTarget(UImmutablePassportSubsystem*) {}
 #endif
@@ -16,11 +32,7 @@ FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<
 	(void)OnAbandoned;
 	return AndroidOpenLoginBrowser(ToStd(Url)) ? FString() : FString(TEXT("could not start the Custom Tab"));
 #elif PLATFORM_APPLE
-	// The sheet needs the redirect's scheme (custom schemes only).
-	int32 SchemeEnd = INDEX_NONE;
-	RedirectUri.FindChar(TEXT(':'), SchemeEnd);
-	const std::string Scheme = SchemeEnd > 0 ? ToStd(RedirectUri.Left(SchemeEnd)) : std::string();
-	const bool bStarted = AppleStartLoginSession(ToStd(Url), Scheme,
+	const bool bStarted = AppleStartLoginSession(ToStd(Url), ToStd(RedirectUri),
 		[OnRedirect = MoveTemp(OnRedirect), OnAbandoned = MoveTemp(OnAbandoned)](std::string Callback, bool /*bCancelled*/)
 		{
 			// Dismissed or failed gives no redirect: the login is abandoned. Hop off the main thread first.
@@ -37,13 +49,29 @@ FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<
 				}
 			});
 		});
-	return bStarted ? FString() : FString(TEXT("could not start the sign-in session (the redirect URI needs a custom scheme)"));
+	return bStarted ? FString() : FString(TEXT("could not start the sign-in session (a custom scheme, or an https link on iOS 17.4 / macOS 14.4 and later)"));
 #else
-	(void)RedirectUri;
-	(void)OnRedirect;
-	(void)OnAbandoned;
+	CloseLoginPage();
+	int Port = 0;
+	std::string Path;
+	if (imtbl::passport::ParseLoopbackRedirect(ToStd(RedirectUri), &Port, &Path))
+	{
+		// Listen before opening the browser so the redirect can never arrive first. Same 10 minutes as the core's login timeout.
+		GListener = MakeShared<FLoopbackListener>();
+		const FString ListenError = GListener->Start(Port, FromStd(Path), 600.0, OnRedirect,
+			[OnAbandoned]() { OnAbandoned(); });
+		if (!ListenError.IsEmpty())
+		{
+			GListener.Reset();
+			return ListenError;
+		}
+	}
 	FString Error;
 	FPlatformProcess::LaunchURL(*Url, nullptr, &Error);
+	if (!Error.IsEmpty())
+	{
+		CloseLoginPage();
+	}
 	return Error;
 #endif
 }

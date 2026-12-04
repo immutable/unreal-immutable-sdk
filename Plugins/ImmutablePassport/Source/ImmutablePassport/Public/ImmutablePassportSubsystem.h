@@ -61,6 +61,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FImmutablePassportWalletDelegate, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FImmutablePassportConfirmationDelegate, bool, bIsTransaction);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutablePassportStatusDelegate, bool, bSuccess, const FString&, Error);
 
+/** A device login is waiting for the player: show UserCode and VerificationUri (or a QR of VerificationUriComplete). */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FImmutablePassportDeviceCodeDelegate, const FString&, UserCode, const FString&, VerificationUri, const FString&, VerificationUriComplete, int32, ExpiresInSeconds);
+
 namespace imtbl::passport { class AuthClient; class WalletClient; }
 
 /**
@@ -91,6 +94,15 @@ public:
 	/** Opens the system browser to sign in. Returns false (with Error) if it could not start. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
 	bool Login(EImmutablePassportLoginMethod Method, const FString& Email, EImmutablePassportMarketingConsent Consent, FString& Error);
+
+	/**
+	 * Sign-in for platforms with no usable browser redirect (consoles): the player approves on a phone or PC. Fires
+	 * OnDeviceCodeReady with the code to show, then OnLoginComplete when they approve, decline or it expires.
+	 * Failures, including a backend that does not support the device flow, also arrive on OnLoginComplete.
+	 * Returns false (with Error) only if Passport is not configured. CancelLogin stops it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
+	bool LoginWithDeviceCode(FString& Error);
 
 	/** Like Login but returns the URL instead of opening it, for apps that open it themselves. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Passport")
@@ -150,6 +162,7 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport|Wallet") FImmutablePassportWalletDelegate OnWalletResponse;
 
+	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportDeviceCodeDelegate OnDeviceCodeReady;
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportUserDelegate OnLoginComplete;
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportUserDelegate OnUserReady;
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Passport") FImmutablePassportStatusDelegate OnLogoutComplete;

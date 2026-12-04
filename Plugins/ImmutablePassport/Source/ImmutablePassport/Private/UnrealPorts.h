@@ -14,9 +14,17 @@ void AppleSha256(const std::uint8_t* Data, std::size_t Len, std::uint8_t Out[32]
 bool AppleKeychainGet(const std::string& Key, std::string* Out);
 bool AppleKeychainSet(const std::string& Key, const std::string& Value);
 bool AppleKeychainErase(const std::string& Key);
-// ASWebAuthenticationSession (custom-scheme callback only). Done(url, cancelled) runs on the main thread:
-// url is the callback URL, or empty with cancelled=true when the player dismissed the sheet. False if it could not start.
-bool AppleStartLoginSession(const std::string& Url, const std::string& CallbackScheme, std::function<void(std::string, bool)> Done);
+// ASWebAuthenticationSession. RedirectUri is a custom scheme (mygame://callback) or, on iOS 17.4 / macOS 14.4 and later,
+// an https Universal Link (https://example.com/callback). Done(url, cancelled) runs on the main thread: url is the
+// callback URL, or empty with cancelled=true when the player dismissed the sheet. False if it could not start.
+bool AppleStartLoginSession(const std::string& Url, const std::string& RedirectUri, std::function<void(std::string, bool)> Done);
+#endif
+
+#if PLATFORM_LINUX
+// Implemented in Linux/LinuxSecretStore.cpp (libsecret through dlopen).
+bool LinuxSecretGet(const std::string& Key, std::string* Out);
+bool LinuxSecretSet(const std::string& Key, const std::string& Value);
+bool LinuxSecretErase(const std::string& Key);
 #endif
 
 #if PLATFORM_ANDROID
@@ -54,8 +62,9 @@ public:
 };
 
 /**
- * Keychain on Apple, Android Keystore on Android, DPAPI on Windows. Every other platform fails closed: Get/Set/Erase
- * return false, so login fails instead of writing the refresh token somewhere unprotected.
+ * Keychain on Apple, Android Keystore on Android, DPAPI on Windows, the Secret Service (libsecret) on Linux, or the
+ * store a game registered with RegisterSecureStore. Every other platform fails closed: Get/Set/Erase return false, so
+ * login fails instead of writing the refresh token somewhere unprotected.
  */
 class FUnrealSecureStore final : public imtbl::passport::ISecureStore
 {
@@ -78,11 +87,16 @@ public:
 	void Send(imtbl::passport::HttpRequest Request, std::function<void(imtbl::passport::HttpResponse)> Done) override;
 };
 
+/** Stops listening for a redirect (desktop loopback). No-op elsewhere. Safe to call when nothing is open. */
+void CloseLoginPage();
+
 /**
  * Opens the sign-in page. Returns an empty string on success, otherwise why it could not.
  * Android: a Custom Tab; the redirect comes back through PassportRedirectActivity, not these callbacks.
  * Apple: the system sign-in sheet; exactly one of OnRedirect / OnAbandoned runs, on the game thread.
- * Elsewhere: the default browser; the app forwards the redirect to HandleRedirect itself.
+ * Elsewhere: the default browser. With a loopback redirect URI (http://127.0.0.1:<port>/path) a one-shot local listener
+ * delivers the redirect to OnRedirect (OnAbandoned if nothing arrives in time); with any other URI the app forwards the
+ * redirect to HandleRedirect itself.
  */
 FString OpenLoginPage(const FString& Url, const FString& RedirectUri, TFunction<void(const FString&)> OnRedirect, TFunction<void()> OnAbandoned);
 } // namespace ImmutablePassportPlatform

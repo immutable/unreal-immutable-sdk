@@ -107,10 +107,11 @@ ASWebAuthenticationSession* GSession = nil;
 ImmutablePassportAnchor* GAnchor = nil;
 } // namespace
 
-bool AppleStartLoginSession(const std::string& Url, const std::string& CallbackScheme, std::function<void(std::string, bool)> Done)
+bool AppleStartLoginSession(const std::string& Url, const std::string& RedirectUri, std::function<void(std::string, bool)> Done)
 {
 	NSURL* Page = [NSURL URLWithString:[NSString stringWithUTF8String:Url.c_str()]];
-	if (!Page || ![Page.scheme isEqualToString:@"https"] || CallbackScheme.empty())
+	NSURL* Redirect = [NSURL URLWithString:[NSString stringWithUTF8String:RedirectUri.c_str()]];
+	if (!Page || ![Page.scheme isEqualToString:@"https"] || !Redirect || Redirect.scheme.length == 0)
 	{
 		return false;
 	}
@@ -119,22 +120,45 @@ bool AppleStartLoginSession(const std::string& Url, const std::string& CallbackS
 		[GSession cancel];
 		GSession = nil;
 	}
+	ASWebAuthenticationSessionCompletionHandler Handler = ^(NSURL* Callback, NSError* Error) {
+		GSession = nil;
+		if (Callback)
+		{
+			Done(std::string(Callback.absoluteString.UTF8String), false);
+		}
+		else
+		{
+			// Cancelled by the player, or failed: either way the login did not finish.
+			Done(std::string(), Error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin);
+		}
+	};
+	ASWebAuthenticationSession* Session = nil;
+	if ([Redirect.scheme isEqualToString:@"https"])
+	{
+		// Universal Link callback. The OS only delivers it to an app whose Associated Domains entitlement lists the
+		// host (webcredentials:<host>) and whose domain serves a matching apple-app-site-association file.
+#if (defined(__IPHONE_17_4) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 170400) || (defined(__MAC_14_4) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140400)
+		if (@available(iOS 17.4, macOS 14.4, *))
+		{
+			if (Redirect.host.length == 0)
+			{
+				return false;
+			}
+			ASWebAuthenticationSessionCallback* Callback =
+				[ASWebAuthenticationSessionCallback callbackWithHTTPSHost:Redirect.host path:(Redirect.path.length ? Redirect.path : @"/")];
+			Session = [[ASWebAuthenticationSession alloc] initWithURL:Page callback:Callback completionHandler:Handler];
+		}
+#endif
+		if (!Session)
+		{
+			return false;  // OS or SDK too old for https callbacks
+		}
+	}
+	else
+	{
+		Session = [[ASWebAuthenticationSession alloc] initWithURL:Page callbackURLScheme:Redirect.scheme completionHandler:Handler];
+	}
 	GAnchor = [ImmutablePassportAnchor new];
-	ASWebAuthenticationSession* Session = [[ASWebAuthenticationSession alloc]
-		initWithURL:Page
-		callbackURLScheme:[NSString stringWithUTF8String:CallbackScheme.c_str()]
-		completionHandler:^(NSURL* Callback, NSError* Error) {
-			GSession = nil;
-			if (Callback)
-			{
-				Done(std::string(Callback.absoluteString.UTF8String), false);
-			}
-			else
-			{
-				// Cancelled by the player, or failed: either way the login did not finish.
-				Done(std::string(), Error.code == ASWebAuthenticationSessionErrorCodeCanceledLogin);
-			}
-		}];
 	Session.presentationContextProvider = GAnchor;
 	// Shared cookies: the player's saved sessions and passkeys are the point of the system browser.
 	Session.prefersEphemeralWebBrowserSession = NO;

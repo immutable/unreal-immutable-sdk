@@ -74,7 +74,7 @@ void UImmutablePassportSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 	Ports = MakeShared<FPorts>();
 	auto NewClient = MakeShared<imtbl::passport::AuthClient>(imtbl::passport::AuthClient::Deps{
-		&Ports->Clock, &Ports->Random, &Ports->Hasher, &Ports->Store, &Ports->Http});
+		&Ports->Clock, &Ports->Random, &Ports->Hasher, &Ports->Store, &Ports->Http, &Ports->Scheduler});
 
 	imtbl::passport::Config Config;
 	Config.client_id = ToStd(Settings->ClientId);
@@ -210,6 +210,43 @@ bool UImmutablePassportSubsystem::Login(EImmutablePassportLoginMethod Method, co
 	return true;
 }
 
+bool UImmutablePassportSubsystem::LoginWithDeviceCode(FString& Error)
+{
+	if (!Client)
+	{
+		Error = TEXT("Passport is not configured. Check Project Settings > Immutable Passport.");
+		return false;
+	}
+	bLoginPending = true;
+	TWeakObjectPtr<UImmutablePassportSubsystem> Weak(this);
+	Client->BeginDeviceLogin(
+		[Weak](imtbl::passport::Status Status, imtbl::passport::DeviceCode Code)
+		{
+			UImmutablePassportSubsystem* Self = Weak.Get();
+			if (!Self)
+			{
+				return;
+			}
+			if (!Status.ok())
+			{
+				Self->bLoginPending = false;
+				Self->OnLoginComplete.Broadcast(false, Describe(Status), FImmutablePassportUser());
+				return;
+			}
+			Self->OnDeviceCodeReady.Broadcast(FromStd(Code.user_code), FromStd(Code.verification_uri),
+				FromStd(Code.verification_uri_complete), static_cast<int32>(Code.expires_in));
+		},
+		[Weak](imtbl::passport::UserResult Result)
+		{
+			if (UImmutablePassportSubsystem* Self = Weak.Get())
+			{
+				Self->bLoginPending = false;
+				Self->OnLoginComplete.Broadcast(Result.status.ok(), Describe(Result.status), ToBlueprint(Result.user));
+			}
+		});
+	return true;
+}
+
 void UImmutablePassportSubsystem::HandleRedirect(const FString& Url)
 {
 	if (!Client)
@@ -223,6 +260,7 @@ void UImmutablePassportSubsystem::HandleRedirect(const FString& Url)
 			return;
 		}
 		bLoginPending = false;
+		ImmutablePassportPlatform::CloseLoginPage();
 		OnLoginComplete.Broadcast(Result.status.ok(), Describe(Result.status), ToBlueprint(Result.user));
 	});
 }
@@ -240,6 +278,7 @@ void UImmutablePassportSubsystem::HandleLoginAbandoned()
 void UImmutablePassportSubsystem::CancelLogin()
 {
 	bLoginPending = false;
+	ImmutablePassportPlatform::CloseLoginPage();
 	if (Client)
 	{
 		Client->CancelLogin();

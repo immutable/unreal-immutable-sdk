@@ -1,5 +1,7 @@
 #include "UnrealPorts.h"
 
+#include "ImmutablePassportPlatformHooks.h"
+
 #include "Containers/Ticker.h"
 #include "HAL/PlatformFileManager.h"
 #include "HttpModule.h"
@@ -63,12 +65,22 @@ bool Unprotect(const TArray<uint8>& In, std::string* Out)
 } // namespace ImmutablePassportPlatform
 #include "Windows/HideWindowsPlatformTypes.h"
 #elif !PLATFORM_APPLE
+#include <openssl/rand.h>
 #include <openssl/sha.h>
-#include <cstdio>
 #endif
 
 namespace ImmutablePassportPlatform
 {
+namespace
+{
+TSharedPtr<imtbl::passport::ISecureStore> GStoreOverride;
+} // namespace
+
+void RegisterSecureStore(TSharedPtr<imtbl::passport::ISecureStore> Store)
+{
+	GStoreOverride = MoveTemp(Store);
+}
+
 std::int64_t FUnrealClock::NowUnixSeconds() const
 {
 	return FDateTime::UtcNow().ToUnixTimestamp();
@@ -81,15 +93,8 @@ bool FUnrealRandom::Fill(std::uint8_t* Out, std::size_t Len)
 #elif PLATFORM_WINDOWS
 	return WinImpl::Random(Out, Len);
 #else
-	// Android and Linux: the kernel CSPRNG. Read fully or fail.
-	FILE* F = std::fopen("/dev/urandom", "rb");
-	if (!F)
-	{
-		return false;
-	}
-	const bool bOk = std::fread(Out, 1, Len, F) == Len;
-	std::fclose(F);
-	return bOk;
+	// Android, Linux and consoles: OpenSSL's CSPRNG (seeded from the OS; the engine ships it on these platforms).
+	return RAND_bytes(Out, static_cast<int>(Len)) == 1;
 #endif
 }
 
@@ -125,6 +130,10 @@ FString StorePath(const std::string& Key)
 
 bool FUnrealSecureStore::Get(const std::string& Key, std::string* Out)
 {
+	if (GStoreOverride.IsValid())
+	{
+		return GStoreOverride->Get(Key, Out);
+	}
 #if PLATFORM_APPLE
 	return AppleKeychainGet(Key, Out);
 #elif PLATFORM_WINDOWS
@@ -132,6 +141,8 @@ bool FUnrealSecureStore::Get(const std::string& Key, std::string* Out)
 	return FFileHelper::LoadFileToArray(Blob, *StorePath(Key)) && WinImpl::Unprotect(Blob, Out);
 #elif PLATFORM_ANDROID
 	return AndroidKeystoreGet(Key, Out);
+#elif PLATFORM_LINUX
+	return LinuxSecretGet(Key, Out);
 #else
 	return false;
 #endif
@@ -139,6 +150,10 @@ bool FUnrealSecureStore::Get(const std::string& Key, std::string* Out)
 
 bool FUnrealSecureStore::Set(const std::string& Key, const std::string& Value)
 {
+	if (GStoreOverride.IsValid())
+	{
+		return GStoreOverride->Set(Key, Value);
+	}
 #if PLATFORM_APPLE
 	return AppleKeychainSet(Key, Value);
 #elif PLATFORM_WINDOWS
@@ -161,6 +176,8 @@ bool FUnrealSecureStore::Set(const std::string& Key, const std::string& Value)
 	return Files.MoveFile(*Path, *Temp);
 #elif PLATFORM_ANDROID
 	return AndroidKeystoreSet(Key, Value);
+#elif PLATFORM_LINUX
+	return LinuxSecretSet(Key, Value);
 #else
 	return false;
 #endif
@@ -168,6 +185,10 @@ bool FUnrealSecureStore::Set(const std::string& Key, const std::string& Value)
 
 bool FUnrealSecureStore::Erase(const std::string& Key)
 {
+	if (GStoreOverride.IsValid())
+	{
+		return GStoreOverride->Erase(Key);
+	}
 #if PLATFORM_APPLE
 	return AppleKeychainErase(Key);
 #elif PLATFORM_WINDOWS
@@ -176,6 +197,8 @@ bool FUnrealSecureStore::Erase(const std::string& Key)
 	return !Files.FileExists(*Path) || Files.DeleteFile(*Path);
 #elif PLATFORM_ANDROID
 	return AndroidKeystoreErase(Key);
+#elif PLATFORM_LINUX
+	return LinuxSecretErase(Key);
 #else
 	return false;
 #endif

@@ -1,6 +1,6 @@
 # Immutable Passport (native)
 
-Supports Unreal Engine 5.5 to 5.8 (never compiled in an engine yet). Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+Supports Unreal Engine 5.5 to 5.8. The Linux editor build and the in-engine tests pass on 5.5 and 5.8 in CI; nothing else has been compiled in an engine. Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
 
 Passport for Unreal (native, no webview): sign-in and the zkEVM wallet, with no webview. **Work in progress: not usable yet.** This replaces the v1 JS-bridge plugin, which is gone from this branch; v1 stays at its last release tag.
 
@@ -51,7 +51,7 @@ Tests: `sh Tests/passport/run_local.sh`, or CMake (`cmake -S Tests/passport -B b
 
 `Tools/passport-harness` runs the real core from a terminal against the live **sandbox** services, to find out whether the Magic TEE, relayer and guardian accept a native caller. See its readme.
 
-## Unreal module (`ImmutablePassport`, never compiled)
+## Unreal module (`ImmutablePassport`)
 
 `UImmutablePassportSubsystem` (Blueprint):
 
@@ -66,17 +66,32 @@ No crypto is hand-rolled. SHA-256 and random bytes come from the platform:
 |---|---|---|---|
 | Mac, iOS | CommonCrypto | `SecRandomCopyBytes` | Keychain (`AfterFirstUnlockThisDeviceOnly`). Exercised on macOS with a standalone harness: set, overwrite, get, erase all work. |
 | Windows | BCrypt | `BCryptGenRandom` | DPAPI blob in `Saved/`. Unverified. |
-| Android | engine OpenSSL | `/dev/urandom` | Android Keystore: a non-exportable AES-256-GCM key (StrongBox when available) encrypts the token; ciphertext in app-private prefs. **Written, never compiled or run.** |
-| Linux | engine OpenSSL | `/dev/urandom` | **None: fails closed**, so login fails rather than store the token unprotected. |
+| Android | engine OpenSSL | OpenSSL `RAND_bytes` | Android Keystore: a non-exportable AES-256-GCM key (StrongBox when available) encrypts the token; ciphertext in app-private prefs. **Written, never compiled or run.** |
+| Linux | engine OpenSSL | OpenSSL `RAND_bytes` | Secret Service (GNOME Keyring, KWallet) through libsecret, loaded with `dlopen`. **Written, compiled in CI, never run against a real keyring.** With no libsecret or no running service it fails closed, so login fails rather than store the token unprotected. |
 
 The only other SHA-256 in the repository is a test-only reference in `Tests/passport/test_sha256.h`, checked against FIPS 180-4 vectors.
+
+## Sign-in redirect, by platform
+
+The redirect URI (Project Settings > Immutable Passport) must be registered for the client with Immutable. The auth server's policy on each kind below is still open question 1 in the scope doc: **none of these has been tried against the real auth server.**
+
+| Platform | Redirect URI | How it returns |
+| --- | --- | --- |
+| iOS, Mac | `mygame://callback`, or `https://example.com/callback` (iOS 17.4 / macOS 14.4 and later) | `ASWebAuthenticationSession`. The https form needs your app's Associated Domains entitlement to list `webcredentials:example.com` and the domain to serve a matching `apple-app-site-association`: both are yours to set up (my understanding of Apple's requirement; verify against Apple's docs). A custom scheme can be claimed by another app; PKCE and the `state` check make a stolen redirect useless, but prefer https. |
+| Android | custom scheme, or an https App Link (set `AndroidRedirectHost`, host `assetlinks.json`) | `PassportRedirectActivity` |
+| Windows, Linux | `http://127.0.0.1:<port>/callback` | A one-shot listener on 127.0.0.1 (RFC 8252 section 7.3). The port is fixed and must be registered, because ephemeral ports are not supported; use `127.0.0.1`, not `localhost` (which may resolve to IPv6). Loopback only, no address reuse, exact path, Host header checked, 8 KiB and 5 s per connection; stops when the login finishes, is cancelled or after 10 minutes (then `OnLoginComplete(false)`). If the port is taken, `Login` fails with that reason. Any other redirect URI on these platforms means you forward the deep link to `HandleRedirect` yourself. |
+
+## Consoles and other platforms without a browser redirect
+
+`LoginWithDeviceCode` runs the OAuth device authorization grant (RFC 8628): `OnDeviceCodeReady` gives you a code and a URL to show (or a QR of the complete URL), the player approves on a phone or PC, and `OnLoginComplete` fires. The engine-free core implements and tests it (polling, `slow_down`, expiry, cancel). **Whether Immutable's auth server supports it is open question 2: the request shapes are the RFC's and Auth0's (`POST /oauth/device/code`), not confirmed.** If it does not, `OnLoginComplete(false)` carries the server's error.
+
+Console builds are **not verified**: nothing here has been compiled for PS5, Xbox or Switch, and their SDKs are under NDA. What exists: the device flow; the Audience distribution-platform defaults; and `ImmutablePassportPlatform::RegisterSecureStore` (`ImmutablePassportPlatformHooks.h`), which lets your console module supply the encrypted token store from the platform's save-data API. With no store registered, login fails closed. Random bytes and SHA-256 use the engine's OpenSSL, which a platform may not ship: if not, those two need a port too.
 
 ## What does not exist yet
 
 - Compiling and running either module in an engine (none is installed here). Engine API usage, the OpenSSL include on Android/Linux, the XKCP C files under UBT and MSVC, and the Windows code are untested.
 - Anything against the real services. Endpoints and request shapes are taken from `ts-immutable-sdk`; whether the Magic TEE accepts non-browser callers, and what the relayer and guardian do with native clients, is open question 3 in the scope doc.
 - **External security review.** This is wallet code that moves money; it must not ship before one.
-- Linux secure store.
 - Android has never been compiled in an engine: the UPL and the JNI glue are unverified. The Java (Keystore, Custom Tab, redirect activity, dismissal watcher) compiles against android-all 14 and androidx.browser 1.8.0 but has never run. A player who closes the Custom Tab (or returns to the game without a redirect for 1.5 s) cancels the login: `OnLoginComplete(false)`.
 - Redirect capture: Android has it (a redirect activity registered from `AndroidRedirectScheme` / `AndroidRedirectHost` in settings, feeding `HandleRedirect`; set the host for a verified HTTPS App Link, which beats a custom scheme that another app can claim). iOS and Mac sign in with `ASWebAuthenticationSession` and a custom-scheme redirect URI: the system hands the URL back, so no deep-link code is needed, and dismissing the sheet cancels the login. The Objective-C++ compiles against the macOS SDK; the iOS branch and the engine integration are unbuilt, and it has never run. Universal Links (an HTTPS callback) are not built. On Windows and Linux the app must call `HandleRedirect` with the URL it receives.
 - Consoles (milestone M3).
