@@ -60,6 +60,3 @@ Why this protects the player: the approval is recorded server-side by the page w
 - **Off by default and unverified against the live pages:** it is built from the guardian source and the TS SDK, not run. Open with Immutable: does the page work in a normal browser tab (it reports through `postMessage` to its opener, which a tab does not have), does it take the session from the system browser. (The token scope question is settled: the relayer calls the same `GET /guardian/v1/transactions/{id}` with the SDK's own bearer token when it submits a transaction, so that token can read it.)
 - Browser launch is `FPlatformProcess::LaunchURL` on every platform (no in-app browser), so on Android and iOS the player leaves the game and comes back by hand.
 
-## Relayer fee cap
-
-`MaxFeeWei` (default empty = no cap) refuses a relayer fee above the cap, before the guardian or any signing.

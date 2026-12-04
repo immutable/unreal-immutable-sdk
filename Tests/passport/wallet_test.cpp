@@ -615,23 +615,6 @@ TEST(Wallet_hosted_confirmation_for_messages_uses_the_message_page_and_status_en
   CHECK_EQ(rig.status_urls[0], "https://api.example.com/guardian/v1/erc191-messages/m1");
 }
 
-TEST(Wallet_refuses_a_relayer_fee_above_the_cap) {
-  WRig rig;
-  rig.Login();
-  WalletConfig cfg = WRig::Cfg();
-  cfg.max_fee_wei = "249";  // the fake relayer asks 250
-  rig.Build(cfg);
-  RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
-  CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
-  CHECK_EQ(rig.Count("guardian.tx"), 0);
-  CHECK_EQ(rig.Count("tee.sign"), 0);
-  cfg.max_fee_wei = "250";  // equal is allowed
-  rig.Build(cfg);
-  CHECK_TRUE(rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()})).ok());
-  cfg.max_fee_wei = "abc";
-  CHECK_TRUE(!cfg.Valid(nullptr));
-}
-
 TEST(Wallet_guardian_http_errors_map_like_the_ts_sdk) {
   WRig rig;
   rig.Login();

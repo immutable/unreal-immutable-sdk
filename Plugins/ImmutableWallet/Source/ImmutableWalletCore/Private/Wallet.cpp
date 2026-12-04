@@ -130,11 +130,6 @@ bool WalletConfig::Valid(std::string* why) const {
     if (why) *why = "passport_domain must be an https URL without a trailing slash, or empty";
     return false;
   }
-  U256 cap;
-  if (!max_fee_wei.empty() && !U256::FromDecimal(max_fee_wei, &cap)) {
-    if (why) *why = "max_fee_wei must be a decimal number or empty";
-    return false;
-  }
   if (confirmation_poll_interval_seconds <= 0 || confirmation_timeout_seconds <= 0) {
     if (why) *why = "confirmation timings must be positive";
     return false;
@@ -523,10 +518,6 @@ struct WalletClient::Impl {
                 std::string err;
                 if (!price || !ParseUint256(*price, &f.price, &err) || !ParseAddress(f.recipient_text, &f.recipient))
                   return cb(E(kRpcInternalError, "Invalid fee option received from relayer"), Fee{});
-                U256 cap;
-                if (!cfg.max_fee_wei.empty() && U256::FromDecimal(cfg.max_fee_wei, &cap) &&
-                    std::lexicographical_compare(cap.be.begin(), cap.be.end(), f.price.be.begin(), f.price.be.end()))
-                  return cb(E(kRpcInternalError, "The relayer's fee " + f.price.ToDecimal() + " is above max_fee_wei " + cfg.max_fee_wei), Fee{});
                 return cb(RpcError{}, std::move(f));
               }
               cb(E(kRpcInternalError, "Failed to retrieve fees for " + cfg.fee_token_symbol + " token"), Fee{});

@@ -29,8 +29,6 @@ struct IMMUTABLEWALLET_API FImmutableWalletConfig
 	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Wallet") FString RelayerUrlOverride;
 	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Wallet") FString ApiUrlOverride;
 	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Wallet") FString MagicTeeUrlOverride;
-	/** Refuse a relayer fee above this many wei of the fee token (decimal). Empty = no cap. */
-	UPROPERTY(BlueprintReadWrite, Category = "Immutable|Wallet") FString MaxFeeWei;
 	/**
 	 * Confirm on Passport's hosted page in the system browser instead of in the game. When the guardian asks for
 	 * confirmation the browser opens, the player approves there, and the wallet waits until the server says so. A game
@@ -69,10 +67,6 @@ public:
 	/** Submit a wallet-deploying transaction before the first message signature. */
 	UPROPERTY(Config, EditAnywhere, Category = "Wallet")
 	bool bForceDeployBeforeMessageSignature = false;
-
-	/** See FImmutableWalletConfig::MaxFeeWei. */
-	UPROPERTY(Config, EditAnywhere, Category = "Wallet")
-	FString MaxFeeWei;
 
 	/** See FImmutableWalletConfig::bUseHostedConfirmation. */
 	UPROPERTY(Config, EditAnywhere, Category = "Wallet|Confirmation")

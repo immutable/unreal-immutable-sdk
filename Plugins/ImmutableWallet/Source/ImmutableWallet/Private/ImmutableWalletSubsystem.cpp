@@ -99,7 +99,6 @@ void UImmutableWalletSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Config.RelayerUrlOverride = Settings->RelayerUrlOverride;
 	Config.ApiUrlOverride = Settings->ApiUrlOverride;
 	Config.MagicTeeUrlOverride = Settings->MagicTeeUrlOverride;
-	Config.MaxFeeWei = Settings->MaxFeeWei;
 	Config.bUseHostedConfirmation = Settings->bUseHostedConfirmation;
 	Config.PassportDomainOverride = Settings->PassportDomainOverride;
 	FString Error;
@@ -133,7 +132,6 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 	if (!Config.MagicTeeUrlOverride.IsEmpty()) { Core.tee_url = ToStd(Config.MagicTeeUrlOverride); }
 	if (!Config.FeeTokenSymbol.IsEmpty()) { Core.fee_token_symbol = ToStd(Config.FeeTokenSymbol); }
 	Core.force_scw_deploy_before_message_signature = Config.bForceDeployBeforeMessageSignature;
-	Core.max_fee_wei = ToStd(Config.MaxFeeWei);
 	if (!Config.PassportDomainOverride.IsEmpty()) { Core.passport_domain = ToStd(Config.PassportDomainOverride); }
 	std::string WhyInvalid;
 	if (!Core.Valid(&WhyInvalid))

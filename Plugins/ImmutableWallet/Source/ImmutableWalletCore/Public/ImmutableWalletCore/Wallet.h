@@ -65,11 +65,6 @@ struct WalletConfig {
   // hijacked RPC URL cannot get the player to sign digests for another chain.
   std::string expected_chain_id;
 
-  // Optional ceiling for the relayer's fee, in wei of the fee token (decimal). The relayer names the price and the
-  // recipient, and both go into the batch the player signs; with a cap, a compromised relayer cannot ask for more.
-  // Empty: no cap (the guardian still evaluates the batch). A sensible value depends on the fee token.
-  std::string max_fee_wei;
-
   // Passport's hosted confirmation pages (the same ones the web SDK opens), e.g. https://passport.immutable.com. Used
   // only when a browser opener is set (SetBrowserOpener). Empty disables the hosted flow.
   std::string passport_domain;
