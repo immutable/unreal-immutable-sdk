@@ -24,35 +24,21 @@ concurrency:
 
 jobs:
   javac:
-    name: Android / javac (${{ matrix.name }})
+    name: Android / javac
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Engines 5.5 and later: compile SDK 34, JDK 21.
-          - { name: "UE 5.5+", sdk: 34, jdk: JAVA_HOME_21_X64, release: 17, browser: "1.8.0" }
-          # Engines before 5.5: Epic's table gives a minimum compile SDK of 30 for 5.1 to 5.4 (a summary, unconfirmed),
-          # and forum posts report JDK 11 or 17.
-          - { name: "UE 5.0 to 5.4", sdk: 30, jdk: JAVA_HOME_17_X64, release: 11, browser: "1.3.0" }
+    # Engines 5.5 and later: compile SDK 34, JDK 21 (docs/supported-versions.md).
+    env:
+      SDK: 34
+      JDK_VAR: JAVA_HOME_21_X64
+      RELEASE: 17
+      BROWSER: "1.8.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the two Passport UPL files differ only in the browser version
-        run: |
-          d=Plugins/ImmutablePassport/Source/ImmutablePassport
-          diff <(grep -v 'androidx.browser' "$d/ImmutablePassport_UPL_Android.xml") <(grep -v 'androidx.browser' "$d/ImmutablePassport_UPL_Android_Legacy.xml")
-          grep -q "browser:1.8.0" "$d/ImmutablePassport_UPL_Android.xml"
-          grep -q "browser:1.3.0" "$d/ImmutablePassport_UPL_Android_Legacy.xml"
       - name: Compile
         shell: bash
-        env:
-          SDK: ${{ matrix.sdk }}
-          JDK_VAR: ${{ matrix.jdk }}
-          RELEASE: ${{ matrix.release }}
-          BROWSER: ${{ matrix.browser }}
         run: |
           set -euo pipefail
           export PATH="${!JDK_VAR}/bin:$PATH"

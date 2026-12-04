@@ -20,10 +20,10 @@ Set these under Settings, Secrets and variables, Actions.
 | Name | Kind | Meaning |
 | --- | --- | --- |
 | `UE_CI_ENABLED` | variable | `true` switches the jobs on |
-| `UE_VERSIONS` | variable | JSON list of engine versions for the Linux container, default `["5.0","5.8"]` (the oldest and newest supported version: an API that works on both almost always works in between; see [supported-versions.md](supported-versions.md)) |
+| `UE_VERSIONS` | variable | JSON list of engine versions for the Linux container, default `["5.5","5.8"]` (the oldest and newest supported version: an API that works on both almost always works in between; see [supported-versions.md](supported-versions.md)) |
 | `UE_LINUX_RUNNER` | variable | Runner label with about 60 GB free disk. `ubuntu-latest` is probably too small for the engine image. |
 | `EPIC_GHCR_USER`, `EPIC_GHCR_TOKEN` | secrets | A GitHub account linked to an Epic account (to pull `ghcr.io/epicgames/unreal-engine`) and a token with `read:packages`. Replace with the org-private image from the runbook below when it exists. |
-| `UE_MAC_ROOT`, `UE_IOS_ROOT`, `UE_WIN_ROOT`, `UE_ANDROID_ROOT` | variables | Engine install path on a self-hosted runner labelled `self-hosted`, the OS, and `unreal`. Leave one unset to skip that platform. Each runner has one engine: install the oldest supported, 5.0. |
+| `UE_MAC_ROOT`, `UE_IOS_ROOT`, `UE_WIN_ROOT`, `UE_ANDROID_ROOT` | variables | Engine install path on a self-hosted runner labelled `self-hosted`, the OS, and `unreal`. Leave one unset to skip that platform. Each runner has one engine: install the oldest supported, 5.5. |
 
 `.github/scripts/unreal-ci.sh <UE_ROOT> <platform>` does the work and can be run by hand. It packages each plugin, then
 (Linux, Mac, Windows) builds the sample project's editor target and runs `Automation RunTests Immutable`. It reads the
@@ -82,7 +82,7 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
 
 - Does our GitHub plan include larger runners and custom images?
 - May we mirror Epic's container images (EULA)?
-- Supported range is 5.0 to 5.8 (decided; 5.0 to 5.4 unverified). Which versions do other customers use?
+- Supported range is 5.5 to 5.8 (decided). Which versions do other customers use?
 - Device farm budget for layer 5.
 
 ## Packaging

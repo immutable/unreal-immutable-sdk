@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Supports Unreal Engine 5.0 to 5.8 (5.0 to 5.4 is unverified: never compiled). Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+Supports Unreal Engine 5.5 to 5.8 (never compiled in an engine yet). Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
 
 > **Status:** alpha. APIs and behaviour may change between releases.
 
