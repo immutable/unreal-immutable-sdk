@@ -22,6 +22,25 @@ esac
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 
+# 5.8 turns the Unreal Build Accelerator on for local builds. In the engine container its hooks make the engine's
+# clang segfault in a loop (the job then hangs, with a million-line log), or trip "cross-process rename-while-open"
+# assertions. A 4 to 8 core build gains little from it, so switch it off. UBT reads this file from the user config
+# directory (the "Unreal Engine" one; "Epic" is only where it writes traces) and from the engine's Saved folder.
+if [ "$PLATFORM" = linux ]; then
+  for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/Unreal Engine/UnrealBuildTool" "$UE_ROOT/Engine/Saved/UnrealBuildTool"; do
+    mkdir -p "$dir" || continue
+    cat > "$dir/BuildConfiguration.xml" <<'XML' || true
+<?xml version="1.0" encoding="utf-8" ?>
+<Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+  <BuildConfiguration>
+    <bAllowUBAExecutor>false</bAllowUBAExecutor>
+    <bAllowUBALocalExecutor>false</bAllowUBALocalExecutor>
+  </BuildConfiguration>
+</Configuration>
+XML
+  done
+fi
+
 
 for PLUGIN in ImmutableAudience ImmutablePassport; do
   echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
