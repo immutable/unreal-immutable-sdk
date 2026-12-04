@@ -6,7 +6,8 @@ public class ImmutableAudience : ModuleRules
 	public ImmutableAudience(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		CppStandard = CppStandardVersion.Cpp17;
+		// No CppStandard: 5.8 rejects Cpp17, and every supported engine defaults to C++20. The core stays valid C++17
+		// (CMake builds it that way), so this module only has to compile it under the engine's newer default.
 		bUseUnity = false;  // anonymous-namespace helpers repeat across files
 		bEnableExceptions = false;  // the core is built with -fno-exceptions everywhere
 

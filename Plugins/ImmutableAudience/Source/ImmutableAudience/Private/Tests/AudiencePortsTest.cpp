@@ -25,7 +25,12 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	FString ListedNames;
 	for (const std::string& Name : Listed)
 	{
-		ListedNames += FString::Printf(TEXT("[%hs]"), Name.c_str());
+		ListedNames += TEXT("[");
+		for (const unsigned char C : Name)
+		{
+			ListedNames += FString::Printf(TEXT("%02x"), C);
+		}
+		ListedNames += TEXT("]");
 	}
 	TestTrue(*FString::Printf(TEXT("list (got %d: %s)"), static_cast<int32>(Listed.size()), *ListedNames), Listed.size() == 1);
 	TestTrue(TEXT("remove"), Files.Remove(Path));
