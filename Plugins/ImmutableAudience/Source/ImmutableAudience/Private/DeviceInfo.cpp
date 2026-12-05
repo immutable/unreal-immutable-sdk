@@ -8,7 +8,7 @@
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/App.h"
-#include "Misc/CoreGlobals.h"
+#include "CoreGlobals.h"
 #include "Misc/EngineVersion.h"
 #include "UnrealPorts.h"
 
