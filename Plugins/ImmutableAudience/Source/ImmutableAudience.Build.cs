@@ -1,3 +1,4 @@
+using EpicGames.Core;
 using System.IO;
 using UnrealBuildTool;
 
