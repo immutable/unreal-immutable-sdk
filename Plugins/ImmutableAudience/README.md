@@ -1,0 +1,260 @@
+# Immutable Audience for Unreal Engine
+
+Supports Unreal Engine 5.5 to 5.8 (never compiled in an engine yet). Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+
+> **Status:** alpha. APIs and behaviour may change between releases.
+
+Analytics and attribution for [Immutable Audience](https://docs.immutable.com/docs/products/audience).
+Native C++ over HTTPS: no embedded browser, no Passport dependency.
+
+## Install
+
+Copy `Plugins/ImmutableAudience` into your project's `Plugins/` folder (or use a release ZIP),
+then enable **Immutable Audience** in Edit > Plugins. A C++ project is not required.
+
+## Set up
+
+1. Project Settings > Plugins > **Immutable Audience**.
+2. Paste your **Publishable Key**. Set **Default Consent** (`None` until the player agrees,
+   unless your legal basis allows more) and **Distribution Platform** (`steam`, `epic`, ...).
+3. Leave **Auto Init** on. The SDK starts with the game instance.
+
+Consent the player has already chosen is saved and wins over **Default Consent**.
+
+## Use
+
+Blueprint: *Get Game Instance Subsystem* (class **Immutable Audience Subsystem**), then
+**Track**, **Track Purchase**, **Identify**, **Set Consent**, and so on.
+
+C++:
+
+```cpp
+#include "ImmutableAudienceSubsystem.h"
+
+UImmutableAudienceSubsystem* Audience = GetGameInstance()->GetSubsystem<UImmutableAudienceSubsystem>();
+
+Audience->SetConsent(EImmutableConsentLevel::Anonymous);   // after your consent screen
+Audience->TrackPurchase(TEXT("USD"), TEXT("9.99"), TEXT("sword_01"), TEXT("Sword"), 1, TEXT(""));
+Audience->TrackJson(TEXT("level_complete"), TEXT("{\"level\":3,\"won\":true}"));
+Audience->Identify(TEXT("76561198000000000"), EImmutableIdentityType::Steam, {});   // needs Full consent
+```
+
+The SDK sends `session_start`, `session_heartbeat`, `session_end`, `game_launch`, and
+`first_launch` / `app_updated` by itself.
+
+`TrackMilestoneReached(Name)` sends the property `milestone_name` (not `name`, which the backend would read as the
+player's name), as the Unity and TypeScript SDKs do. The same applies to `Track("milestone_reached", ...)`: it must
+carry `milestone_name`.
+
+## Where it runs
+
+The subsystem is not created for dedicated servers or commandlets, and not in the editor or Play In Editor unless
+**Enable In Editor** (`bEnableInEditor`, default off) is on in Project Settings. Where it is not created,
+`GetSubsystem<UImmutableAudienceSubsystem>()` returns null: null-check it in C++ code that also runs in the editor. With
+Enable In Editor on, every PIE client gets its own queue, identity and consent files under
+`Saved/ImmutableAudiencePIE/<instance>/`, so two PIE clients never share state. A packaged game, `-game` and standalone
+launches are unaffected. Never compiled in an engine.
+
+## Session lifecycle
+
+- Desktop: losing focus pauses the session and regaining it resumes. Mobile: going to the background pauses and
+  foreground resumes (mobile focus events also fire for the keyboard and notifications, so they are not used).
+- **Session Pause Timeout Seconds** (default 30): a pause longer than this ends the session on resume and starts a
+  new one. 30 is the Unity SDK's value, where it is fixed, so the same player behaviour gives the same session counts.
+- On mobile, going to the background writes every buffered event to disk and starts a send straight away: iOS and
+  Android can kill a backgrounded app without calling any terminate hook, so the SDK does not rely on one. Events
+  that did not finish sending stay on disk for the next launch.
+
+## Consent
+
+| Level | What is sent |
+| --- | --- |
+| `None` | Nothing. The anonymous and device IDs are deleted. |
+| `Anonymous` | Events with an anonymous ID and a device ID. |
+| `Full` | Also the user ID after `Identify`. |
+
+Events captured before a downgrade keep the level they were captured at and are still sent.
+
+**The consent change reaches the backend even offline.** Every consent change is sent as a `PUT` to
+`/v1/audience/tracking-consent`. Until the backend acknowledges it, the request is kept as a file under
+`Saved/imtbl_audience/consent_sync/` and is resumed at the next `Init`, in order, so an opt-out or `EraseAndStop`
+made offline, or just before the app was killed, is still delivered. The file holds exactly the request body
+(`status`, `source`, and the anonymous ID the change applies to, which the backend needs for its audit trail) and
+nothing else; it is deleted on success, and dropped after 30 days. Network errors, 408, 429 and 5xx are retried
+while the app runs (Retry-After if given, else 1 s doubling to 5 min, +-25%) and again at the next launch; other 4xx
+are reported on `OnError` and dropped. `EraseAndStop` still deletes the identifiers and every queued event; the
+pending consent request is the one thing it leaves, on purpose.
+Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send the
+same data as the Unity SDK, with the same consent rules:
+
+| Data | None | Anonymous | Full |
+| --- | --- | --- | --- |
+| `att_status` and `skan_registered` on `game_launch` (iOS) | no | yes | yes |
+| `idfa` on `game_launch` (iOS, ATT authorized) | no | no | yes |
+| `gaid`, `gaid_limit_ad_tracking` on `game_launch` (Android) | no | no | yes, from the second launch |
+| `install_referrer_received` (Android), once per install | no | no | yes, usually from the second launch |
+| `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
+
+Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
+`NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
+Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
+the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
+(no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: with `Capture Deep Links` on, desktop launch arguments such as `-utm_source=newsletter` are read (allow-listed names only, every other argument is dropped) and sent as `deep_link_opened`; and on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values, pending backend confirmation). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
+
+## Revenue validation
+
+`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, see [docs/revenue-validation.md](../../docs/revenue-validation.md). In short: start with `TrackPurchaseWithProof`, which sends the store's transaction ID or token for the backend to check with the store (Steam and Epic can only do this). Later, a game can also call `GetPurchaseAccountId` and pass the result to the store as the buyer's account token, so the backend can join App Store and Google Play server notifications to the player. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
+
+## Delete my data, deep links
+
+- `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
+- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives, or turn on `Capture Deep Links` (off by default): it forwards a command-line URL (desktop protocol handlers, cold start only), iOS open-URL events, and on Android the launch intent through an injected `GameActivity` hook. On Android, warm links are read in `onResume` and, through the `gameActivityOnNewIntentAdditions` UPL hook, in `onNewIntent`. That hook is confirmed in the Unreal 5.8.4 `GameActivity.java.template` only; where an engine lacks it the section is ignored and the `onResume` read, which sees the engine's `setIntent`, still catches most warm links. On iOS versions that use the scene lifecycle warm links may not reach the engine delegate. None of this has been compiled in an engine. Your app must register its own URL scheme. The event name is pending backend confirmation.
+- Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
+- `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
+
+## Distribution platform and Steam
+
+If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. Neither has been compiled in an engine.
+
+`RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
+
+## Behaviour to know
+
+- Events are buffered, written to `Saved/imtbl_audience/queue/`, and sent every 5 seconds
+  (20 per request). Offline, they stay on disk (up to 30 days) and go out later.
+- Failed sends back off 5, 10, 20, 40, then 60 s, with +-25% jitter so a fleet does not retry in step. By status:
+  408 and 429 keep the events and honour `Retry-After`; 401 and 403 (a wrong key, say) keep the events and back off, so
+  fixing the key delivers them; 413 halves the batch until a single event, which is dropped if still too large;
+  other 4xx, 501 and 505 drop the batch and report it; other 5xx and network errors keep it. No gzip.
+- On exit the SDK persists what is queued; it is sent on the next launch. Call **Flush** earlier
+  if you need it sooner.
+- Failures that are not your fault (rejected batch, offline) arrive on **On Error** and in the log
+  (`LogImmutableAudience`). Argument mistakes make the call return `false` and log a warning.
+- Everything runs on the game thread. Call the subsystem from the game thread.
+
+## Device data
+
+The SDK adds the same device data as the Unity SDK, under the same names. Message `context` gets `userAgent` (the OS name
+and version), `timezone`, `locale` (for example `en-US`) and `screen` (`1920x1080`, the primary display). `game_launch`
+gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `version`, `build_guid`, `os_family`,
+`device_model`, `gpu`, `gpu_vendor`, `cpu`, `cpu_cores`, `ram_mb`, `screen_dpi` and, on iOS, `screen_scale`, plus
+`engine_version` in place of Unity's `unity_version` (pending backend confirmation). Unreal reports a DPI scale factor,
+not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
+`None`, and a game_launch built at `None` is not replayed later. **Context Overrides** in Project Settings adds or
+replaces `context` members (for example a timezone you prefer). None of this has been compiled in an engine.
+
+## Dependencies
+
+`OnlineSubsystem` stays a hard dependency, used only to detect Steam and read the Steam user. Making it optional was
+looked at and left alone: the `.uplugin` `"Optional"` flag does not stop the engine enabling the plugin, and
+`Build.cs` has no reliable way to see whether it is enabled for the target (a project may rely on the engine default
+without listing it), so a guard would either never take effect or, if it guessed wrong, silently turn off Steam
+detection or break the build. A game that must not load it needs a source change.
+
+## iOS privacy manifest
+
+`Resources/PrivacyManifest/Base/PrivacyInfo.xcprivacy` (no tracking) and `.../Attribution/PrivacyInfo.xcprivacy` (IDFA,
+tracking domain `api.immutable.com`) mirror the two Unity files. `ImmutableAudience.Build.cs` picks the attribution one
+when `bEnableMobileAttribution=True` is in the project's `DefaultGame.ini` section
+`[/Script/ImmutableAudience.ImmutableAudienceSettings]`, and the base one otherwise, and adds it with
+`AdditionalBundleResources` (destination: the root of the `.app`). They declare what the code does: the SDK-generated
+device and anonymous ID, the user ID (Full consent), usage and purchase events, and the device details above, all for
+analytics and linked to the user; the attribution variant marks Device ID as tracking because of the IDFA. No
+required-reason API is declared: the plugin calls none itself, it goes through the engine's file APIs. Unity's file
+puts the IDFA under Advertising Data; Apple defines the IDFA as Device ID, which is what this one does.
+
+**Not verified on a real iOS build.** The engine's Mac toolchain copies `AdditionalBundleResources` into the bundle; the
+iOS toolchain source on disk does not obviously do the same, so the file may not reach the `.app`. To check, package for
+iOS and look for `PrivacyInfo.xcprivacy` at the root of `YourGame.app` in the `.ipa` (unzip it), or run the Xcode
+archive's Privacy Report. If it is missing, copy the matching file into your project at
+`Build/IOS/Resources/PrivacyInfo.xcprivacy` (or merge it into the manifest your project already ships; that is the usual place
+for an app-level manifest, but confirm it for your engine version) and keep it in step with the attribution setting yourself.
+A project or another plugin shipping its own manifest at the same place replaces this one: merge them. The attribution
+variant is only right if your game really uses the IDFA; Apple also wants `NSUserTrackingUsageDescription`.
+
+## Google Play data safety
+
+For the Data safety form, with the SDK's defaults. Anything you pass to `Track` or `Identify` is yours to add. Confirm
+with your legal team.
+
+| Data type | Collected | Shared | Purpose | Notes |
+| --- | --- | --- | --- | --- |
+| Device or other IDs: SDK-generated device and anonymous ID | Yes (consent Anonymous and above) | No | Analytics | Not hardware IDs; deleted at consent None |
+| Device or other IDs: Android advertising ID | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Adds the `AD_ID` permission; read only at Full |
+| Device or other IDs: Play install referrer | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Once per install |
+| User IDs: the ID you pass to `Identify` | Only if you call it, consent Full | No | Analytics | |
+| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | Deep-link capture sends allow-listed campaign parameters only, never the URL |
+| App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
+| Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | Store proof IDs at Full only |
+
+Data is encrypted in transit (HTTPS). The player can ask for deletion with `EraseAndStop`; say how in the form.
+
+## Analytics provider (optional)
+
+`ImmutableAudienceAnalytics` is a second, small module that adapts Unreal's `IAnalyticsProvider` to the subsystem, for code
+written against the engine's Analytics API. Create it with
+`FAnalytics::Get().CreateAnalyticsProvider(FName("ImmutableAudienceAnalytics"), ...)`. `RecordEvent` becomes `Track`
+(values are strings), `SetUserID` becomes `Identify` as a Custom ID (needs Full consent), `FlushEvents` and
+`EndSession` become `Flush`, and `StartSession` makes sure the SDK is initialised. Sessions and their IDs belong to the
+SDK, so `SetSessionID` returns false. Never compiled in an engine.
+
+## Layout
+
+```
+Source/ImmutableAudience/                       The module: Build.cs, Unreal glue (subsystem, FHttp / file adapters, settings, device data).
+Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry. Tested without Unreal (see /Tests).
+Source/ImmutableAudienceAnalytics/              Optional IAnalyticsProvider adapter (its own module).
+Resources/PrivacyManifest/Base/PrivacyInfo.xcprivacy` (no tracking) and `.../Attribution/PrivacyInfo.xcprivacy` (IDFA,
+tracking domain `api.immutable.com`) mirror the two Unity files. `ImmutableAudience.Build.cs` picks the attribution one
+when `bEnableMobileAttribution=True` is in the project's `DefaultGame.ini` section
+`[/Script/ImmutableAudience.ImmutableAudienceSettings]`, and the base one otherwise, and adds it with
+`AdditionalBundleResources` (destination: the root of the `.app`). They declare what the code does: the SDK-generated
+device and anonymous ID, the user ID (Full consent), usage and purchase events, and the device details above, all for
+analytics and linked to the user; the attribution variant marks Device ID as tracking because of the IDFA. No
+required-reason API is declared: the plugin calls none itself, it goes through the engine's file APIs. Unity's file
+puts the IDFA under Advertising Data; Apple defines the IDFA as Device ID, which is what this one does.
+
+**Not verified on a real iOS build.** The engine's Mac toolchain copies `AdditionalBundleResources` into the bundle; the
+iOS toolchain source on disk does not obviously do the same, so the file may not reach the `.app`. To check, package for
+iOS and look for `PrivacyInfo.xcprivacy` at the root of `YourGame.app` in the `.ipa` (unzip it), or run the Xcode
+archive's Privacy Report. If it is missing, copy the matching file into your project at
+`Build/IOS/Resources/PrivacyInfo.xcprivacy` (or merge it into the manifest your project already ships; that is the usual place
+for an app-level manifest, but confirm it for your engine version) and keep it in step with the attribution setting yourself.
+A project or another plugin shipping its own manifest at the same place replaces this one: merge them. The attribution
+variant is only right if your game really uses the IDFA; Apple also wants `NSUserTrackingUsageDescription`.
+
+## Google Play data safety
+
+For the Data safety form, with the SDK's defaults. Anything you pass to `Track` or `Identify` is yours to add. Confirm
+with your legal team.
+
+| Data type | Collected | Shared | Purpose | Notes |
+| --- | --- | --- | --- | --- |
+| Device or other IDs: SDK-generated device and anonymous ID | Yes (consent Anonymous and above) | No | Analytics | Not hardware IDs; deleted at consent None |
+| Device or other IDs: Android advertising ID | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Adds the `AD_ID` permission; read only at Full |
+| Device or other IDs: Play install referrer | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Once per install |
+| User IDs: the ID you pass to `Identify` | Only if you call it, consent Full | No | Analytics | |
+| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | Deep-link capture sends allow-listed campaign parameters only, never the URL |
+| App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
+| Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | Store proof IDs at Full only |
+
+Data is encrypted in transit (HTTPS). The player can ask for deletion with `EraseAndStop`; say how in the form.
+
+## Analytics provider (optional)
+
+`ImmutableAudienceAnalytics` is a second, small module that adapts Unreal's `IAnalyticsProvider` to the subsystem, for code
+written against the engine's Analytics API. Create it with
+`FAnalytics::Get().CreateAnalyticsProvider(FName("ImmutableAudienceAnalytics"), ...)`. `RecordEvent` becomes `Track`
+(values are strings), `SetUserID` becomes `Identify` as a Custom ID (needs Full consent), `FlushEvents` and
+`EndSession` become `Flush`, and `StartSession` makes sure the SDK is initialised. Sessions and their IDs belong to the
+SDK, so `SetSessionID` returns false. Never compiled in an engine.
+
+## Layout
+
+```
+Source/ImmutableAudience/ImmutableAudienceCore/   Engine-free C++17: consent, identity, sessions, queue, retry.
+                                Tested without Unreal (see /Tests).
+Source/ImmutableAudience/       Unreal glue: subsystem, FHttp / file adapters, project settings, device data.
+Source/ImmutableAudienceAnalytics/  Optional IAnalyticsProvider adapter.
+Resources/PrivacyManifest/      iOS PrivacyInfo.xcprivacy, base and attribution.
+```

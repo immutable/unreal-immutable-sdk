@@ -2,10 +2,13 @@
 name: 'Create Release'
 
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] only after Tag Release succeeds, and it checks out the default branch, not pull request code
     workflows: ["Tag Release"]
     types:
       - completed
+
+permissions:
+  contents: read
 
 jobs:
   release:
@@ -15,37 +18,25 @@ jobs:
       contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Extract version from ImmutableDataTypes.h
+      - name: Read version from VERSION
         id: extract_version
         run: |
-          version=$(grep -oP '#define ENGINE_SDK_VERSION TEXT\("\K[0-9]+\.[0-9]+\.[0-9]+' Source/Immutable/Public/Immutable/ImmutableDataTypes.h)
-          if [[ -z "$version" ]]; then
-            echo "Error: Version not found in ImmutableDataTypes.h" >&2
+          version=$(tr -d '\r\n ' < VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.alpha)?$ ]]; then
+            echo "Error: VERSION file is empty" >&2
             exit 1
           fi
           version=$(echo "$version" | tr -d '\r\n')
           
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
-
-      - name: Extract TS SDK version from index.js
-        id: extract_ts_sdk_version
-        run: |
-          version=$(grep -oP '"x-sdk-version":"ts-immutable-sdk-\K[0-9]+\.[0-9]+\.[0-9]+' ./Web/index.js | head -n 1)
-
-          if [[ -z "$version" ]]; then
-            echo "Error: Version not found in index.js" >&2
-            exit 1
-          fi
-
-          version=$(echo "$version" | tr -d '\r\n')
-
-          echo "TS_SDK_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Build Changelog
         id: github_release
-        uses: mikepenz/release-changelog-builder-action@v3
+        uses: mikepenz/release-changelog-builder-action@b0db9d18b53447ef9f940a46c8f31653c4d9f621 # v6.5
         env:
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -64,10 +55,8 @@ jobs:
               ]
             }
       - name: Create Release
-        uses: mikepenz/action-gh-release@v0.2.0-a03
+        uses: mikepenz/action-gh-release@7a1a2d94070db8d22681770f42cdb85a9c38d6ac # v3.1.0
         with:
-            tag_name: v${{ env.VERSION }}
+            tag_name: v${{ steps.extract_version.outputs.version }}
             body: |
               ${{steps.github_release.outputs.changelog}}
-
-              Game bridge built from Immutable Typescript SDK version ${{ env.TS_SDK_VERSION }}

@@ -1,0 +1,18 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.5",
+	"Category": "",
+	"Description": "Host project for compiling and testing the Immutable plugins. Not a game.",
+	"Modules": [
+		{
+			"Name": "ImmutableSample",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "ImmutableAudience", "Enabled": true },
+		{ "Name": "ImmutableAuth", "Enabled": true },
+		{ "Name": "ImmutableWallet", "Enabled": true }
+	]
+}

@@ -5,6 +5,9 @@ on:
   pull_request:
     types: [closed]
 
+permissions:
+  contents: read
+
 jobs:
   create-tag:
     if: github.event.pull_request.merged == true && contains(github.event.pull_request.labels.*.name, 'release')
@@ -14,35 +17,27 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Extract version from ImmutableDataTypes.h
+      - name: Read version from VERSION
         id: extract_version
         run: |
-          version=$(grep -oP '#define ENGINE_SDK_VERSION TEXT\("\K[0-9]+\.[0-9]+\.[0-9]+' Source/Immutable/Public/Immutable/ImmutableDataTypes.h)
+          version=$(tr -d '\r\n ' < VERSION)
 
-          if [[ -z "$version" ]]; then
-            echo "Error: Version not found in ImmutableDataTypes.h" >&2
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.alpha)?$ ]]; then
+            echo "Error: VERSION file is empty" >&2
             exit 1
           fi
 
           version=$(echo "$version" | tr -d '\r\n')
           
-          echo "VERSION=${version}" >> "$GITHUB_ENV"
-
-      - name: Check TS SDK version exists in index.js
-        id: check_ts_sdk_version
-        run: |
-          version=$(grep -oP '"x-sdk-version":"ts-immutable-sdk-\K[0-9]+\.[0-9]+\.[0-9]+' ./Web/index.js | head -n 1)
-
-          if [[ -z "$version" ]]; then
-            echo "Error: TS SDK version not found in index.js" >&2
-            exit 1
-          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Create Tag
-        uses: negz/create-tag@v1
+        uses: negz/create-tag@39bae1e0932567a58c20dea5a1a0d18358503320 # v1
         with:
-          version: "v${{ env.VERSION }}"
-          message: "Version ${{ env.VERSION }}"
+          version: "v${{ steps.extract_version.outputs.version }}"
+          message: "Version ${{ steps.extract_version.outputs.version }}"
           token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,90 @@
+#pragma once
+
+// Small persisted state: consent level, anonymous/device ids, last-seen game version.
+// File names and formats match the Unity SDK (imtbl_audience/...).
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ImmutableAudienceCore/Ports.h"
+#include "ImmutableAudienceCore/Types.h"
+
+namespace imtbl::audience {
+
+inline constexpr const char* kRootDir = "imtbl_audience";
+inline constexpr const char* kConsentFile = "imtbl_audience/consent";
+inline constexpr const char* kIdentityFile = "imtbl_audience/identity";
+inline constexpr const char* kAppVersionFile = "imtbl_audience/app_version";
+inline constexpr const char* kQueueDir = "imtbl_audience/queue";
+inline constexpr const char* kConsentSyncDir = "imtbl_audience/consent_sync";
+
+class ConsentStore {
+ public:
+  explicit ConsentStore(IFileStore& files) : files_(files) {}
+  bool Save(ConsentLevel level);
+  // Empty on missing, malformed or unreadable file.
+  std::optional<ConsentLevel> Load();
+
+ private:
+  IFileStore& files_;
+};
+
+// Consent PUTs not yet acknowledged by the backend, one file each, so an offline opt-out still arrives after a
+// restart. A file holds exactly the PUT body (status, source, anonymousId) and nothing else. Erasing local data does
+// not remove these: the backend still has to be told. Files older than kStaleEventDays are dropped.
+class ConsentSyncStore {
+ public:
+  struct Pending {
+    std::string name, body;
+  };
+  ConsentSyncStore(IFileStore& files, IClock& clock) : files_(files), clock_(clock) {}
+  // Returns the file name, empty if the write failed (the sync then lives in memory only).
+  std::string Add(const std::string& body);
+  // Oldest first. Malformed and stale files are deleted.
+  std::vector<Pending> Load();
+  void Remove(const std::string& name);
+
+ private:
+  IFileStore& files_;
+  IClock& clock_;
+  unsigned long long seq_ = 0;
+};
+
+// Anonymous id + device id. The device id survives RotateAnonymous (logout) and both are
+// wiped by Reset (opt-out). On a failed write the ids still live in memory for this run.
+class IdentityStore {
+ public:
+  IdentityStore(IFileStore& files, IIdGenerator& ids) : files_(files), ids_(ids) {}
+
+  // Existing anonymous id without creating one. Empty if none.
+  std::string Peek();
+  // Empty when consent is None.
+  std::string AnonymousId(ConsentLevel consent);
+  std::string DeviceId(ConsentLevel consent);
+  void RotateAnonymous();
+  void Reset();
+  void ClearCache();
+
+ private:
+  void LoadOrGenerate();
+  void Persist();
+
+  IFileStore& files_;
+  IIdGenerator& ids_;
+  std::string anon_, device_;
+};
+
+enum class LaunchKind { kNone, kFirstLaunch, kUpdated };
+
+// Compares the running game version with the one saved on the previous launch.
+class VersionTracker {
+ public:
+  explicit VersionTracker(IFileStore& files) : files_(files) {}
+  // Saves current_version; an existing player seen for the first time is recorded silently.
+  LaunchKind Observe(const std::string& current_version, bool had_prior_state, std::string* previous_version);
+
+ private:
+  IFileStore& files_;
+};
+
+}  // namespace imtbl::audience

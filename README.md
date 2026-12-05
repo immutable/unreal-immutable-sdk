@@ -14,62 +14,42 @@
 
 For setup instructions and API references, see the [official documentation](https://docs.immutable.com/docs/sdks/unreal/overview).
 
+## Repository layout (v2)
+
+v2 replaces the single JavaScript-bridge plugin of v1 with three native plugins and no embedded browser. Install the ones you need: Audience and Auth are independent, Wallet needs Auth. v1 stays available at the last v1 release tag.
+
+| Path | What it is |
+| --- | --- |
+| `Plugins/ImmutableAudience` | Audience analytics and attribution. Native C++, no embedded browser. See its [Readme](Plugins/ImmutableAudience/README.md). |
+| `Plugins/ImmutableAuth` | Native Passport sign-in, no embedded browser. **Work in progress, not usable yet.** See its [Readme](Plugins/ImmutableAuth/README.md) and the [plan](docs/native-passport-scope.md). |
+| `Plugins/ImmutableWallet` | Native zkEVM wallet. Needs ImmutableAuth. **Work in progress, not usable yet.** See its [Readme](Plugins/ImmutableWallet/README.md). |
+| `Samples/ImmutableSample` | Empty C++ host project used to compile the plugins and run their Automation tests. |
+| `Tools/passport-harness` | Manual macOS harness that runs the Passport core against the live sandbox. |
+| `Tests/` | Engine-free tests for the Audience and Passport cores. See [Tests/README.md](Tests/README.md). |
+| `docs/` | Design notes, [supported versions](docs/supported-versions.md) and CI runbooks. |
+
+Installing by cloning this repository straight into a project's `Plugins/` folder no longer works,
+because the plugins moved one level down. Copy `Plugins/<name>` into your project's `Plugins/`
+folder, or use the release zips.
+
 ## Plugin Maintainers' Guide
 
 ### Prerequisites
 
-- git
-- Unreal Engine installed from the Epic Games Launcher or built from the source code. Make sure to check the list of currently supported Unreal Engine versions.
+- Git
+- Unreal Engine installed from the Epic Games Launcher or built from the source code. Supported versions: **5.5 to 5.8** (see [docs/supported-versions.md](docs/supported-versions.md)).
 - Microsoft Visual Studio. It is crucial to have a compatible version of Visual Studio installed. Please refer to the official documentation of Unreal Engine.
 
 ### Getting Started
 
-See [documentation](#documentation) on how to install the plugin, with one caveat:  If you want to open the project and plugin in an IDE you'll need to create your Unreal project as a C++ project.  If you've already accidentally created your Unreal project as BluePrint-only you can convert it to a BluePrint-and-C++ project by adding any C++ class from the `Add New C++ Class` option in the Unreal Editor's `File` menu.
-
-### Debugging the Embedded Browser
-
-#### Embedded Browser Logs
-
-See `Saved/Logs/cef3.log` in your Unreal project.
-
-#### JS Console Output
-
-In Unreal Engine 5.1+ the project is set up so that `console.log()` will pass all the way through to the Unreal console.  This isn't available in UE5.0 and earlier but you can still use Chromium's remote debugging (see below).
-
-#### Remote Debugging
-
-To set up Chromium remote debugging, edit project build/launch configurations in your IDE to add the following program command-line argument to the appropriate configurations: `cefdebug=9222`
-
-Next, launch the game and then open a separate Chrome/Chromium browser and navigate to `chrome://inspect` where your app should be listed, sometimes intermittently or after a delay, under the `Remote Target #localhost` section.  Click `inspect` to launch the remote debugging session.
-
-### Testing & Reports
-
-<details>
-<summary>Windows (coming soon)</summary>
-</details>
-
-<details>
-<summary>Mac</summary>
-
-### UE 5.3
-![5.3-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.3-Mac.png)
-
-### UE 5.4
-![5.4-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.4-Mac.png)
-
-### UE 5.5
-![5.5-Mac](https://raw.githubusercontent.com/immutable/unreal-automation-bin/refs/heads/main/AutomationTestReports/Screenshots/5.5-Mac.png)
-</details>
+1. Copy `Plugins/<name>` into a project's `Plugins/` folder, or open `Samples/ImmutableSample`, an empty C++ project that
+   enables both plugins (link `Plugins` into it first, see its readme).
+2. The engine-free cores build and test without Unreal: `sh Tests/core/run_local.sh` and `sh Tests/passport/run_local.sh`.
+3. How CI works, and what is not yet automated: [docs/ci.md](docs/ci.md).
 
 ## Release Unreal Immutable SDK Plugin
 
-1. Release the plugin using GitHub releases. See https://github.com/immutable/unreal-immutable-sdk/releases
-## BLUI Plugin
-
-For Unreal Engine versions 4.26, 4.27, and 5.0, we use the BLUI plugin because Epic's WebBrowserWidget plugin is incompatible with this SDK due to its reliance on an older version of CEF.
-
-Please follow the [installation instructions](https://github.com/immutable/immutable-BLUI?tab=readme-ov-file#installation) to install the Immutable BLUI plugin.
-
+The version lives in the root `VERSION` file. Run the **Update SDK version in VERSION** workflow, merge the pull request it opens (it carries the `release` label), and the tag and GitHub release follow. See https://github.com/immutable/unreal-immutable-sdk/releases
 ## Contributing
 Thank you for your interest in contributing to our project! Here's a quick guide on how you can get started:
 

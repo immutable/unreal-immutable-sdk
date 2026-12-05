@@ -1,7 +1,8 @@
 ---
-name: "Update engine SDK version in ImmutableDataTypes.h"
+name: "Update SDK version in VERSION"
 
 on:
+  # checkov:skip=CKV_GHA_7: the bump type is the whole point of this manual workflow; it opens a pull request and builds nothing
   workflow_dispatch:
     inputs:
       upgrade_type:
@@ -19,6 +20,9 @@ on:
         required: false
         default: false
 
+permissions:
+  contents: read
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -26,15 +30,21 @@ jobs:
       GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1  # zizmor: ignore[artipacked] the pull request action pushes with these credentials
 
     - name: Check team membership
       id: check_team
+      env:
+        ACTOR: ${{ github.actor }}
+        GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
+      run: ./.github/scripts/check_team_membership.sh "$ACTOR"
+
+    - name: Require SDK team membership
+      env:
+        ACTOR: ${{ github.actor }}
+        IS_MEMBER: ${{ steps.check_team.outputs.IS_MEMBER }}
       run: |
-        ./.github/scripts/check_team_membership.sh "${{ github.actor }}" "${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}"
-        # shellcheck disable=SC1090
-        source "$GITHUB_ENV"
-        echo "${{ github.actor }} is a member of the SDK team: $IS_MEMBER"
+        echo "$ACTOR is a member of the SDK team: $IS_MEMBER"
         if [[ "$IS_MEMBER" != "true" ]]; then
           echo "Not a member of the SDK team, skipping update"
           exit 1
@@ -42,12 +52,13 @@ jobs:
 
     - name: Replace engine sdk version string
       id: replace_engine_sdk_version
+      env:
+        UPGRADE_TYPE: ${{ github.event.inputs.upgrade_type }}
+        MARK_AS_ALPHA: ${{ github.event.inputs.mark_as_alpha }}
       run: |
-        FILE=./Source/Immutable/Public/Immutable/ImmutableDataTypes.h
-        UPGRADE_TYPE=${{ github.event.inputs.upgrade_type }}
-        MARK_AS_ALPHA=${{ github.event.inputs.mark_as_alpha }}
+        FILE=./VERSION
     
-        RAW_VERSION=$(grep -oP '#define ENGINE_SDK_VERSION TEXT\("\K[0-9]+\.[0-9]+\.[0-9]+(\.[a-zA-Z]+)?' $FILE)
+        RAW_VERSION=$(tr -d '\r\n ' < $FILE)
         VERSION=$(echo "$RAW_VERSION" | grep -oP '^[0-9]+\.[0-9]+\.[0-9]+')
         HAS_ALPHA=$(echo "$RAW_VERSION" | grep -q "\.alpha" && echo "true" || echo "false")
     
@@ -74,18 +85,18 @@ jobs:
         if [[ "$MARK_AS_ALPHA" == "true" && "$HAS_ALPHA" == "false" ]]; then
           UPDATED_VERSION="$UPDATED_VERSION.alpha"
         fi
-    
-        sed -i -E "s/#define ENGINE_SDK_VERSION TEXT\(\"[0-9]+\.[0-9]+\.[0-9]+(\.[a-zA-Z]+)?\"\)/#define ENGINE_SDK_VERSION TEXT(\"$UPDATED_VERSION\")/g" $FILE
-    
+
+        echo "$UPDATED_VERSION" > $FILE
+
         echo "Updated version: $UPDATED_VERSION"
         echo "version=$UPDATED_VERSION" >> "$GITHUB_OUTPUT"
 
-    - uses: gr2m/create-or-update-pull-request-action@v1
+    - uses: gr2m/create-or-update-pull-request-action@b65137ca591da0b9f43bad7b24df13050ea45d1b # v1.10.1
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         title: "chore: update version"
-        body: "Update version in ImmutableDataTypes.h"
+        body: "Update version in VERSION"
         branch: "chore/update-version-${{ steps.replace_engine_sdk_version.outputs.version }}"
         commit-message: "chore: update version"
         labels: release

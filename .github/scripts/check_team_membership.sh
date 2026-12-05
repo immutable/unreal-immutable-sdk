@@ -18,5 +18,5 @@ else
 fi
 echo "$IS_MEMBER"
 
-# Set the environment variable for the GitHub workflow
-echo "IS_MEMBER=$IS_MEMBER" >> "$GITHUB_ENV"
+# Expose the result as a step output
+echo "IS_MEMBER=$IS_MEMBER" >> "$GITHUB_OUTPUT"
