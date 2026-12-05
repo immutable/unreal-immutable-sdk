@@ -65,8 +65,13 @@ bool Unprotect(const TArray<uint8>& In, std::string* Out)
 } // namespace ImmutableAuthPlatform
 #include "Windows/HideWindowsPlatformTypes.h"
 #elif !PLATFORM_APPLE
+// OpenSSL's `typedef struct ui_st UI` collides with the engine's `namespace UI`; the engine's own code renames it like this.
+#define UI UI_ST
+THIRD_PARTY_INCLUDES_START
 #include <openssl/rand.h>
 #include <openssl/sha.h>
+THIRD_PARTY_INCLUDES_END
+#undef UI
 #endif
 
 namespace ImmutableAuthPlatform
