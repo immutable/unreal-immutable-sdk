@@ -46,3 +46,55 @@ Dependency review (XKCP, androidx.browser), supply-chain and build-signing quest
 ## Update: hosted confirmation
 
 Read from the guardian and evm-relayer sources: the relayer refuses transactions the guardian has not marked `confirmed`, so a skipped or faked in-game confirmation already fails server-side for transactions; the hosted flow adds the player-visible, out-of-process approval and a client that waits for it. The guardian has no `rejected` status. The relayer reads the same status endpoint with the SDK's own bearer token, so the token scope is fine; it also has a `MessageAuthorised` check (its body not read). Still unverified: the confirmation page in a plain browser tab and the exact message-status semantics.
+
+## Second review: all three plugins (Audience, Auth, Wallet)
+
+Three independent read-only passes (one per plugin) over the sources on `feat/unreal-sdk-v2` at `0767b8d`, then the claims marked **checked** re-read by the author of this file. Same limits as above: reading only, nothing run on a device, no external auditor. Audience had not been reviewed before. Items marked *unverified* depend on engine, OS or backend behaviour nobody tested.
+
+**Not read:** XKCP C sources, tests, the platform HTTP stack, `LaunchURL` internals, backend services. Wallet: `Value.cpp`/`Url.cpp` read in part. Audience: five small headers skimmed.
+
+### Medium
+
+| # | Plugin | Finding | Status |
+|---|---|---|---|
+| 11 | Wallet | **Hosted confirmation degrades to the in-game dialog.** Hosted runs only if the guardian response carries a `transactionId`/`messageId` (`Wallet.cpp:391`); otherwise it falls through to the game's handler, which the subsystem always installs (`ImmutableWalletSubsystem.cpp:154`). Any game code can then answer `true`. This weakens the claim in item 1/3 above: hosted confirmation is a boundary only if the id is always present. The message id key name is unverified against the live guardian. | **checked**, open |
+| 12 | Audience | **Consent downgrade does not purge queued events.** After `SetConsent(None/Anonymous)` events captured at Full (userId, ad ids, purchase tokens) stay in memory and on disk and upload later (`Audience.cpp:299`, a comment says "not purged"). `EraseAndStop` does purge. | **checked**, open |
+| 13 | Audience | **A lost or failed consent write restores the older level.** A failed `Save` only raises an error; on Windows `WriteAtomic` deletes the target before the move (`UnrealPorts.cpp:64`), so a crash loses the file and the next launch uses `DefaultConsent`. Shipped default is None, so impact is limited to games that raise it. | **checked**, open |
+| 14 | Audience | **"Anonymous" is a persistent id plus a fingerprint.** `deviceId` is sent at Anonymous, survives `Reset()`, and every message carries OS, locale, timezone, screen size. Documented design, but the privacy labelling ("anonymous", `NSPrivacyTracking` false) should be reviewed by whoever owns it. | reported |
+| 15 | Auth | **A generation bump can lose a rotated refresh token.** `CancelPending()` bumps `gen` (new login, cancel, timeout) even while signed in; a refresh in flight is then discarded including its new token and restarts with the old one (`Auth.cpp:489-498`, `294`, `330`). If the server rotates with reuse detection, the old token is rejected, the session is cleared and the family may be revoked. Rotation enabled: *unverified*. | **checked** (code path), open |
+| 16 | Auth | **A future-dated heartbeat never expires** (`DesktopRedirect.cpp:36`: no lower bound) and `SpoolLaunchRedirect` returns "alive" even when the spool write failed (`:89`). A clock step back, restored VM snapshot or a planted `alive` file makes every later launch with the redirect URL spool it and exit silently. Worse than item 9 above. | **checked**, open |
+| 17 | Auth | **The redirect URL may be treated by the engine as a startup map/net URL** before any plugin code runs. Different from item 3 (argument injection). *Unverified.* | reported |
+| 18 | Auth | **`ApplePlatform.mm`**: ARC is never enabled in `Build.cs` although the file uses `__bridge_transfer` (compile or leak: *unverified*); the completion handler nils `GSession` with no identity check and the globals are touched off the main thread, so a cancelled older session can null the new one and hang a login; macOS Keychain lacks `kSecUseDataProtectionKeychain`; `stringWithUTF8String` of invalid UTF-8 returns nil into a dictionary literal (throws). | reported |
+
+### Low
+
+- **Wallet** typed-data chain pin applies only when `chainId` is present and non-zero; the final signature is still bound to wallet and chain through `SubDigestHash`, so no cross-chain replay. (`Wallet.cpp:877`)
+- **Wallet** `int256` accepts values at or above 2^255 as negative (`U256::FitsInt(256)` is vacuous). The relayer should reject the mismatch. **checked**
+- **Wallet** the in-game summary shortens long calldata to the first and last 50 characters (`Wallet.cpp:659`) although the header says "show all"; a crafted multicall can hide a call.
+- **Wallet** `personal_sign "0x00"` signs the empty string (leading zeros stripped after the non-empty check). **checked**
+- **Wallet** the user is not re-pinned between guardian, TEE and relayer steps; a session switch during the 300 s hosted wait is caught only server-side. The returned tx hash, the packed signature and `counterfactual_address` are not checked locally (no secp256k1, see item 4).
+- **Wallet** `Configure()`/`Deinitialize()` silence in-flight requests; a Blueprint async action registered at that moment never completes.
+- **Wallet** `Api`/`Tee`/`Passport` overrides need only `https://`; a hostile `Api` host can answer "no confirmation required". Settings live in an editable ini.
+- **Audience** `NaN`/`Inf` (`TrackResource`, `TrackJson` `1e999`) serialise as `nan`/`inf`, the server answers 400 and the whole batch of up to 100 events is dropped (`Value.cpp:299`, `Transport.cpp:165`). **checked**
+- **Audience** `Retry-After` up to 365 days on 408/429 mutes sending until restart (`Transport.cpp:63`). **checked**
+- **Audience** a 2xx with any body deletes the batch (captive portal); `BaseUrl` accepts `http://`; strings are only truncated at top level and `Truncate` ignores continuation bytes; the disk cap counts files, not bytes; the fixed `.tmp` name is never cleaned and survives erase; queue and identity files are plaintext with default permissions and the Android `Saved/` location and `allowBackup` are *unverified*; email identifiers are sent unhashed; `Identify` failures put the user id into logged error text; `AD_ID` is declared whenever attribution is enabled.
+- **Auth** `PassportBrowser.java:37`: `ActivityNotFoundException` from `launchUrl` (no browser) is thrown outside the try/catch on the UI thread and crashes the app; the static `game` Activity is captured once (leak, abandon detection stops after recreation). **checked**
+- **Auth** `PassportRedirectActivity` is exported and accepts any intent; the https filter has no path restriction.
+- **Auth** `PassportKeystore.java:40`: any `getKey` exception, even transient, is treated as an invalidated key and the key (and stored refresh token) is regenerated.
+- **Auth** an Android redirect that arrives when no subsystem exists is consumed and dropped (`AndroidPlatform.cpp:57`, `Subsystem.cpp:351`).
+- **Auth** Windows: `SetReuseAddr(false)` is not `SO_EXCLUSIVEADDRUSE`; eight idle loopback connections every 5 s block real redirects; the token store is under `ProjectSavedDir` (shared across Windows users of one install) with a fixed `.tmp` name.
+- **Auth** protocol-handler registration has no deny-list for schemes such as `file` or `ms-settings`, the Linux `Exec=` line does not escape `%`, `$` or backticks, and spool files use the default umask. Only active with `bRegisterProtocolHandler`.
+- **Auth** no `nonce` is sent or checked, `iss` is compared case-insensitively, and there is no RFC 9207 `iss` check on the authorization response; acceptable with code flow, PKCE and TLS. A device-poll success after cancel is dropped without revoking its refresh token (`Auth.cpp:424`). `Logout` reports success when the revoke failed (documented).
+- **Auth** Linux Secret Service items have no per-app ACL; a locked keyring blocks the game thread; a JNI local reference is not released per Keystore call (*unverified*).
+- **All** `Value::Set` is O(n²) and HTTP bodies are uncapped; only a hostile server benefits.
+
+### Re-checked and found sound
+
+Wallet: the browser URL is always the pinned `passport_domain` plus a fixed path with percent-encoding, so no injection or open redirect; the raw JSON-RPC surface is an exact-match allow-list and signing methods always run the guardian flow; ABI encoding offsets, the batch digest, the `SubDigestHash` scheme, nonce packing, U256 arithmetic, UTF-8 validation, checksum and Keccak-256 parameters read correctly; guardian body, signed batch and summary come from the same objects. Auth: PKCE, state and its constant-time compare, the loopback parser, `gen`/`device_id` isolation of flows, Keystore AES-GCM with AAD, no secrets in logs. Audience: advertising ids, install referrer and click ids are Full-only (IDFA also needs ATT, GAID respects LAT); no exported components in the Android additions; the publishable key is never logged or persisted; JSON depth limit, strict integers and surrogate checks; no path traversal in the queue.
+
+### Suggested order of work
+
+1. Wallet #11: fail closed when hosted is enabled and the id is missing, and do not install the in-game handler.
+2. Audience #12/#13: purge or re-gate queued events on a consent downgrade; make the Windows write replace-in-place and surface a failed `Save`.
+3. Auth #15 and #16: keep the rotated token across a `gen` bump; bound the heartbeat from below and return "alive" only when the spool write succeeded.
+4. The Low items above that are one-line fixes (NaN/Inf, `Retry-After` cap, Java `ActivityNotFoundException`).
