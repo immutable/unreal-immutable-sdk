@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableAudience/Source/ImmutableAudienceCore)
+set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore)
 
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${CORE}/Private/*.cpp)
 list(FILTER CORE_SOURCES EXCLUDE REGEX "ImmutableAudienceCoreModule\\.cpp$")  # needs Unreal headers

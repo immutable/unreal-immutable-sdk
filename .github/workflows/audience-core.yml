@@ -4,14 +4,14 @@ name: Audience core tests
 on:
   pull_request:
     paths:
-      - "Plugins/ImmutableAudience/Source/ImmutableAudienceCore/**"
+      - "Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/audience-core.yml"
   push:
     branches: [main]
     paths:
-      - "Plugins/ImmutableAudience/Source/ImmutableAudienceCore/**"
+      - "Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/audience-core.yml"

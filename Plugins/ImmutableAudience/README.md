@@ -201,7 +201,58 @@ SDK, so `SetSessionID` returns false. Never compiled in an engine.
 ## Layout
 
 ```
-Source/ImmutableAudienceCore/   Engine-free C++17: consent, identity, sessions, queue, retry.
+Source/ImmutableAudience/                       The module: Build.cs, Unreal glue (subsystem, FHttp / file adapters, settings, device data).
+Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry. Tested without Unreal (see /Tests).
+Source/ImmutableAudienceAnalytics/              Optional IAnalyticsProvider adapter (its own module).
+Resources/PrivacyManifest/Base/PrivacyInfo.xcprivacy` (no tracking) and `.../Attribution/PrivacyInfo.xcprivacy` (IDFA,
+tracking domain `api.immutable.com`) mirror the two Unity files. `ImmutableAudience.Build.cs` picks the attribution one
+when `bEnableMobileAttribution=True` is in the project's `DefaultGame.ini` section
+`[/Script/ImmutableAudience.ImmutableAudienceSettings]`, and the base one otherwise, and adds it with
+`AdditionalBundleResources` (destination: the root of the `.app`). They declare what the code does: the SDK-generated
+device and anonymous ID, the user ID (Full consent), usage and purchase events, and the device details above, all for
+analytics and linked to the user; the attribution variant marks Device ID as tracking because of the IDFA. No
+required-reason API is declared: the plugin calls none itself, it goes through the engine's file APIs. Unity's file
+puts the IDFA under Advertising Data; Apple defines the IDFA as Device ID, which is what this one does.
+
+**Not verified on a real iOS build.** The engine's Mac toolchain copies `AdditionalBundleResources` into the bundle; the
+iOS toolchain source on disk does not obviously do the same, so the file may not reach the `.app`. To check, package for
+iOS and look for `PrivacyInfo.xcprivacy` at the root of `YourGame.app` in the `.ipa` (unzip it), or run the Xcode
+archive's Privacy Report. If it is missing, copy the matching file into your project at
+`Build/IOS/Resources/PrivacyInfo.xcprivacy` (or merge it into the manifest your project already ships; that is the usual place
+for an app-level manifest, but confirm it for your engine version) and keep it in step with the attribution setting yourself.
+A project or another plugin shipping its own manifest at the same place replaces this one: merge them. The attribution
+variant is only right if your game really uses the IDFA; Apple also wants `NSUserTrackingUsageDescription`.
+
+## Google Play data safety
+
+For the Data safety form, with the SDK's defaults. Anything you pass to `Track` or `Identify` is yours to add. Confirm
+with your legal team.
+
+| Data type | Collected | Shared | Purpose | Notes |
+| --- | --- | --- | --- | --- |
+| Device or other IDs: SDK-generated device and anonymous ID | Yes (consent Anonymous and above) | No | Analytics | Not hardware IDs; deleted at consent None |
+| Device or other IDs: Android advertising ID | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Adds the `AD_ID` permission; read only at Full |
+| Device or other IDs: Play install referrer | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Once per install |
+| User IDs: the ID you pass to `Identify` | Only if you call it, consent Full | No | Analytics | |
+| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | Deep-link capture sends allow-listed campaign parameters only, never the URL |
+| App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
+| Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | Store proof IDs at Full only |
+
+Data is encrypted in transit (HTTPS). The player can ask for deletion with `EraseAndStop`; say how in the form.
+
+## Analytics provider (optional)
+
+`ImmutableAudienceAnalytics` is a second, small module that adapts Unreal's `IAnalyticsProvider` to the subsystem, for code
+written against the engine's Analytics API. Create it with
+`FAnalytics::Get().CreateAnalyticsProvider(FName("ImmutableAudienceAnalytics"), ...)`. `RecordEvent` becomes `Track`
+(values are strings), `SetUserID` becomes `Identify` as a Custom ID (needs Full consent), `FlushEvents` and
+`EndSession` become `Flush`, and `StartSession` makes sure the SDK is initialised. Sessions and their IDs belong to the
+SDK, so `SetSessionID` returns false. Never compiled in an engine.
+
+## Layout
+
+```
+Source/ImmutableAudience/ImmutableAudienceCore/   Engine-free C++17: consent, identity, sessions, queue, retry.
                                 Tested without Unreal (see /Tests).
 Source/ImmutableAudience/       Unreal glue: subsystem, FHttp / file adapters, project settings, device data.
 Source/ImmutableAudienceAnalytics/  Optional IAnalyticsProvider adapter.

@@ -2,7 +2,7 @@
 # Builds and runs the core tests with the system C++ compiler. No CMake needed.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-core="$here/../../Plugins/ImmutableAudience/Source/ImmutableAudienceCore"
+core="$here/../../Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore"
 out=${TMPDIR:-/tmp}/imtbl_core_tests
 for f in "$core"/Private/*.cpp; do
   case $f in *ImmutableAudienceCoreModule.cpp) ;; *) set -- "$@" "$f" ;; esac
