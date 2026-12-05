@@ -3,6 +3,7 @@
 #if !PLATFORM_ANDROID && !PLATFORM_APPLE
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "ImmutableAuthCore/Url.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/Paths.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
