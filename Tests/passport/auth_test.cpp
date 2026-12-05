@@ -457,6 +457,20 @@ TEST(Auth_logout_during_refresh_drops_the_refresh_result) {
   CHECK_TRUE(!rig.auth->HasStoredSession());
 }
 
+TEST(Auth_cancelling_a_login_during_a_refresh_keeps_the_rotated_token) {
+  Rig rig;
+  CHECK_TRUE(rig.Login().status.ok());
+  rig.clock.now += 4000;
+  rig.http.defer = true;
+  UserResult r;
+  rig.auth->GetUser([&](UserResult x) { r = std::move(x); });
+  rig.auth->CancelLogin();  // bumps the generation although the player stays signed in
+  rig.http.Release();
+  CHECK_TRUE(r.status.ok());
+  CHECK_EQ(r.user.access_token, "at2");
+  CHECK_EQ(rig.store.m.at(kRefreshKey), "rt2");  // not rolled back to rt1
+}
+
 TEST(Auth_destroyed_client_ignores_late_responses) {
   Rig rig;
   CHECK_TRUE(rig.Login().status.ok());
@@ -504,8 +518,8 @@ TEST(Auth_stale_refresh_does_not_overwrite_a_newer_login) {
   rig.auth->CompleteLogin(std::string(kRedirect) + "?code=c&state=" + rig.StateOf(url), [](UserResult) {});
   while (!rig.http.pending.empty()) rig.http.Release();
   CHECK_TRUE(called);
-  CHECK_EQ(r.user.sub, "auth0|B");
-  CHECK_EQ(rig.store.m.at(kRefreshKey), "rtB");
+  CHECK_EQ(r.user.sub, "auth0|1");  // A was still signed in when the waiter asked, so A's refresh answers it
+  CHECK_EQ(rig.store.m.at(kRefreshKey), "rtB");  // and the login that committed afterwards wins
   CHECK_EQ(rig.GetUser().user.sub, "auth0|B");
 }
 

@@ -18,7 +18,9 @@ bool ConsentStore::Save(ConsentLevel level) {
 
 std::optional<ConsentLevel> ConsentStore::Load() {
   std::string text;
-  if (!files_.ReadAll(kConsentFile, &text)) return std::nullopt;
+  // A crash between "delete the old file" and "move the new one in" (Windows cannot replace atomically) leaves the
+  // complete new value in the .tmp file; it is the latest choice, so use it.
+  if (!files_.ReadAll(kConsentFile, &text) && !files_.ReadAll(std::string(kConsentFile) + ".tmp", &text)) return std::nullopt;
   text = Trim(text);
   if (text == "0") return ConsentLevel::kNone;
   if (text == "1") return ConsentLevel::kAnonymous;

@@ -388,7 +388,12 @@ struct WalletClient::Impl {
              if (!required) return cb(E(kRpcInternalError, "the guardian response did not say whether confirmation is required"));
              if (*required) {
                const std::string id = StrOr(j.body.Find(is_transaction ? "transactionId" : "messageId"));
-               if (open_browser && !cfg.passport_domain.empty() && !id.empty()) return HostedConfirm(target, id, cb);
+               if (open_browser) {
+                 // Hosted confirmation is on: never fall back to the in-game dialog, which any game code can answer.
+                 if (cfg.passport_domain.empty() || id.empty())
+                   return cb(E(kRpcInternalError, "the guardian asked for confirmation without an id to confirm"));
+                 return HostedConfirm(target, id, cb);
+               }
                if (!confirm) return cb(E(kRpcTransactionRejected, kNeedsConfirmation));
                // One answer only; a handler that answers twice must not run the flow twice.
                auto answered = std::make_shared<bool>(false);

@@ -597,6 +597,22 @@ TEST(Wallet_hosted_confirmation_times_out_cancels_and_reports_a_browser_that_wil
     CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
     CHECK_EQ(rig.Count("guardian.status"), 0);
   }
+  {
+    // Hosted is on but the guardian gave no id: fail closed, never ask the in-game handler.
+    WRig rig;
+    rig.Login();
+    WalletConfig cfg = WRig::Cfg();
+    cfg.passport_domain = "https://passport.example.com";
+    rig.Build(cfg);
+    rig.wallet->SetBrowserOpener([&](const std::string&) { return true; });
+    bool asked = false;
+    rig.wallet->SetConfirmationHandler([&](const ConfirmationRequest&, std::function<void(bool)> answer) { asked = true; answer(true); });
+    rig.guardian_body = "{\"confirmationRequired\":true}";
+    const RpcResult r = rig.Call("eth_sendTransaction", Arr({WRig::TxRequest()}));
+    CHECK_EQ(r.error.code, static_cast<int>(kRpcInternalError));
+    CHECK_TRUE(!asked);
+    CHECK_EQ(rig.Count("tee.sign"), 0);
+  }
   CHECK_TRUE(!([] { WalletConfig c = WRig::Cfg(); c.passport_domain = "http://passport.example.com"; return c; }()).Valid(nullptr));
 }
 

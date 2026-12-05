@@ -36,7 +36,7 @@ double NowSeconds() { return FDateTime::UtcNow().ToUnixTimestamp(); }
 bool PeerAlive()
 {
 	FString Text;
-	return FFileHelper::LoadFileToString(Text, *HeartbeatFile()) && NowSeconds() - FCString::Atod(*Text) <= kAliveSeconds;
+	return FFileHelper::LoadFileToString(Text, *HeartbeatFile()) && FMath::Abs(NowSeconds() - FCString::Atod(*Text)) <= kAliveSeconds;  // a future-dated file is not alive either
 }
 
 FTSTicker::FDelegateHandle GTick;
@@ -87,11 +87,12 @@ bool SpoolLaunchRedirect(const FString& RedirectUri)
 	GSpooled = true;
 	const bool bAlive = PeerAlive();
 	const FString Tmp = FPaths::Combine(SpoolDir(), FGuid::NewGuid().ToString() + TEXT(".tmp"));
+	bool bSpooled = false;
 	if (FFileHelper::SaveStringToFile(FromStd(Url), *Tmp))
 	{
-		IFileManager::Get().Move(*FPaths::ChangeExtension(Tmp, TEXT("url")), *Tmp);  // atomic: the poller never sees half a URL
+		bSpooled = IFileManager::Get().Move(*FPaths::ChangeExtension(Tmp, TEXT("url")), *Tmp);  // atomic: the poller never sees half a URL
 	}
-	return bAlive;
+	return bAlive && bSpooled;  // only exit when the running game will actually receive the URL
 }
 
 void StartRedirectSpool(TFunction<void(const FString&)> OnRedirect)

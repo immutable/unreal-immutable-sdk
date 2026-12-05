@@ -151,21 +151,25 @@ bool UImmutableWalletSubsystem::Configure(const FImmutableWalletConfig& Config, 
 			return LaunchError.IsEmpty();
 		});
 	}
-	Wallet->SetConfirmationHandler([this](const imtbl::passport::ConfirmationRequest& Request, std::function<void(bool)> Answer)
+	// With hosted confirmation there is no in-game handler: one would let game code approve its own transactions.
+	if (!Config.bUseHostedConfirmation)
 	{
-		// No listener: keep the safe default and reject, rather than leave the request hanging.
-		if (!OnConfirmationRequested.IsBound())
+		Wallet->SetConfirmationHandler([this](const imtbl::passport::ConfirmationRequest& Request, std::function<void(bool)> Answer)
 		{
-			Answer(false);
-			return;
-		}
-		if (PendingConfirmation)
-		{
-			PendingConfirmation(false);  // a newer request replaces one nobody answered
-		}
-		PendingConfirmation = [Answer = std::move(Answer)](bool bApproved) { Answer(bApproved); };
-		OnConfirmationRequested.Broadcast(Request.is_transaction, FromStd(Request.summary));
-	});
+			// No listener: keep the safe default and reject, rather than leave the request hanging.
+			if (!OnConfirmationRequested.IsBound())
+			{
+				Answer(false);
+				return;
+			}
+			if (PendingConfirmation)
+			{
+				PendingConfirmation(false);  // a newer request replaces one nobody answered
+			}
+			PendingConfirmation = [Answer = std::move(Answer)](bool bApproved) { Answer(bApproved); };
+			OnConfirmationRequested.Broadcast(Request.is_transaction, FromStd(Request.summary));
+		});
+	}
 	return true;
 }
 

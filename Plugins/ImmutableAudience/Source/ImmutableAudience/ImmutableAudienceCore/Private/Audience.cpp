@@ -294,7 +294,7 @@ void Client::SetConsent(ConsentLevel level) {
     session_ = MakeSession();
   }
 
-  if (!consent_store_->Save(level)) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
+  if (!consent_store_->Save(level) && !consent_store_->Save(level)) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
 
   if (level == ConsentLevel::kNone) {
     // Gated out: consent is already None, so session_end is not recorded. Events already

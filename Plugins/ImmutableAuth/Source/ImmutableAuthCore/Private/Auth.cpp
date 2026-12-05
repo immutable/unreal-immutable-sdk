@@ -486,7 +486,9 @@ struct AuthClient::Impl {
                const bool again = force_next;
                force_next = false;
                UserResult result;
-               if (g != gen) {
+               // A cancelled or restarted login also bumps gen, but the signed-in session is then unchanged and this
+               // response is still its answer; dropping it would lose the rotated refresh token.
+               if (g != gen && t.refresh != prev.refresh) {
                  // The session changed while this was in flight (login or logout). Answer the
                  // waiters from the current session instead of the stale response.
                  if (Fresh()) {
