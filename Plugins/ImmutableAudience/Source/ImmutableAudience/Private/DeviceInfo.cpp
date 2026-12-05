@@ -1,6 +1,7 @@
 #include "DeviceInfo.h"
 
 #include "GenericPlatform/GenericApplication.h"
+#include "GenericPlatform/GenericPlatformDriver.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
