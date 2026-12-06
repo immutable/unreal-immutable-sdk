@@ -19,7 +19,7 @@ public class ImmutableWallet : ModuleRules
 		});
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutableWallet", "Private"));
 
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableAuth" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableAuth", "ImmutableCommon" });  // Wallet uses the shared JSON value directly
 		// Vendored XKCP (C, CC0): Keccak-256. See ImmutableWalletCore/ThirdParty/xkcp/README.md.
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutableWalletCore", "ThirdParty", "xkcp"));
 	}

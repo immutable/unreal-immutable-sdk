@@ -23,6 +23,10 @@
 		{
 			"Name": "ImmutableAuth",
 			"Enabled": true
+		},
+		{
+			"Name": "ImmutableCommon",
+			"Enabled": true
 		}
 	]
 }
