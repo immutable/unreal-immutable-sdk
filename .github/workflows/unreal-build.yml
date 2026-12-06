@@ -61,7 +61,10 @@ jobs:
         shell: bash
         run: |
           .github/scripts/restore-mtimes.sh
-          mkdir -p .ci-cache && git rev-parse HEAD > .ci-cache/sha
+          # The PR head, not HEAD: on a pull request HEAD is a synthetic merge commit that a later run does not have.
+          mkdir -p .ci-cache && echo "$HEAD_SHA" > .ci-cache/sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       # The engine image plus a build does not fit in a stock runner's disk (5.8 died with "No space left on device"),
       # so free the preinstalled toolchains first. That is why this is a docker run and not a job container: a job
       # container is pulled before any step can free space.
