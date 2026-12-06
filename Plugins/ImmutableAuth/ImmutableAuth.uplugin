@@ -18,5 +18,11 @@
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}
+	],
+	"Plugins": [
+		{
+			"Name": "ImmutableCommon",
+			"Enabled": true
+		}
 	]
 }

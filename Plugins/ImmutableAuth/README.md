@@ -4,7 +4,7 @@ Supports Unreal Engine 5.5 to 5.8. The Linux editor build and the in-engine test
 
 Immutable Passport sign-in for Unreal, native, with no webview. **Work in progress: not usable yet.** This replaces the v1 JS-bridge plugin, which is gone from this branch; v1 stays at its last release tag.
 
-Three plugins, pick what you need: **ImmutableAudience** (analytics), **ImmutableAuth** (this one: sign-in), **ImmutableWallet** (zkEVM wallet; needs Auth). Plan, design and open questions: [docs/native-passport-scope.md](../../docs/native-passport-scope.md).
+Three plugins, pick what you need: **ImmutableAudience** (analytics), **ImmutableAuth** (this one: sign-in), **ImmutableWallet** (zkEVM wallet; needs Auth). Auth and Audience also need the small **ImmutableCommon** plugin (shared JSON value; no API), so ship it with them. Plan, design and open questions: [docs/native-passport-scope.md](../../docs/native-passport-scope.md).
 
 ## Blueprint and C++ calling styles
 

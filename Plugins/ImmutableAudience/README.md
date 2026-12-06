@@ -145,6 +145,8 @@ replaces `context` members (for example a timezone you prefer). None of this has
 
 ## Dependencies
 
+`ImmutableCommon` (shipped alongside, no API of its own) holds the JSON value the Immutable plugins share. Copy it next to this plugin.
+
 `OnlineSubsystem` stays a hard dependency, used only to detect Steam and read the Steam user. Making it optional was
 looked at and left alone: the `.uplugin` `"Optional"` flag does not stop the engine enabling the plugin, and
 `Build.cs` has no reliable way to see whether it is enabled for the target (a project may rely on the engine default

@@ -24,7 +24,7 @@ public class ImmutableAudience : ModuleRules
 		});
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private"));
 
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableCommon" });  // ImmutableCommon: the shared JSON value
 		// OnlineSubsystem: Steam detection and ID only. It stays a hard dependency: see "Dependencies" in the README.
 		// ApplicationCore: screen size and DPI for the device context (DeviceInfo.cpp).
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore" });

@@ -6,6 +6,7 @@ on:
     paths:
       - "Plugins/ImmutableAuth/Source/ImmutableAuthCore/**"
       - "Plugins/ImmutableWallet/Source/ImmutableWalletCore/**"
+      - "Plugins/ImmutableCommon/**"
       - "Tests/passport/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/passport-core.yml"
@@ -14,6 +15,7 @@ on:
     paths:
       - "Plugins/ImmutableAuth/Source/ImmutableAuthCore/**"
       - "Plugins/ImmutableWallet/Source/ImmutableWalletCore/**"
+      - "Plugins/ImmutableCommon/**"
       - "Tests/passport/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/passport-core.yml"
@@ -78,8 +80,9 @@ jobs:
       - name: Build
         run: >
           clang++ -std=c++17 -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
-          -IPlugins/ImmutableAuth/Source/ImmutableAuthCore/Public Tests/passport/fuzz/fuzz_parsers.cpp
-          Plugins/ImmutableAuth/Source/ImmutableAuthCore/Private/{Value,Url,Jwt,Crypto}.cpp
+          -IPlugins/ImmutableAuth/Source/ImmutableAuthCore/Public -IPlugins/ImmutableCommon/Source/ImmutableCommon/Public
+          Tests/passport/fuzz/fuzz_parsers.cpp Plugins/ImmutableCommon/Source/ImmutableCommon/Private/Value.cpp
+          Plugins/ImmutableAuth/Source/ImmutableAuthCore/Private/{Url,Jwt,Crypto}.cpp
           -o "$RUNNER_TEMP/fuzz_parsers"
       - name: Run
         run: |

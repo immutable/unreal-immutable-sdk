@@ -9,8 +9,9 @@ set(CORE ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableAudience/Source/Immu
 
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${CORE}/Private/*.cpp)
 list(FILTER CORE_SOURCES EXCLUDE REGEX "ImmutableAudienceCoreModule\\.cpp$")  # needs Unreal headers
-add_library(audience_core STATIC ${CORE_SOURCES})
-target_include_directories(audience_core PUBLIC ${CORE}/Public)
+set(COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../../Plugins/ImmutableCommon/Source/ImmutableCommon)
+add_library(audience_core STATIC ${CORE_SOURCES} ${COMMON}/Private/Value.cpp)
+target_include_directories(audience_core PUBLIC ${CORE}/Public ${COMMON}/Public)
 if(MSVC)
   target_compile_options(audience_core PRIVATE /W4 /WX)
 else()

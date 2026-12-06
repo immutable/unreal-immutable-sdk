@@ -1,10 +1,10 @@
-#include "ImmutableAuthCore/Value.h"
+#include "ImmutableCommon/Value.h"
 
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 
-namespace imtbl::passport {
+namespace imtbl::common {
 namespace {
 
 void AppendString(std::string& out, const std::string& s) {
@@ -355,4 +355,4 @@ Value Value::WithTruncatedStrings(std::size_t max_chars) const {
   return Value(std::move(out));
 }
 
-}  // namespace imtbl::passport
+}  // namespace imtbl::common

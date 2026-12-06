@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore/**"
+      - "Plugins/ImmutableCommon/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/audience-core.yml"
@@ -12,6 +13,7 @@ on:
     branches: [main]
     paths:
       - "Plugins/ImmutableAudience/Source/ImmutableAudience/ImmutableAudienceCore/**"
+      - "Plugins/ImmutableCommon/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
       - ".github/workflows/audience-core.yml"

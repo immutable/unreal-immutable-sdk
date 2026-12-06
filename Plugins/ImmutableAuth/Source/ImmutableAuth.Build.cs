@@ -22,7 +22,7 @@ public class ImmutableAuth : ModuleRules
 		});
 		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "ImmutableAuth", "Private"));
 
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableCommon" });  // ImmutableCommon: the shared JSON value
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "Sockets" });  // Sockets: the loopback sign-in listener (desktop)
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS)

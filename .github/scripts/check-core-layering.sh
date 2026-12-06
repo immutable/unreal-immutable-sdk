@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 fail=0
 
-for pair in ImmutableAudience:ImmutableAudienceCore ImmutableAuth:ImmutableAuthCore ImmutableWallet:ImmutableWalletCore; do
+for pair in ImmutableAudience:ImmutableAudienceCore ImmutableAuth:ImmutableAuthCore ImmutableWallet:ImmutableWalletCore ImmutableCommon:ImmutableCommon; do
   plugin=${pair%%:*}; name=${pair##*:}
   core=$(find "Plugins/$plugin/Source" -type d -name "$name" | head -n 1)
   [ -n "$core" ] || { echo "core folder $name not found"; fail=1; continue; }
