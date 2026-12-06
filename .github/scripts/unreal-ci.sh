@@ -44,20 +44,20 @@ fi
 
 # ImmutableWallet depends on ImmutableAuth, and BuildPlugin packages one plugin in isolation, so it cannot resolve that
 # dependency. Wallet is compiled by the sample editor build below instead (every plugin is symlinked into the sample).
-# ImmutableAudience and ImmutableAuth need ImmutableCommon, which BuildPlugin cannot see either. The engine's own
-# plugin folder is searched, so stage it there for these builds and remove it again (the sample project below finds
-# every plugin through the Plugins symlink, and one plugin found twice is an error).
-DEPS="$UE_ROOT/Engine/Plugins/ImmutableCiDeps"
-rm -rf "$DEPS"; mkdir -p "$DEPS"
-cp -R "$REPO/Plugins/ImmutableCommon" "$DEPS/"
-for PLUGIN in ImmutableAudience ImmutableAuth; do
-  echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
-  "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
-    -TargetPlatforms="$UAT_PLATFORM" -Rocket
-  echo "::endgroup::"
-done
-
-rm -rf "$DEPS"
+# BuildPlugin packages one plugin in isolation, so it cannot resolve a plugin dependency: ImmutableWallet needs
+# ImmutableAuth, and Auth and Audience need ImmutableCommon. (Staging ImmutableCommon in the engine's plugin folder did
+# not help: UnrealBuildTool's cached engine rules never list it.) On the host platforms the sample editor build below
+# compiles every plugin, because all of them are symlinked into the sample, so BuildPlugin is skipped there.
+# NOT VERIFIED on android and ios: this still runs BuildPlugin for Audience and Auth, which is expected to fail
+# on the missing ImmutableCommon until those jobs build the sample project instead.
+if [ "$HEADLESS" != 1 ]; then
+  for PLUGIN in ImmutableAudience ImmutableAuth; do
+    echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
+    "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
+      -TargetPlatforms="$UAT_PLATFORM" -Rocket
+    echo "::endgroup::"
+  done
+fi
 
 [ "$HEADLESS" = 1 ] || exit 0
 
