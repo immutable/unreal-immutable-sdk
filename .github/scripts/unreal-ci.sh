@@ -44,12 +44,20 @@ fi
 
 # ImmutableWallet depends on ImmutableAuth, and BuildPlugin packages one plugin in isolation, so it cannot resolve that
 # dependency. Wallet is compiled by the sample editor build below instead (every plugin is symlinked into the sample).
+# ImmutableAudience and ImmutableAuth need ImmutableCommon, which BuildPlugin cannot see either. The engine's own
+# plugin folder is searched, so stage it there for these builds and remove it again (the sample project below finds
+# every plugin through the Plugins symlink, and one plugin found twice is an error).
+DEPS="$UE_ROOT/Engine/Plugins/ImmutableCiDeps"
+rm -rf "$DEPS"; mkdir -p "$DEPS"
+cp -R "$REPO/Plugins/ImmutableCommon" "$DEPS/"
 for PLUGIN in ImmutableAudience ImmutableAuth; do
   echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
   "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
     -TargetPlatforms="$UAT_PLATFORM" -Rocket
   echo "::endgroup::"
 done
+
+rm -rf "$DEPS"
 
 [ "$HEADLESS" = 1 ] || exit 0
 
