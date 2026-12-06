@@ -18,11 +18,6 @@
 			"Name": "ImmutableAudience",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "ImmutableAudienceAnalytics",
-			"Type": "Runtime",
-			"LoadingPhase": "None"
 		}
 	],
 	"Plugins": [

@@ -38,10 +38,20 @@ public final class PassportBrowser {
                 @Override
                 public void run() {
                     watch(activity);
-                    new CustomTabsIntent.Builder()
-                            .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                            .build()
-                            .launchUrl(activity, uri);
+                    try {
+                        new CustomTabsIntent.Builder()
+                                .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
+                                .build()
+                                .launchUrl(activity, uri);
+                    } catch (RuntimeException noBrowser) {
+                        // No browser installed (some TV and headset builds): end the login instead of crashing the game.
+                        stopWatching();
+                        try {
+                            GameActivity.passportCancelled();
+                        } catch (UnsatisfiedLinkError gameNotRunning) {
+                            // Nothing to cancel if the native side is gone.
+                        }
+                    }
                 }
             });
             return true;

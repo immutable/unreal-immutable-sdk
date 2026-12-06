@@ -11,6 +11,8 @@ namespace {
 
 bool IsEventFile(const std::string& n) { return n.size() > 5 && n.compare(n.size() - 5, 5, ".json") == 0; }
 
+bool IsTmpFile(const std::string& n) { return n.size() > 4 && n.compare(n.size() - 4, 4, ".tmp") == 0; }
+
 std::string Path(const std::string& name) { return std::string(kQueueDir) + "/" + name; }
 
 }  // namespace
@@ -46,7 +48,7 @@ void EventQueue::PurgeAll() {
   memory_.clear();
   disk_count_ = -1;
   for (const auto& n : files_.List(kQueueDir)) {
-    if (IsEventFile(n)) files_.Remove(Path(n));
+    if (IsEventFile(n) || IsTmpFile(n)) files_.Remove(Path(n));  // .tmp: a write that did not finish
   }
 }
 

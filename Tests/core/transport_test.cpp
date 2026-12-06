@@ -190,6 +190,15 @@ TEST(transport_treats_408_like_429) {
   CHECK_EQ(r.transport.BackoffMs(), 10000);  // the Retry-After wait counted as the first failure
 }
 
+TEST(transport_caps_a_huge_retry_after_at_an_hour) {
+  TransportRig r;
+  r.Fill(1);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(429, "", "31536000"); };
+  const auto before = r.clock.now;
+  r.Send();
+  CHECK_TRUE(*r.transport.NextAttemptAt() == before + std::chrono::seconds(3600));
+}
+
 TEST(transport_keeps_the_queue_on_401_and_403_and_backs_off) {
   for (int status : {401, 403}) {
     TransportRig r;

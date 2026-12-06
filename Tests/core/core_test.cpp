@@ -1,3 +1,5 @@
+#include <cmath>
+#include <limits>
 #include "check.h"
 #include "fakes.h"
 
@@ -311,4 +313,18 @@ TEST(queue_cap_drops_the_oldest_events_first) {
   }
   q.DrainToDisk();
   CHECK_EQ(q.DiskCount(), std::size_t(5));
+}
+
+TEST(json_has_no_nan_or_infinity) {
+  Value o = Value::MakeObject();
+  o.Set("n", std::nan("")).Set("i", std::numeric_limits<double>::infinity()).Set("ok", 0.5);
+  CHECK_EQ(o.ToJson(), std::string("{\"n\":null,\"i\":null,\"ok\":0.5}"));
+  Value parsed;
+  CHECK_TRUE(!Value::Parse("{\"x\":1e999}", &parsed));  // would become infinity
+}
+
+TEST(truncate_caps_bytes_even_when_they_are_not_characters) {
+  CHECK_EQ(Truncate("abcdef", 3), std::string("abc"));
+  const std::string junk(1000, '\x80');  // continuation bytes only: never a character
+  CHECK_TRUE(Truncate(junk, 10).size() <= 40);
 }

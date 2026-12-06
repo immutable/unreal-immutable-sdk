@@ -155,7 +155,7 @@ void Transport::Handle(const std::vector<std::string>& batch, const HttpResponse
     const long long secs = ParseRetryAfterSeconds(r.retry_after);
     if (secs >= 0) {
       ++consecutive_failures_;
-      next_attempt_ = clock_.NowUtc() + std::chrono::seconds(secs);
+      next_attempt_ = clock_.NowUtc() + std::chrono::seconds(std::min<long long>(secs, 3600));  // a proxy must not mute telemetry for a year
     } else {
       RecordFailure();
     }

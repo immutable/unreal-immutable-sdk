@@ -1,6 +1,7 @@
 #include "ImmutableCommon/Value.h"
 
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -234,7 +235,9 @@ class Parser {
         return true;
       }
     }
-    *out = Value(std::strtod(num.c_str(), nullptr));
+    const double d = std::strtod(num.c_str(), nullptr);
+    if (!std::isfinite(d)) return false;  // 1e999
+    *out = Value(d);
     return true;
   }
 
@@ -299,6 +302,8 @@ std::string Value::ToJson() const {
   } else if (const auto* i = std::get_if<std::int64_t>(&v_)) {
     out = std::to_string(*i);
   } else if (const auto* d = std::get_if<double>(&v_)) {
+    // JSON has no NaN or infinity, and the server rejects the whole batch for one: send null instead.
+    if (!std::isfinite(*d)) return "null";
     // Shortest representation that round-trips (0.1 stays "0.1").
     char buf[40];
     for (int prec = 15; prec <= 17; ++prec) {
@@ -340,7 +345,8 @@ std::string Truncate(const std::string& s, std::size_t max_chars) {
       ++chars;
     }
   }
-  return s;
+  // Bytes that are all continuation bytes (invalid UTF-8) never count as characters: cap them too.
+  return s.size() > max_chars * 4 ? s.substr(0, max_chars * 4) : s;
 }
 
 Value Value::WithTruncatedStrings(std::size_t max_chars) const {
