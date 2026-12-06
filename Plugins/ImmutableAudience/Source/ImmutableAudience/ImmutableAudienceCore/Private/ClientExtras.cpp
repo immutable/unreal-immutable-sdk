@@ -1,5 +1,5 @@
 // Engage hooks, restrictive remote config and the setup self-check. Kept apart from Audience.cpp, which is the core.
-// Not a code change: edited to time an incremental CI build with the build cache.
+// Not a code change: edited again to time an incremental CI build.
 #include <algorithm>
 
 #include "ImmutableAudienceCore/Audience.h"
