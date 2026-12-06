@@ -1,0 +1,32 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.0.1",
+	"FriendlyName": "Immutable Wallet",
+	"Description": "Native Immutable zkEVM wallet for Unreal (sign transactions and messages). Needs the ImmutableAuth plugin. Work in progress.",
+	"Category": "Other",
+	"CreatedBy": "Immutable",
+	"CreatedByURL": "https://www.immutable.com",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"IsExperimentalVersion": true,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "ImmutableWallet",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ImmutableAuth",
+			"Enabled": true
+		},
+		{
+			"Name": "ImmutableCommon",
+			"Enabled": true
+		}
+	]
+}

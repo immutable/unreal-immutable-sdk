@@ -23,6 +23,9 @@
     ###############
     # Set the Job #
     ###############
+    permissions:
+      contents: read
+
     jobs:
       build:
         # Name the Job
@@ -46,8 +49,9 @@
           # Checkout the code base #
           ##########################
           - name: Checkout Code
-            uses: actions/checkout@v3
+            uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             with:
+              persist-credentials: false
               # Full git history is needed to get a proper
               # list of changed files within `super-linter`
               fetch-depth: 0
@@ -56,7 +60,7 @@
             # Run Linter against code base #
             ################################
           - name: Lint Code Base
-            uses: github/super-linter@v5
+            uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
             env:
               VALIDATE_ALL_CODEBASE: true
               DEFAULT_BRANCH: main
@@ -65,8 +69,20 @@
               VALIDATE_GITLEAKS: false
               VALIDATE_JSCPD: false
               VALIDATE_JAVA: false
+              # Style and prose only. What stays on: shellcheck, actionlint, zizmor, checkov, trivy, XML and JSON syntax.
+              VALIDATE_SPELL_CODESPELL: false
+              VALIDATE_NATURAL_LANGUAGE: false
+              VALIDATE_YAML: false
+              VALIDATE_EDITORCONFIG: false
+              VALIDATE_BIOME_LINT: false
               VALIDATE_GOOGLE_JAVA_FORMAT: false
               VALIDATE_CPP: false
               VALIDATE_CSHARP: false
               VALIDATE_CLANG_FORMAT: false
+              # Formatters that super-linter v5 did not have. They would reformat every existing file for style only.
+              VALIDATE_BIOME_FORMAT: false
+              VALIDATE_JSON_PRETTIER: false
+              VALIDATE_MARKDOWN_PRETTIER: false
+              VALIDATE_YAML_PRETTIER: false
+              VALIDATE_SHELL_SHFMT: false
               FILTER_REGEX_EXCLUDE: '.*\/openapi\.json|.*\/Web\/index\.js'

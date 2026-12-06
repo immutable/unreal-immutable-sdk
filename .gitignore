@@ -81,3 +81,6 @@ node_modules/
 
 .DS_Store
 Content/.DS_Store
+
+# Local build output
+/build/

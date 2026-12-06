@@ -1,0 +1,149 @@
+name: Unreal engine build and tests
+
+# Compiles both plugins against a real engine and runs the in-engine Automation tests.
+#
+# This needs infrastructure that a plain GitHub-hosted runner does not have, so every job is switched on by a
+# repository variable. Nothing here fails a pull request until someone turns it on. See docs/ci.md for the setup.
+#   UE_CI_ENABLED = true       master switch
+#   UE_VERSIONS                JSON list of engine versions for the Linux container, default ["5.5","5.8"]
+#   UE_LINUX_RUNNER            runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
+#   UE_MAC_ROOT, UE_WIN_ROOT, UE_ANDROID_ROOT, UE_IOS_ROOT   engine install path on that self-hosted runner (one engine each; install the oldest supported, 5.5);
+#                              leave one unset to skip that platform
+# Secrets for the Linux container image: EPIC_GHCR_USER, EPIC_GHCR_TOKEN (a GitHub account linked to Epic, token with read:packages).
+on:
+  pull_request:
+    paths:
+      - "Plugins/**"
+      - "Samples/**"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/workflows/unreal-build.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Unreal / Linux ${{ matrix.ue }} (editor build + tests)
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45  # a healthy run is about 11; 5.8 once hung in the build accelerator for over an hour
+    strategy:
+      fail-fast: false
+      matrix:
+        ue: ${{ fromJSON(vars.UE_VERSIONS || '["5.5","5.8"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # restore-mtimes.sh diffs against the commit the cache was built at
+      # Build outputs of the plugins and the sample, so an unchanged module is not compiled again. UnrealBuildTool
+      # decides by file times, so restore-mtimes.sh runs after the restore. NOT VERIFIED: compare the build step's time
+      # on a second push with the first. The engine itself is not cached here: it comes from the image.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ci-cache
+            Samples/ImmutableSample/Intermediate
+            Samples/ImmutableSample/Binaries
+            Plugins/*/Intermediate
+            Plugins/*/Binaries
+          key: ue-${{ matrix.ue }}-${{ hashFiles('Plugins/*/*.uplugin', 'Plugins/*/Source/**/*.h', 'Plugins/*/Source/**/*.cpp', 'Plugins/*/Source/**/*.mm', 'Plugins/*/Source/**/*.cs', 'Samples/ImmutableSample/Source/**', 'Samples/ImmutableSample/*.uproject', '.github/scripts/unreal-ci.sh') }}
+          restore-keys: ue-${{ matrix.ue }}-
+      # The restored .ci-cache/sha says which commit the outputs were built at; then record this commit for the save.
+      - name: Restore file times and mark the cache
+        shell: bash
+        run: |
+          .github/scripts/restore-mtimes.sh
+          # The PR head, not HEAD: on a pull request HEAD is a synthetic merge commit that a later run does not have.
+          mkdir -p .ci-cache && echo "$HEAD_SHA" > .ci-cache/sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The engine image plus a build does not fit in a stock runner's disk (5.8 died with "No space left on device"),
+      # so free the preinstalled toolchains first. That is why this is a docker run and not a job container: a job
+      # container is pulled before any step can free space.
+      - name: Free disk space
+        shell: bash
+        run: |
+          # In the background: the image pull below takes minutes and does not need the space until it nears the end.
+          (sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift &)
+          df -h /
+      # Unreal refuses to run as root, so hand the workspace to the image's ue4 user and run as them.
+      - name: Run
+        shell: bash
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine linux'"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-linux-${{ matrix.ue }}
+          path: ue-ci-out/automation.log
+          if-no-files-found: ignore
+
+  # Only platforms whose engine path variable is set get a job, so a missing self-hosted runner never leaves a check
+  # queued forever.
+  plan:
+    name: Unreal / plan self-hosted platforms
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          UE_MAC_ROOT: ${{ vars.UE_MAC_ROOT }}
+          UE_IOS_ROOT: ${{ vars.UE_IOS_ROOT }}
+          UE_WIN_ROOT: ${{ vars.UE_WIN_ROOT }}
+          UE_ANDROID_ROOT: ${{ vars.UE_ANDROID_ROOT }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          rows = [
+              ("mac", ["self-hosted", "macOS", "unreal"], "UE_MAC_ROOT"),
+              ("ios", ["self-hosted", "macOS", "unreal"], "UE_IOS_ROOT"),
+              ("win64", ["self-hosted", "Windows", "unreal"], "UE_WIN_ROOT"),
+              ("android", ["self-hosted", "Linux", "unreal"], "UE_ANDROID_ROOT"),
+          ]
+          include = [{"platform": p, "runner": json.dumps(r), "root": os.environ[v]} for p, r, v in rows if os.environ.get(v)]
+          print("matrix=" + json.dumps({"include": include}))
+          print("any=" + ("true" if include else "false"))
+          PY
+
+  # The runners keep their workspace, so build outputs persist between runs: checkout must not clean ignored files, and
+  # a plain checkout only touches the files that changed, which is what UnrealBuildTool needs.
+  self-hosted:
+    name: Unreal / ${{ matrix.platform }}
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - name: Run
+        shell: bash
+        env:
+          UE_ROOT: ${{ matrix.root }}
+          PLATFORM: ${{ matrix.platform }}
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" "$PLATFORM"
