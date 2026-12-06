@@ -54,7 +54,7 @@ jobs:
             Samples/ImmutableSample/Binaries
             Plugins/*/Intermediate
             Plugins/*/Binaries
-          key: ue-${{ matrix.ue }}-${{ hashFiles('Plugins/**', 'Samples/**', '.github/scripts/unreal-ci.sh') }}
+          key: ue-${{ matrix.ue }}-${{ hashFiles('Plugins/*/*.uplugin', 'Plugins/*/Source/**/*.h', 'Plugins/*/Source/**/*.cpp', 'Plugins/*/Source/**/*.mm', 'Plugins/*/Source/**/*.cs', 'Samples/ImmutableSample/Source/**', 'Samples/ImmutableSample/*.uproject', '.github/scripts/unreal-ci.sh') }}
           restore-keys: ue-${{ matrix.ue }}-
       # The restored .ci-cache/sha says which commit the outputs were built at; then record this commit for the save.
       - name: Restore file times and mark the cache
