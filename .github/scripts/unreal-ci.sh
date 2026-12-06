@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Compiles both plugins against a real engine and runs their Automation tests.
 #   unreal-ci.sh <UE_ROOT> <linux|mac|win64|android|ios>
-# Every platform packages each plugin with BuildPlugin (compiles the modules, checks the .uplugin).
-# linux, mac and win64 also build the sample project's editor and run the "Immutable" Automation tests headless.
+# Every platform builds the sample project, which loads all four plugins. linux, mac and win64 build its editor, run the
+# "Immutable" Automation tests headless, and compile the Shipping game target; android packages an APK; ios compiles.
 set -euo pipefail
 
 UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <platform>}
@@ -42,30 +42,38 @@ XML
 fi
 
 
-# ImmutableWallet depends on ImmutableAuth, and BuildPlugin packages one plugin in isolation, so it cannot resolve that
-# dependency. Wallet is compiled by the sample editor build below instead (every plugin is symlinked into the sample).
-# BuildPlugin packages one plugin in isolation, so it cannot resolve a plugin dependency: ImmutableWallet needs
-# ImmutableAuth, and Auth and Audience need ImmutableCommon. (Staging ImmutableCommon in the engine's plugin folder did
-# not help: UnrealBuildTool's cached engine rules never list it.) On the host platforms the sample editor build below
-# compiles every plugin, because all of them are symlinked into the sample, so BuildPlugin is skipped there.
-# NOT VERIFIED on android and ios: this still runs BuildPlugin for Audience and Auth, which is expected to fail
-# on the missing ImmutableCommon until those jobs build the sample project instead.
-if [ "$HEADLESS" != 1 ]; then
-  for PLUGIN in ImmutableAudience ImmutableAuth; do
-    echo "::group::BuildPlugin $PLUGIN ($UAT_PLATFORM)"
-    "$RUN_UAT" BuildPlugin -Plugin="$REPO/Plugins/$PLUGIN/$PLUGIN.uplugin" -Package="$OUT/$PLUGIN" \
-      -TargetPlatforms="$UAT_PLATFORM" -Rocket
-    echo "::endgroup::"
-  done
+# Every platform builds the sample project, which loads all four plugins (they are symlinked into it). BuildPlugin is
+# not used: it packages one plugin in isolation and cannot resolve plugin dependencies (Wallet needs Auth, Auth and
+# Audience need Common), and staging a dependency into the engine's plugin folder failed with a RulesError.
+ln -sfn "$REPO/Plugins" "$SAMPLE/Plugins"
+
+if [ "$PLATFORM" = android ]; then
+  # Compile, cook, stage and package an APK: the UPL merge, Gradle and the Java are only exercised by packaging.
+  # NOT VERIFIED: written from the UAT documentation, never run. Needs the Android SDK/NDK set up in the engine.
+  echo "::group::Package ImmutableSample (Android)"
+  "$RUN_UAT" BuildCookRun -project="$SAMPLE/ImmutableSample.uproject" -platform=Android -clientconfig=Development \
+    -build -cook -stage -pak -package -archive -archivedirectory="$OUT/android" -noP4 -utf8output -unattended -NoUBA
+  echo "::endgroup::"
+  exit 0
+fi
+if [ "$PLATFORM" = ios ]; then
+  # Compile and link the game target for iOS (the Objective-C++ and the frameworks). No cook or ipa: signing needs a
+  # provisioning profile the runner may not have. NOT VERIFIED: never run.
+  echo "::group::Build ImmutableSample (iOS)"
+  "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" ImmutableSample IOS Development -Project="$SAMPLE/ImmutableSample.uproject" -WaitMutex -NoUBA
+  echo "::endgroup::"
+  exit 0
 fi
 
-[ "$HEADLESS" = 1 ] || exit 0
-
-ln -sfn "$REPO/Plugins" "$SAMPLE/Plugins"
 echo "::group::Build ImmutableSampleEditor"
 # -NoUBA: 5.8 enables the Unreal Build Accelerator for local builds; in the engine container it hung once and then
 # tripped "cross-process rename-while-open" assertions. A 2 to 8 core build gains little from it.
 "$BUILD" ImmutableSampleEditor "$UBT_PLATFORM" Development -Project="$SAMPLE/ImmutableSample.uproject" -WaitMutex -NoUBA
+echo "::endgroup::"
+
+# The game target compiles the non-editor code paths (WITH_EDITOR off), which the editor build never touches.
+echo "::group::Build ImmutableSample (game, Shipping)"
+"$BUILD" ImmutableSample "$UBT_PLATFORM" Shipping -Project="$SAMPLE/ImmutableSample.uproject" -WaitMutex -NoUBA
 echo "::endgroup::"
 
 echo "::group::Automation tests"

@@ -89,3 +89,23 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
 ## Packaging
 
 `.github/scripts/package-plugin.sh <PluginName> [outdir]` builds a source-only, reproducible ZIP per plugin (no `Binaries`, `Intermediate` or `Saved`). Run twice on the same tree it gives byte-identical output. It is not yet wired into a release workflow, and Fab's submission rules have not been checked against the result.
+
+## Platform builds, readiness check, build cache
+
+- **Sample builds.** Every platform builds `Samples/ImmutableSample`, which loads all four plugins. Linux, Mac and Windows
+  build the editor, run the Automation tests and compile the Shipping game target. Android runs `BuildCookRun` through
+  to an APK (this is what exercises the UPL merge, Gradle and the Java). iOS compiles and links the game target (no
+  cook or ipa: signing needs a provisioning profile). `BuildPlugin` is no longer used: it cannot resolve plugin
+  dependencies. **The Android and iOS steps have never run; expect to fix flags on the first run.**
+- **Readiness check.** `.github/scripts/check-plugins.py` (workflow `plugin-checks.yml`, hosted, no engine) checks the
+  `.uplugin` files and plugin trees against our reading of Fab's requirements: required fields, a 128x128 icon, each
+  module's `Build.cs`, plugin dependencies listed for every module another plugin provides, no tracked binaries or build
+  output, no absolute user paths, `#pragma once`, licences beside third-party code. It is not Fab's validator. Open
+  warnings: no `DocsURL`/`SupportURL`, plugin versions differ from each other and from `VERSION`.
+- **Build cache.** Linux caches the sample's and plugins' `Intermediate` and `Binaries` with `actions/cache`, keyed on the
+  engine version and a hash of the sources, falling back to the newest cache for that engine. UnrealBuildTool rebuilds
+  by file time, and a fresh checkout makes every file new, so `restore-mtimes.sh` sets old times and then touches only
+  the files that changed since the cached commit. Self-hosted runners keep their workspace, so checkout uses
+  `clean: false`. **Unverified: compare the editor build step's time on the second push with the first.** What the cache
+  cannot fix is the engine image pull (minutes, every run); the runbook's custom runner image with the engines
+  pre-pulled does.

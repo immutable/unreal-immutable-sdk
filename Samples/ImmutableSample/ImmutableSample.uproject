@@ -11,6 +11,7 @@
 		}
 	],
 	"Plugins": [
+		{ "Name": "ImmutableCommon", "Enabled": true },
 		{ "Name": "ImmutableAudience", "Enabled": true },
 		{ "Name": "ImmutableAuth", "Enabled": true },
 		{ "Name": "ImmutableWallet", "Enabled": true }
