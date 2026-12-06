@@ -106,6 +106,6 @@ The design follows Sentry's Unreal SDK (`getsentry/sentry-unreal`, read December
   engine version and a hash of the sources, falling back to the newest cache for that engine. UnrealBuildTool rebuilds
   by file time, and a fresh checkout makes every file new, so `restore-mtimes.sh` sets old times and then touches only
   the files that changed since the cached commit. Self-hosted runners keep their workspace, so checkout uses
-  `clean: false`. **Unverified: compare the editor build step's time on the second push with the first.** What the cache
+  `clean: false`. **Measured (one source file changed): the editor and Shipping builds went from about 70 s and 64 s to 5 s and 10 s on 5.5, and from 48 s and 44 s to 9 s and 15 s on 5.8.** The whole job barely moves (about 5 to 10 minutes), because the time is the engine image pull and the engine start-up, not compiling. A `workflow_dispatch` run cannot see the pull request's cache (different scope). What the cache
   cannot fix is the engine image pull (minutes, every run); the runbook's custom runner image with the engines
   pre-pulled does.
