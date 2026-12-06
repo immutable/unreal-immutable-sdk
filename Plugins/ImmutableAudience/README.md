@@ -94,6 +94,9 @@ same data as the Unity SDK, with the same consent rules:
 | `gaid`, `gaid_limit_ad_tracking` on `game_launch` (Android) | no | no | yes, from the second launch |
 | `install_referrer_received` (Android), once per install | no | no | yes, usually from the second launch |
 | `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
+| SKAdNetwork conversion value, `UpdateSkanConversionValue` (iOS) | no | yes | yes |
+
+`UpdateSkanConversionValue(Fine, Coarse, bLockWindow)` sends a SKAdNetwork conversion value (fine 0-63; Apple accepts only a higher one than the last in a postback window). Coarse (Low, Medium, High) and the window lock need iOS 16.1+; older systems get the fine value only, and locking needs a coarse value. What a value means is yours to define with your ad networks: the SDK passes it on and sends no event for it. It needs no identifier, so it works at Anonymous and Full, and does nothing at None, off iOS, or with attribution off. Registration at first launch (fine 0) is unchanged. Not compiled on iOS yet.
 
 Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
 `NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the

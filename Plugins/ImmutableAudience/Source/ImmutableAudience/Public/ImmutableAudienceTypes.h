@@ -12,6 +12,15 @@ enum class EImmutableConsentLevel : uint8
 };
 
 UENUM(BlueprintType)
+enum class EImmutableSkanCoarseValue : uint8
+{
+	None UMETA(ToolTip = "Send the fine value alone."),
+	Low,
+	Medium,
+	High
+};
+
+UENUM(BlueprintType)
 enum class EImmutableIdentityType : uint8
 {
 	Passport,

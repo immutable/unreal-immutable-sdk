@@ -123,6 +123,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
 	FImmutableAudienceOnTrackingPrompt OnTrackingPromptResult;
 
+	/** iOS: sends a SKAdNetwork conversion value (FineValue 0-63; Apple only accepts a higher value than the last one in a postback window). CoarseValue and bLockWindow need iOS 16.1+ (older systems send the fine value); locking the window needs a coarse value. Works at Anonymous and Full consent, does nothing at None, with attribution off, or off iOS. Returns false for an out-of-range value. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue = EImmutableSkanCoarseValue::None, bool bLockWindow = false);
+
 	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void NotifyTrackingAuthorizationChanged();

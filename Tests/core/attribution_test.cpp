@@ -20,6 +20,9 @@ struct FakeProvider : IAttributionProvider {
   std::optional<GaidInfo> CachedGaid() override { ++gaid_calls; return gaid; }
   std::optional<std::string> InstallReferrer() override { ++referrer_calls; return referrer; }
   bool RegisterSkan() override { ++skan_calls; return skan_ok; }
+  struct SkanUpdate { int fine; SkanCoarse coarse; bool lock; };
+  std::vector<SkanUpdate> skan_updates;
+  bool UpdateSkan(int fine, SkanCoarse coarse, bool lock) override { skan_updates.push_back({fine, coarse, lock}); return true; }
   void ClearAdIds() override { ++clears; }
 };
 
@@ -171,4 +174,21 @@ TEST(client_merges_attribution_into_game_launch_only_when_enabled) {
     CHECK_EQ(saw, enabled);
     if (!enabled) CHECK_EQ(p.skan_calls, 0);
   }
+}
+
+TEST(skan_update_follows_consent_and_validates_its_arguments) {
+  FakeFiles files;
+  FakeProvider p;
+  Attribution a(files, p);
+  CHECK_TRUE(a.UpdateSkan(ConsentLevel::kNone, 10, SkanCoarse::kNone, false).ok);
+  CHECK_EQ(p.skan_updates.size(), std::size_t(0));  // nothing at None
+  CHECK_TRUE(a.UpdateSkan(ConsentLevel::kAnonymous, 10, SkanCoarse::kHigh, true).ok);  // no identifier involved
+  CHECK_TRUE(a.UpdateSkan(ConsentLevel::kFull, 63, SkanCoarse::kNone, false).ok);
+  CHECK_EQ(p.skan_updates.size(), std::size_t(2));
+  CHECK_EQ(p.skan_updates[0].fine, 10);
+  CHECK_TRUE(p.skan_updates[0].coarse == SkanCoarse::kHigh && p.skan_updates[0].lock);
+  CHECK_TRUE(!a.UpdateSkan(ConsentLevel::kFull, 64, SkanCoarse::kNone, false).ok);
+  CHECK_TRUE(!a.UpdateSkan(ConsentLevel::kFull, -1, SkanCoarse::kNone, false).ok);
+  CHECK_TRUE(!a.UpdateSkan(ConsentLevel::kFull, 5, SkanCoarse::kNone, true).ok);  // a lock needs a coarse value
+  CHECK_EQ(p.skan_updates.size(), std::size_t(2));  // rejected values never reach the platform
 }

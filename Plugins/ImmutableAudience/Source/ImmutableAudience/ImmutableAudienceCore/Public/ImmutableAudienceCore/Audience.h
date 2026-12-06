@@ -66,6 +66,8 @@ class Client {
   Result TrackDeepLink(const std::string& url);
   // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
   void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
+  // iOS: sends a SKAdNetwork conversion value. A no-op without attribution; see Attribution::UpdateSkan.
+  Result UpdateSkanConversionValue(int fine, SkanCoarse coarse = SkanCoarse::kNone, bool lock_window = false);
 
   // Sends everything queued, then calls done (also when offline or backing off).
   void Flush(std::function<void()> done = nullptr);

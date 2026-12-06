@@ -86,6 +86,13 @@ std::optional<Value> Attribution::TrackingChange(ConsentLevel consent, std::opti
   return props;
 }
 
+Result Attribution::UpdateSkan(ConsentLevel consent, int fine, SkanCoarse coarse, bool lock_window) {
+  if (fine < 0 || fine > 63) return Result::Fail("SKAdNetwork conversion value must be 0 to 63");
+  if (lock_window && coarse == SkanCoarse::kNone) return Result::Fail("locking the SKAdNetwork window needs a coarse value");
+  if (CanTrack(consent)) p_.UpdateSkan(fine, coarse, lock_window);
+  return Result::Ok();
+}
+
 void Attribution::OnConsentChanged(ConsentLevel level) {
   if (level != ConsentLevel::kFull) p_.ClearAdIds();
   // ATT status is state, not an identifier: kept until None. The referrer-sent marker is kept so the

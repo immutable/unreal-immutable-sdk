@@ -491,6 +491,19 @@ bool UImmutableAudienceSubsystem::HandleDeepLink(const FString& Url)
 	return Impl.IsValid() && Report(Impl->Client.TrackDeepLink(ToStd(Url)), TEXT("HandleDeepLink"));
 }
 
+bool UImmutableAudienceSubsystem::UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue, bool bLockWindow)
+{
+	core::SkanCoarse Coarse = core::SkanCoarse::kNone;
+	switch (CoarseValue)
+	{
+	case EImmutableSkanCoarseValue::Low: Coarse = core::SkanCoarse::kLow; break;
+	case EImmutableSkanCoarseValue::Medium: Coarse = core::SkanCoarse::kMedium; break;
+	case EImmutableSkanCoarseValue::High: Coarse = core::SkanCoarse::kHigh; break;
+	default: break;
+	}
+	return Impl.IsValid() && Report(Impl->Client.UpdateSkanConversionValue(FineValue, Coarse, bLockWindow), TEXT("UpdateSkanConversionValue"));
+}
+
 void UImmutableAudienceSubsystem::NotifyTrackingAuthorizationChanged()
 {
 	if (Impl.IsValid())

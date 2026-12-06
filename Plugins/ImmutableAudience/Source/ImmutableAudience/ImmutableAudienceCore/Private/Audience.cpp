@@ -153,6 +153,11 @@ void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
   }
 }
 
+Result Client::UpdateSkanConversionValue(int fine, SkanCoarse coarse, bool lock_window) {
+  if (!initialized_ || !attribution_) return Result::Ok();
+  return attribution_->UpdateSkan(consent_, fine, coarse, lock_window);
+}
+
 std::string Client::PurchaseAccountId() { return AnonymousId(); }
 
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
