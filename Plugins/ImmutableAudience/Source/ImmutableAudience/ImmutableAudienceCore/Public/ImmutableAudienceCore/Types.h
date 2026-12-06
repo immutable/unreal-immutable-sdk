@@ -41,6 +41,21 @@ struct Result {
   static Result Fail(std::string m) { return {false, std::move(m)}; }
 };
 
+// SKAdNetwork 4 coarse conversion value (iOS 16.1+). kNone sends the fine value alone.
+enum class SkanCoarse { kNone, kLow, kMedium, kHigh };
+
+// "When this event is tracked, send this SKAdNetwork conversion value." min_value > 0 also needs the event's "value"
+// property (a number or numeric string) to be at least that, so revenue buckets work for a single-currency game.
+struct SkanRule {
+  std::string event;
+  int fine = 0;  // 0-63
+  SkanCoarse coarse = SkanCoarse::kNone;
+  bool lock_window = false;  // needs a coarse value
+  double min_value = 0;
+};
+
+enum class PushProvider { kApns, kFcm };
+
 struct Config {
   std::string publishable_key;       // required
   std::string base_url;              // empty = production
@@ -64,6 +79,12 @@ struct Config {
   class IAttributionProvider* attribution = nullptr;
   // iOS: hold game_launch up to this long while the ATT prompt is unanswered, so it can carry the answer. 0 = send at once.
   double att_wait_seconds = 0;
+  // Events never sent (by name), for example a noisy one. Remote config can add to this.
+  std::vector<std::string> blocked_events;
+  // iOS conversion values driven by the events the game tracks (see SkanRule). Remote config can replace them.
+  std::vector<SkanRule> skan_rules;
+  // Ask the backend for a restrictive config at start (see ApplyRemoteConfig). Off: the endpoint is only proposed.
+  bool fetch_remote_config = false;
   bool autocapture_first_launch = true;
   bool autocapture_app_updated = true;
   std::function<void(const AudienceError&)> on_error;

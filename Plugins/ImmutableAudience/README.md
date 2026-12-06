@@ -121,6 +121,13 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
 
+## Push, rules, remote config, status
+
+- **Push.** `RegisterPushToken(token, Apns|Fcm)` sends `push_token_registered` once per token, at Full consent only (the token is dropped below Full and sent again when consent returns). `SetPushPermission(bool)` sends `push_permission_changed` the first time and when the answer changes, at Anonymous and above. The SDK does not talk to APNs or FCM; pass in what your push plugin gives you. A push that opens the app is attributed through `HandleDeepLink` (UTM parameters), with no extra API. If you send a token, declare it in your Play data-safety form (device or other IDs) and your iOS privacy manifest.
+- **Settings, not code.** `BlockedEvents` silences events by name. `SkanRules` maps tracked events to SKAdNetwork conversion values (optionally only when the event's `value` property is at least `MinValue`), so the mapping lives in settings. Invalid rules are dropped and reported by the status warnings.
+- **Remote config (PROPOSED, off by default).** `bFetchRemoteConfig` does a GET of `/v1/audience/config` at start. That endpoint is not live yet. The reply can only restrict: `{"enabled":bool,"flushIntervalSeconds":int,"blockedEvents":[..],"skanRules":[{"event","fine","coarse","lockWindow","minValue"}]}`. It can switch tracking off, block events, slow the flush (never faster) and set SKAN rules; it cannot add tracking or raise consent. A failed fetch changes nothing.
+- **Status.** `GetStatus()` returns consent, queue size, pending consent syncs, whether remote config switched it off, and plain-words setup warnings (missing key, non-https base URL, Full as default consent, attribution on with no provider, bad SKAN rules). The warnings are also logged at Init.
+
 ## Behaviour to know
 
 - Events are buffered, written to `Saved/imtbl_audience/queue/`, and sent every 5 seconds

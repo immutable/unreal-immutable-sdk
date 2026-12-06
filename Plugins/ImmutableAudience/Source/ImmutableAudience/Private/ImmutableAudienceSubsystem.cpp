@@ -63,6 +63,17 @@ EImmutableConsentLevel FromCore(core::ConsentLevel L)
 	}
 }
 
+core::SkanCoarse ToCore(EImmutableSkanCoarseValue C)
+{
+	switch (C)
+	{
+	case EImmutableSkanCoarseValue::Low: return core::SkanCoarse::kLow;
+	case EImmutableSkanCoarseValue::Medium: return core::SkanCoarse::kMedium;
+	case EImmutableSkanCoarseValue::High: return core::SkanCoarse::kHigh;
+	default: return core::SkanCoarse::kNone;
+	}
+}
+
 core::IdentityType ToCore(EImmutableIdentityType T)
 {
 	switch (T)
@@ -259,6 +270,16 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Config.attribution = Impl->Attribution.get();
 		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
+
+	for (const FString& Name : Settings->BlockedEvents)
+	{
+		Config.blocked_events.push_back(ToStd(Name));
+	}
+	for (const FImmutableSkanRule& R : Settings->SkanRules)
+	{
+		Config.skan_rules.push_back({ToStd(R.EventName), R.FineValue, ToCore(R.CoarseValue), R.bLockWindow, R.MinValue});
+	}
+	Config.fetch_remote_config = Settings->bFetchRemoteConfig;
 
 	// Mirrors the Unity SDK's launch properties and message context. PENDING BACKEND CONFIRMATION: "engine_version".
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
@@ -493,15 +514,37 @@ bool UImmutableAudienceSubsystem::HandleDeepLink(const FString& Url)
 
 bool UImmutableAudienceSubsystem::UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue, bool bLockWindow)
 {
-	core::SkanCoarse Coarse = core::SkanCoarse::kNone;
-	switch (CoarseValue)
+	return Impl.IsValid() && Report(Impl->Client.UpdateSkanConversionValue(FineValue, ToCore(CoarseValue), bLockWindow), TEXT("UpdateSkanConversionValue"));
+}
+
+bool UImmutableAudienceSubsystem::RegisterPushToken(const FString& Token, EImmutablePushProvider Provider)
+{
+	const core::PushProvider P = Provider == EImmutablePushProvider::Fcm ? core::PushProvider::kFcm : core::PushProvider::kApns;
+	return Impl.IsValid() && Report(Impl->Client.RegisterPushToken(ToStd(Token), P), TEXT("RegisterPushToken"));
+}
+
+bool UImmutableAudienceSubsystem::SetPushPermission(bool bGranted)
+{
+	return Impl.IsValid() && Report(Impl->Client.SetPushPermission(bGranted), TEXT("SetPushPermission"));
+}
+
+FImmutableAudienceStatus UImmutableAudienceSubsystem::GetStatus() const
+{
+	FImmutableAudienceStatus Out;
+	if (Impl.IsValid())
 	{
-	case EImmutableSkanCoarseValue::Low: Coarse = core::SkanCoarse::kLow; break;
-	case EImmutableSkanCoarseValue::Medium: Coarse = core::SkanCoarse::kMedium; break;
-	case EImmutableSkanCoarseValue::High: Coarse = core::SkanCoarse::kHigh; break;
-	default: break;
+		const core::Client::Status S = Impl->Client.GetStatus();
+		Out.bInitialized = S.initialized;
+		Out.Consent = FromCore(S.consent);
+		Out.QueuedOnDisk = static_cast<int32>(S.queued_on_disk);
+		Out.ConsentSyncsPending = static_cast<int32>(S.consent_syncs_pending);
+		Out.bEnabled = S.enabled;
+		for (const std::string& W : S.warnings)
+		{
+			Out.Warnings.Add(FromStd(W));
+		}
 	}
-	return Impl.IsValid() && Report(Impl->Client.UpdateSkanConversionValue(FineValue, Coarse, bLockWindow), TEXT("UpdateSkanConversionValue"));
+	return Out;
 }
 
 void UImmutableAudienceSubsystem::NotifyTrackingAuthorizationChanged()

@@ -15,6 +15,8 @@ inline constexpr const char* kRootDir = "imtbl_audience";
 inline constexpr const char* kConsentFile = "imtbl_audience/consent";
 inline constexpr const char* kIdentityFile = "imtbl_audience/identity";
 inline constexpr const char* kAppVersionFile = "imtbl_audience/app_version";
+inline constexpr const char* kPushTokenFile = "imtbl_audience/push_token";
+inline constexpr const char* kPushPermissionFile = "imtbl_audience/push_permission";
 inline constexpr const char* kQueueDir = "imtbl_audience/queue";
 inline constexpr const char* kConsentSyncDir = "imtbl_audience/consent_sync";
 

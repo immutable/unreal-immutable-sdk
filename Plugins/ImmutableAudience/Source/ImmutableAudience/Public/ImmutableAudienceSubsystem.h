@@ -127,6 +127,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue = EImmutableSkanCoarseValue::None, bool bLockWindow = false);
 
+	/** Sends push_token_registered once per token (APNs/FCM device token from your push plugin). Full consent only; the token is dropped when consent falls below Full. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool RegisterPushToken(const FString& Token, EImmutablePushProvider Provider);
+
+	/** Tell the SDK whether the player allowed notifications. Sends push_permission_changed the first time and when it changes. Anonymous and Full consent. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	bool SetPushPermission(bool bGranted);
+
+	/** Consent, queue and setup warnings, for a debug screen. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	FImmutableAudienceStatus GetStatus() const;
+
 	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void NotifyTrackingAuthorizationChanged();
