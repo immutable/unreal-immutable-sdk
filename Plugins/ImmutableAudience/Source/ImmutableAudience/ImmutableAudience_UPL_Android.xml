@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreal Plugin Language: Android advertising ID and Play Install Referrer for Audience attribution.
+     Only active when "Enable Mobile Attribution" is on in Project Settings > Immutable Audience, so a game that
+     does not use it carries neither the dependencies nor the AD_ID permission. Never built in an engine yet. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <init>
+    <setBoolFromProperty result="Enabled" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bEnableMobileAttribution" default="false"/>
+    <setBoolFromProperty result="CaptureLinks" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bCaptureDeepLinks" default="false"/>
+  </init>
+
+  <prebuildCopies>
+    <if condition="Enabled">
+      <true>
+        <copyDir src="$S(PluginDir)/Private/Android/Java" dst="$S(BuildDir)/src/com/immutable/audience"/>
+      </true>
+    </if>
+  </prebuildCopies>
+
+  <buildGradleAdditions>
+    <if condition="Enabled">
+      <true>
+        <insert>
+          dependencies {
+            implementation 'com.android.installreferrer:installreferrer:2.2'
+            implementation 'com.google.android.gms:play-services-ads-identifier:18.3.0'
+          }
+        </insert>
+      </true>
+    </if>
+  </buildGradleAdditions>
+
+  <proguardAdditions>
+    <if condition="Enabled">
+      <true>
+        <insert>
+          -keep class com.immutable.audience.** { *; }
+        </insert>
+      </true>
+    </if>
+  </proguardAdditions>
+
+  <androidManifestUpdates>
+    <if condition="Enabled">
+      <true>
+        <!-- Needed on Android 13+ to read the advertising ID. -->
+        <addPermission android:name="com.google.android.gms.permission.AD_ID"/>
+      </true>
+    </if>
+  </androidManifestUpdates>
+
+  <!-- Deep-link capture: reads the launch intent's data in onCreate, onResume and onNewIntent and passes a changed URL
+       to C++. The engine's onNewIntent calls setIntent first, so getIntent() already holds the warm link. The
+       onNewIntent hook (gameActivityOnNewIntentAdditions) was confirmed in the 5.8.4 GameActivity.java.template only;
+       an engine without it ignores the section and falls back to onResume. Never built in an engine. -->
+  <gameActivityClassAdditions>
+    <if condition="CaptureLinks">
+      <true>
+        <insert>
+          public static native void audienceDeepLink(String url);
+          private String audienceLastLink = null;
+          private void audienceCheckIntent() {
+            try {
+              android.content.Intent i = getIntent();
+              android.net.Uri d = (i == null) ? null : i.getData();
+              if (d != null) {
+                String s = d.toString();
+                if (!s.equals(audienceLastLink)) {
+                  audienceLastLink = s;
+                  audienceDeepLink(s);
+                }
+              }
+            } catch (Throwable ignored) {
+              // The native library may not be loaded yet; the link is then dropped, never a crash.
+            }
+          }
+        </insert>
+      </true>
+    </if>
+  </gameActivityClassAdditions>
+
+  <gameActivityOnCreateAdditions>
+    <if condition="CaptureLinks">
+      <true>
+        <insert>
+          audienceCheckIntent();
+        </insert>
+      </true>
+    </if>
+  </gameActivityOnCreateAdditions>
+
+  <gameActivityOnResumeAdditions>
+    <if condition="CaptureLinks">
+      <true>
+        <insert>
+          audienceCheckIntent();
+        </insert>
+      </true>
+    </if>
+  </gameActivityOnResumeAdditions>
+
+  <gameActivityOnNewIntentAdditions>
+    <if condition="CaptureLinks">
+      <true>
+        <insert>
+          audienceCheckIntent();
+        </insert>
+      </true>
+    </if>
+  </gameActivityOnNewIntentAdditions>
+</root>
