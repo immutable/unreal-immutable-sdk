@@ -42,9 +42,6 @@ class Client {
   bool initialized() const { return initialized_; }
   ConsentLevel consent() const { return consent_; }
   std::string AnonymousId();  // empty at consent None
-  // The ID to hand to the store as the buyer's account token (Apple appAccountToken, Google
-  // obfuscatedExternalAccountId) so the backend can join store notifications to this player. Empty at None.
-  std::string PurchaseAccountId();
   std::string SessionId() const { return session_ ? session_->id() : std::string(); }
 
   // Validation errors are returned, never thrown. Before Init, or below the needed
@@ -66,17 +63,6 @@ class Client {
   Result TrackDeepLink(const std::string& url);
   // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
   void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
-  // Engage: hand the push token to the backend (Full consent: it is a way to reach one player). The game or its push
-  // plugin supplies it; the SDK never fetches one. Sent as push_token_registered, once per distinct token.
-  Result RegisterPushToken(const std::string& token, PushProvider provider);
-  // Engage: the player's notification permission (Anonymous and Full). Sent as push_permission_changed the first time
-  // and whenever it changes.
-  Result SetPushPermission(bool granted);
-  // A backend config, restrictive only: it can block events, switch collection off, slow the flush and set SKAdNetwork
-  // rules, never switch anything on. Values are clamped. Fetched at start when Config::fetch_remote_config is on.
-  // Shape: {"enabled":bool,"flushIntervalSeconds":int,"blockedEvents":[name],
-  //         "skanRules":[{"event":name,"fine":0-63,"coarse":"low|medium|high","lockWindow":bool,"minValue":number}]}
-  Result ApplyRemoteConfig(const std::string& json);
   // Settings that look wrong or have no effect; also logged at Init. For setup checks and for agents.
   static std::vector<std::string> Diagnose(const Config& config);
   struct Status {
@@ -84,7 +70,6 @@ class Client {
     ConsentLevel consent = ConsentLevel::kNone;
     std::size_t queued_on_disk = 0;
     std::size_t consent_syncs_pending = 0;
-    bool enabled = true;  // false after a remote kill switch
     std::vector<std::string> warnings;  // Diagnose output from Init
   };
   Status GetStatus();
@@ -130,8 +115,6 @@ class Client {
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
   void TickConsentSync();
   void SendConsentSync(const std::shared_ptr<ConsentSync>& sync);
-  void FetchRemoteConfig();
-  bool IsBlocked(const std::string& name) const;
   std::unique_ptr<Session> MakeSession();
 
   Deps d_;
@@ -152,8 +135,6 @@ class Client {
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;
-  bool enabled_ = true;                     // remote kill switch
-  std::vector<std::string> remote_blocked_;  // blocked_events from remote config
   std::vector<std::string> warnings_;
 
   std::vector<std::pair<std::string, Value>> pending_autocapture_;

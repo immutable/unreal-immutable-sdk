@@ -8,7 +8,6 @@
 //   - below Full the provider is never asked for an advertising ID.
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "ImmutableAudienceCore/Ports.h"
 #include "ImmutableAudienceCore/Types.h"
@@ -61,16 +60,10 @@ class Attribution {
   // Updates the SKAdNetwork conversion value. Like registration it needs no identifier, so it works at Anonymous and
   // Full and does nothing at None. Rejects a fine value outside 0-63 and a window lock without a coarse value.
   Result UpdateSkan(ConsentLevel consent, int fine, SkanCoarse coarse, bool lock_window);
-  // Rules that fire UpdateSkan from tracked events. Invalid ones (fine outside 0-63, a lock without a coarse value)
-  // are dropped; returns how many were.
-  std::size_t SetSkanRules(std::vector<SkanRule> rules);
-  // Called for every event that is queued.
-  void OnEvent(ConsentLevel consent, const std::string& name, const Value& props);
 
  private:
   IFileStore& files_;
   IAttributionProvider& p_;
-  std::vector<SkanRule> rules_;
 };
 
 }  // namespace imtbl::audience

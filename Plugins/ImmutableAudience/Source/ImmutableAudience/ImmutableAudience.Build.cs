@@ -33,7 +33,6 @@ public class ImmutableAudience : ModuleRules
 		{
 			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
 			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
-			PrivateDependencyModuleNames.Add("Launch");  // FIOSCoreDelegates::OnOpenURL (deep-link capture)
 
 			// Privacy manifest. Two variants, as in the Unity SDK: the attribution one (IDFA, tracking domain) when the
 			// project turns Enable Mobile Attribution on, the base one otherwise. Both files are named

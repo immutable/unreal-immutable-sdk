@@ -65,21 +65,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId);
 
-	/**
-	 * Purchase with store proof for server-side revenue validation. Store is "apple", "google", "steam" or "epic".
-	 * OriginalTransactionId and PurchaseToken are sent at Full consent only. Field names are pending backend confirmation.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
-	bool TrackPurchaseWithProof(const FString& Currency, const FString& Value, const FString& Store, const FString& ProductId, const FString& TransactionId, const FString& OriginalTransactionId, const FString& PurchaseToken, const FString& Environment);
-
-	/**
-	 * Pass this to the store when starting a purchase (Apple appAccountToken must be a UUID: use it as is, Google
-	 * obfuscatedExternalAccountId takes any string up to 64 characters) so the backend can match store notifications
-	 * to this player. Empty at consent None.
-	 */
-	UFUNCTION(BlueprintPure, Category = "Immutable|Audience|Events")
-	FString GetPurchaseAccountId() const;
-
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec);
 
@@ -126,14 +111,6 @@ public:
 	/** iOS: sends a SKAdNetwork conversion value (FineValue 0-63; Apple only accepts a higher value than the last one in a postback window). CoarseValue and bLockWindow need iOS 16.1+ (older systems send the fine value); locking the window needs a coarse value. Works at Anonymous and Full consent, does nothing at None, with attribution off, or off iOS. Returns false for an out-of-range value. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue = EImmutableSkanCoarseValue::None, bool bLockWindow = false);
-
-	/** Sends push_token_registered once per token (APNs/FCM device token from your push plugin). Full consent only; the token is dropped when consent falls below Full. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool RegisterPushToken(const FString& Token, EImmutablePushProvider Provider);
-
-	/** Tell the SDK whether the player allowed notifications. Sends push_permission_changed the first time and when it changes. Anonymous and Full consent. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool SetPushPermission(bool bGranted);
 
 	/** Consent, queue and setup warnings, for a debug screen. */
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")

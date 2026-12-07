@@ -1,7 +1,5 @@
 #include "ImmutableAudienceCore/DeepLink.h"
 
-#include <cctype>
-#include <cstring>
 
 namespace imtbl::audience {
 namespace {
@@ -68,30 +66,6 @@ std::optional<Value> DeepLinkProperties(const std::string& url, ConsentLevel con
   }
   if (!any) return std::nullopt;
   return props;
-}
-
-std::string LaunchArgsAsUrl(const std::vector<std::string>& args) {
-  static const char* kHex = "0123456789ABCDEF";
-  std::string query;
-  for (const std::string& raw : args) {
-    const std::size_t start = raw.find_first_not_of('-');
-    const std::size_t eq = raw.find('=');
-    if (start == std::string::npos || eq == std::string::npos || eq <= start || eq + 1 >= raw.size()) continue;
-    const std::string key = raw.substr(start, eq - start);
-    if (!In(key, kUtm, sizeof(kUtm) / sizeof(kUtm[0])) && !In(key, kClickIds, sizeof(kClickIds) / sizeof(kClickIds[0]))) continue;
-    std::string value;
-    for (unsigned char c : raw.substr(eq + 1)) {
-      if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-        value += static_cast<char>(c);
-      } else {
-        value += '%';
-        value += kHex[c >> 4];
-        value += kHex[c & 15];
-      }
-    }
-    query += (query.empty() ? "" : "&") + key + "=" + value;
-  }
-  return query.empty() ? std::string() : "launch://args?" + query;
 }
 
 }  // namespace imtbl::audience

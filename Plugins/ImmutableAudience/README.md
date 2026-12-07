@@ -90,6 +90,7 @@ nothing else; it is deleted on success, and dropped after 30 days. Network error
 while the app runs (Retry-After if given, else 1 s doubling to 5 min, +-25%) and again at the next launch; other 4xx
 are reported on `OnError` and dropped. `EraseAndStop` still deletes the identifiers and every queued event; the
 pending consent request is the one thing it leaves, on purpose.
+
 Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send the
 same data as the Unity SDK, with the same consent rules:
 
@@ -102,22 +103,18 @@ same data as the Unity SDK, with the same consent rules:
 | `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
 | SKAdNetwork conversion value, `UpdateSkanConversionValue` (iOS) | no | yes | yes |
 
-`UpdateSkanConversionValue(Fine, Coarse, bLockWindow)` sends a SKAdNetwork conversion value (fine 0-63; Apple accepts only a higher one than the last in a postback window). Coarse (Low, Medium, High) and the window lock need iOS 16.1+; older systems get the fine value only, and locking needs a coarse value. What a value means is yours to define with your ad networks: the SDK passes it on and sends no event for it. It needs no identifier, so it works at Anonymous and Full, and does nothing at None, off iOS, or with attribution off. Registration at first launch (fine 0) is unchanged. Not compiled on iOS yet.
+`UpdateSkanConversionValue(Fine, Coarse, bLockWindow)` sends a SKAdNetwork conversion value (fine 0-63; Apple accepts only a higher one than the last in a postback window). Coarse (Low, Medium, High) and the window lock need iOS 16.1+; older systems get the fine value only, and locking needs a coarse value. What a value means is yours to define with your ad networks: the SDK passes it on and sends no event for it. It needs no identifier, so it works at Anonymous and Full, and does nothing at None, off iOS, or with attribution off. Registration at first launch (fine 0) is unchanged. Not compiled for iOS or run on a real iPhone yet.
 
 Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
 `NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
 Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
 the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
-(no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: with `Capture Deep Links` on, desktop launch arguments such as `-utm_source=newsletter` are read (allow-listed names only, every other argument is dropped) and sent as `deep_link_opened`; and on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values, pending backend confirmation). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
-
-## Revenue validation
-
-`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, start with `TrackPurchaseWithProof`, which sends the store's transaction ID or token for the backend to check with the store (Steam and Epic can only do this). Later, a game can also call `GetPurchaseAccountId` and pass the result to the store as the buyer's account token, so the backend can join App Store and Google Play server notifications to the player. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
+(no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values, pending backend confirmation). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
 
 ## Delete my data, deep links
 
 - `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
-- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives, or turn on `Capture Deep Links` (off by default): it forwards a command-line URL (desktop protocol handlers, cold start only), iOS open-URL events, and on Android the launch intent through an injected `GameActivity` hook. On Android, warm links are read in `onResume` and, through the `gameActivityOnNewIntentAdditions` UPL hook, in `onNewIntent`. That hook is confirmed in the Unreal 5.8.4 `GameActivity.java.template` only; where an engine lacks it the section is ignored and the `onResume` read, which sees the engine's `setIntent`, still catches most warm links. On iOS versions that use the scene lifecycle warm links may not reach the engine delegate. None of this has been compiled in an engine. Your app must register its own URL scheme. The event name is pending backend confirmation.
+- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. None of this has been compiled in an engine. Your app must register its own URL scheme. The event name is pending backend confirmation.
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
@@ -127,12 +124,9 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
 
-## Push, rules, remote config, status
+## Status
 
-- **Push.** `RegisterPushToken(token, Apns|Fcm)` sends `push_token_registered` once per token, at Full consent only (the token is dropped below Full and sent again when consent returns). `SetPushPermission(bool)` sends `push_permission_changed` the first time and when the answer changes, at Anonymous and above. The SDK does not talk to APNs or FCM; pass in what your push plugin gives you. A push that opens the app is attributed through `HandleDeepLink` (UTM parameters), with no extra API. If you send a token, declare it in your Play data-safety form (device or other IDs) and your iOS privacy manifest.
-- **Settings, not code.** `BlockedEvents` silences events by name. `SkanRules` maps tracked events to SKAdNetwork conversion values (optionally only when the event's `value` property is at least `MinValue`), so the mapping lives in settings. Invalid rules are dropped and reported by the status warnings.
-- **Remote config (PROPOSED, off by default).** `bFetchRemoteConfig` does a GET of `/v1/audience/config` at start. That endpoint is not live yet. The reply can only restrict: `{"enabled":bool,"flushIntervalSeconds":int,"blockedEvents":[..],"skanRules":[{"event","fine","coarse","lockWindow","minValue"}]}`. It can switch tracking off, block events, slow the flush (never faster) and set SKAN rules; it cannot add tracking or raise consent. A failed fetch changes nothing.
-- **Status.** `GetStatus()` returns consent, queue size, pending consent syncs, whether remote config switched it off, and plain-words setup warnings (missing key, non-https base URL, Full as default consent, attribution on with no provider, bad SKAN rules). The warnings are also logged at Init.
+`GetStatus()` returns consent, queue size, pending consent syncs and plain-words setup warnings (missing key, non-https base URL, Full as default consent, flush size above the server's batch limit of 100, attribution on with no provider). The warnings are also logged at Init.
 
 ## Behaviour to know
 
@@ -201,9 +195,9 @@ with your legal team.
 | Device or other IDs: Android advertising ID | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Adds the `AD_ID` permission; read only at Full |
 | Device or other IDs: Play install referrer | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Once per install |
 | User IDs: the ID you pass to `Identify` | Only if you call it, consent Full | No | Analytics | |
-| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | Deep-link capture sends allow-listed campaign parameters only, never the URL |
+| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | `HandleDeepLink` sends allow-listed campaign parameters only, never the URL |
 | App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
-| Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | Store proof IDs at Full only |
+| Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | |
 
 Data is encrypted in transit (HTTPS). The player can ask for deletion with `EraseAndStop`; say how in the form.
 
