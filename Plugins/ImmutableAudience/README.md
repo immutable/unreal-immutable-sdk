@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Supports Unreal Engine 5.5 to 5.8 (never compiled in an engine yet). Dependency versions: [docs/supported-versions.md](../../docs/supported-versions.md).
+Written for Unreal Engine 5.5 to 5.8. This repository does not build or test the plugin in CI yet.
 
 > **Status:** alpha. APIs and behaviour may change between releases.
 
@@ -9,8 +9,14 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency.
 
 ## Install
 
-Copy `Plugins/ImmutableAudience` into your project's `Plugins/` folder (or use a release ZIP),
-then enable **Immutable Audience** in Edit > Plugins. A C++ project is not required.
+Audience needs the `ImmutableCommon` plugin, so install both folders:
+
+1. Copy `Plugins/ImmutableAudience` and `Plugins/ImmutableCommon` from this repository into your game's `Plugins/` folder,
+   side by side. Without Common the plugin will not load.
+2. Open your project and enable **Immutable Audience** in Edit > Plugins.
+
+The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain
+(Visual Studio on Windows, Xcode on Mac), even for a Blueprint project. There is no release ZIP yet.
 
 ## Set up
 
@@ -106,7 +112,7 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Revenue validation
 
-`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, see [docs/revenue-validation.md](../../docs/revenue-validation.md). In short: start with `TrackPurchaseWithProof`, which sends the store's transaction ID or token for the backend to check with the store (Steam and Epic can only do this). Later, a game can also call `GetPurchaseAccountId` and pass the result to the store as the buyer's account token, so the backend can join App Store and Google Play server notifications to the player. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
+`TrackPurchase` is self-reported and can be forged. For revenue the backend can trust, start with `TrackPurchaseWithProof`, which sends the store's transaction ID or token for the backend to check with the store (Steam and Epic can only do this). Later, a game can also call `GetPurchaseAccountId` and pass the result to the store as the buyer's account token, so the backend can join App Store and Google Play server notifications to the player. The proof IDs are dropped below Full consent. **Every new field name is pending backend confirmation and the backend half does not exist yet.**
 
 ## Delete my data, deep links
 
@@ -155,7 +161,7 @@ replaces `context` members (for example a timezone you prefer). None of this has
 
 ## Dependencies
 
-`ImmutableCommon` (shipped alongside, no API of its own) holds the JSON value the Immutable plugins share. Copy it next to this plugin.
+`ImmutableCommon` holds the JSON value type Audience uses and has no API of its own. Install it next to this plugin (see Install).
 
 `OnlineSubsystem` stays a hard dependency, used only to detect Steam and read the Steam user. Making it optional was
 looked at and left alone: the `.uplugin` `"Optional"` flag does not stop the engine enabling the plugin, and
@@ -205,7 +211,7 @@ Data is encrypted in transit (HTTPS). The player can ask for deletion with `Eras
 
 ```
 Source/ImmutableAudience/                        The module: Build.cs, Unreal glue (subsystem, FHttp / file adapters, settings, device data).
-Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry. Tested without Unreal (see /Tests).
+Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry. Written to run without Unreal; its tests are not in this repository yet.
 Resources/PrivacyManifest/                       The two iOS privacy manifests (see "iOS privacy manifest").
 ```
 

@@ -8,7 +8,7 @@ namespace imtbl::audience {
 inline constexpr const char* kProductionBaseUrl = "https://api.immutable.com";
 inline constexpr const char* kMessagesPath = "/v1/audience/messages";
 inline constexpr const char* kConsentPath = "/v1/audience/tracking-consent";
-inline constexpr const char* kConfigPath = "/v1/audience/config";  // PROPOSED, not live: see docs/audience-roadmap.md
+inline constexpr const char* kConfigPath = "/v1/audience/config";  // PROPOSED, not live
 inline constexpr const char* kPublishableKeyHeader = "x-immutable-publishable-key";
 
 inline constexpr int kDefaultFlushIntervalSeconds = 5;

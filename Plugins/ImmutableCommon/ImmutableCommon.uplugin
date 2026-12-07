@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.1.0",
 	"FriendlyName": "Immutable Common",
-	"Description": "Code shared by the Immutable Auth, Wallet and Audience plugins. Enable it alongside them; it has no API of its own.",
+	"Description": "The JSON value type used by the Immutable Audience plugin. Install it alongside Audience; it has no API of its own.",
 	"Category": "Other",
 	"CreatedBy": "Immutable",
 	"CreatedByURL": "https://www.immutable.com",

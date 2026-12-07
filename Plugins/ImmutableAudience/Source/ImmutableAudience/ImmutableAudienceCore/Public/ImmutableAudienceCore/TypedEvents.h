@@ -40,7 +40,7 @@ struct PurchaseEvent {
   std::string value;     // required, a decimal string such as "9.99"
   std::string item_id, item_name, transaction_id;
   std::optional<int> quantity;
-  // Optional store proof for server-side revenue validation (docs/revenue-validation.md). Field names are
+  // Optional store proof for server-side revenue validation. Field names are
   // pending backend confirmation. `store` must be one of kPurchaseStores; the two proof IDs are sent at Full
   // consent only.
   std::string store, product_id, environment;
