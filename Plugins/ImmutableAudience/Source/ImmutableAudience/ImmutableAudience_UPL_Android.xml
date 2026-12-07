@@ -5,7 +5,6 @@
 <root xmlns:android="http://schemas.android.com/apk/res/android">
   <init>
     <setBoolFromProperty result="Enabled" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bEnableMobileAttribution" default="false"/>
-    <setBoolFromProperty result="CaptureLinks" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bCaptureDeepLinks" default="false"/>
   </init>
 
   <prebuildCopies>
@@ -47,64 +46,4 @@
       </true>
     </if>
   </androidManifestUpdates>
-
-  <!-- Deep-link capture: reads the launch intent's data in onCreate, onResume and onNewIntent and passes a changed URL
-       to C++. The engine's onNewIntent calls setIntent first, so getIntent() already holds the warm link. The
-       onNewIntent hook (gameActivityOnNewIntentAdditions) was confirmed in the 5.8.4 GameActivity.java.template only;
-       an engine without it ignores the section and falls back to onResume. Never built in an engine. -->
-  <gameActivityClassAdditions>
-    <if condition="CaptureLinks">
-      <true>
-        <insert>
-          public static native void audienceDeepLink(String url);
-          private String audienceLastLink = null;
-          private void audienceCheckIntent() {
-            try {
-              android.content.Intent i = getIntent();
-              android.net.Uri d = (i == null) ? null : i.getData();
-              if (d != null) {
-                String s = d.toString();
-                if (!s.equals(audienceLastLink)) {
-                  audienceLastLink = s;
-                  audienceDeepLink(s);
-                }
-              }
-            } catch (Throwable ignored) {
-              // The native library may not be loaded yet; the link is then dropped, never a crash.
-            }
-          }
-        </insert>
-      </true>
-    </if>
-  </gameActivityClassAdditions>
-
-  <gameActivityOnCreateAdditions>
-    <if condition="CaptureLinks">
-      <true>
-        <insert>
-          audienceCheckIntent();
-        </insert>
-      </true>
-    </if>
-  </gameActivityOnCreateAdditions>
-
-  <gameActivityOnResumeAdditions>
-    <if condition="CaptureLinks">
-      <true>
-        <insert>
-          audienceCheckIntent();
-        </insert>
-      </true>
-    </if>
-  </gameActivityOnResumeAdditions>
-
-  <gameActivityOnNewIntentAdditions>
-    <if condition="CaptureLinks">
-      <true>
-        <insert>
-          audienceCheckIntent();
-        </insert>
-      </true>
-    </if>
-  </gameActivityOnNewIntentAdditions>
 </root>

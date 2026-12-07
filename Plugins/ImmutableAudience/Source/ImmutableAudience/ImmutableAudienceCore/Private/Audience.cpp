@@ -100,11 +100,9 @@ Result Client::Init(const Config& config) {
 
   if (config_.enable_mobile_attribution && config_.attribution) {
     attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
-    attribution_->SetSkanRules(config_.skan_rules);
   }
   warnings_ = Diagnose(config_);
   for (const std::string& w : warnings_) Log("setup: " + w);
-  if (config_.fetch_remote_config && CanTrack(consent_)) FetchRemoteConfig();
 
   if (CanTrack(consent_)) {
     if (attribution_ && config_.att_wait_seconds > 0 && config_.attribution->AttStatus() == 0) {
@@ -162,8 +160,6 @@ Result Client::UpdateSkanConversionValue(int fine, SkanCoarse coarse, bool lock_
   return attribution_->UpdateSkan(consent_, fine, coarse, lock_window);
 }
 
-std::string Client::PurchaseAccountId() { return AnonymousId(); }
-
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
 
 void Client::EnqueueMessage(Value msg) {
@@ -177,7 +173,7 @@ void Client::EnqueueMessage(Value msg) {
 
 void Client::EnqueueTrack(const std::string& name, const Value& props, const std::string& session_id,
                           std::optional<std::chrono::system_clock::time_point> ts) {
-  if (!CanTrack(consent_) || IsBlocked(name)) return;
+  if (!CanTrack(consent_)) return;
   Identity who;
   who.anonymous_id = identity_->AnonymousId(consent_);
   who.device_id = identity_->DeviceId(consent_);
@@ -187,7 +183,6 @@ void Client::EnqueueTrack(const std::string& name, const Value& props, const std
   }
   who.session_id = session_id;
   EnqueueMessage(BuildTrack(*env_, name, who, ToString(consent_), props, ts));
-  if (attribution_) attribution_->OnEvent(consent_, name, props);
 }
 
 void Client::TrackOrHold(const std::string& name, const Value& props) {
@@ -216,14 +211,6 @@ Result Client::Track(const std::string& event_name, const Value& properties) {
     if (!missing.empty()) return Result::Fail("'" + event_name + "' is missing required properties: " + missing);
   }
   if (!CanTrack(consent_)) return Result::Ok();
-  if (event_name == "purchase" && !CanIdentify(consent_)) {
-    // Store proof IDs identify a store account: Full consent only.
-    Value stripped = properties;
-    stripped.Erase("purchase_token");
-    stripped.Erase("original_transaction_id");
-    EnqueueTrack(event_name, stripped, SessionId(), std::nullopt);
-    return Result::Ok();
-  }
   EnqueueTrack(event_name, properties, SessionId(), std::nullopt);
   return Result::Ok();
 }
@@ -293,9 +280,6 @@ void Client::SetConsent(ConsentLevel level) {
 
   consent_ = level;
   if (attribution_) attribution_->OnConsentChanged(level);
-  // The token is a way to reach one player: gone below Full (it is sent again if Full returns). The permission is state.
-  if (level != ConsentLevel::kFull) d_.files.Remove(kPushTokenFile);
-  if (level == ConsentLevel::kNone) d_.files.Remove(kPushPermissionFile);
   if (level != ConsentLevel::kFull) {  // a downgrade out of Full drops the user id
     user_id_.clear();
     identity_type_.reset();

@@ -7,7 +7,6 @@
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
-#include "DeepLinkCapture.h"
 #include "DeviceInfo.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -182,7 +181,6 @@ void UImmutableAudienceSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 void UImmutableAudienceSubsystem::Deinitialize()
 {
-	StopDeepLinkCapture();
 	UnbindLifecycle();
 	if (Impl.IsValid())
 	{
@@ -271,16 +269,6 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
 
-	for (const FString& Name : Settings->BlockedEvents)
-	{
-		Config.blocked_events.push_back(ToStd(Name));
-	}
-	for (const FImmutableSkanRule& R : Settings->SkanRules)
-	{
-		Config.skan_rules.push_back({ToStd(R.EventName), R.FineValue, ToCore(R.CoarseValue), R.bLockWindow, R.MinValue});
-	}
-	Config.fetch_remote_config = Settings->bFetchRemoteConfig;
-
 	// Mirrors the Unity SDK's launch properties and message context. PENDING BACKEND CONFIRMATION: "engine_version".
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
 	CollectDeviceContext(Config.context, Config.launch_properties);
@@ -305,16 +293,6 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	if (bOk)
 	{
 		TryIdentifySteamUser();
-		if (Settings->bCaptureDeepLinks)
-		{
-			StartDeepLinkCapture([Weak](const FString& LaunchUrl)
-			{
-				if (UImmutableAudienceSubsystem* Self = Weak.Get())
-				{
-					Self->HandleDeepLink(LaunchUrl);
-				}
-			});
-		}
 	}
 	return bOk;
 }
@@ -368,26 +346,6 @@ bool UImmutableAudienceSubsystem::TrackPurchase(const FString& Currency, const F
 	}
 	core::Event Event;
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchase")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchase"));
-}
-
-bool UImmutableAudienceSubsystem::TrackPurchaseWithProof(const FString& Currency, const FString& Value, const FString& Store, const FString& ProductId, const FString& TransactionId, const FString& OriginalTransactionId, const FString& PurchaseToken, const FString& Environment)
-{
-	core::PurchaseEvent E;
-	E.currency = ToStd(Currency);
-	E.value = ToStd(Value);
-	E.store = ToStd(Store);
-	E.product_id = ToStd(ProductId);
-	E.transaction_id = ToStd(TransactionId);
-	E.original_transaction_id = ToStd(OriginalTransactionId);
-	E.purchase_token = ToStd(PurchaseToken);
-	E.environment = ToStd(Environment);
-	core::Event Event;
-	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchaseWithProof")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchaseWithProof"));
-}
-
-FString UImmutableAudienceSubsystem::GetPurchaseAccountId() const
-{
-	return Impl.IsValid() ? FromStd(Impl->Client.PurchaseAccountId()) : FString();
 }
 
 bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec)
@@ -517,17 +475,6 @@ bool UImmutableAudienceSubsystem::UpdateSkanConversionValue(int32 FineValue, EIm
 	return Impl.IsValid() && Report(Impl->Client.UpdateSkanConversionValue(FineValue, ToCore(CoarseValue), bLockWindow), TEXT("UpdateSkanConversionValue"));
 }
 
-bool UImmutableAudienceSubsystem::RegisterPushToken(const FString& Token, EImmutablePushProvider Provider)
-{
-	const core::PushProvider P = Provider == EImmutablePushProvider::Fcm ? core::PushProvider::kFcm : core::PushProvider::kApns;
-	return Impl.IsValid() && Report(Impl->Client.RegisterPushToken(ToStd(Token), P), TEXT("RegisterPushToken"));
-}
-
-bool UImmutableAudienceSubsystem::SetPushPermission(bool bGranted)
-{
-	return Impl.IsValid() && Report(Impl->Client.SetPushPermission(bGranted), TEXT("SetPushPermission"));
-}
-
 FImmutableAudienceStatus UImmutableAudienceSubsystem::GetStatus() const
 {
 	FImmutableAudienceStatus Out;
@@ -538,7 +485,6 @@ FImmutableAudienceStatus UImmutableAudienceSubsystem::GetStatus() const
 		Out.Consent = FromCore(S.consent);
 		Out.QueuedOnDisk = static_cast<int32>(S.queued_on_disk);
 		Out.ConsentSyncsPending = static_cast<int32>(S.consent_syncs_pending);
-		Out.bEnabled = S.enabled;
 		for (const std::string& W : S.warnings)
 		{
 			Out.Warnings.Add(FromStd(W));
