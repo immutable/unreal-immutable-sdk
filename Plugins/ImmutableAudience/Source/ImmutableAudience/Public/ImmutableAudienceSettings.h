@@ -82,29 +82,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
 	bool bEnableMobileAttribution = false;
 
-	/** Events that are never sent, by name. Lets you silence a noisy event without a new build. */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience")
-	TArray<FString> BlockedEvents;
-
-	/** Events that send a SKAdNetwork conversion value, so the mapping lives in settings, not code. iOS only; needs mobile attribution. */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
-	TArray<FImmutableSkanRule> SkanRules;
-
-	/**
-	 * Fetch switches from the Audience service at start (it can switch tracking off, block events, slow the flush and set SKAdNetwork rules; it can never add tracking). PROPOSED endpoint: it does not exist yet, so leave this off until it does.
-	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience")
-	bool bFetchRemoteConfig = false;
-
 	/** iOS: hold game_launch up to this many seconds while the ATT prompt is unanswered, so it can carry the answer. 0 sends at once. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile", meta = (ClampMin = "0", ClampMax = "10", EditCondition = "bEnableMobileAttribution"))
 	float AttWaitSeconds = 0.f;
-
-	/**
-	 * Forward links that open the app to HandleDeepLink automatically: a command-line URL (desktop), iOS open-URL, and on
-	 * Android the GameActivity intent (injected through the UPL). Off by default because the Android part edits
-	 * GameActivity and has never been built in an engine. Your app still has to register its own URL scheme.
-	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
-	bool bCaptureDeepLinks = false;
 };

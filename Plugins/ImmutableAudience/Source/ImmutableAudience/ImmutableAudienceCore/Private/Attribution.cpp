@@ -1,6 +1,5 @@
 #include "ImmutableAudienceCore/Attribution.h"
 
-#include <algorithm>
 #include <cstdlib>
 
 #include "ImmutableAudienceCore/Stores.h"
@@ -92,34 +91,6 @@ Result Attribution::UpdateSkan(ConsentLevel consent, int fine, SkanCoarse coarse
   if (lock_window && coarse == SkanCoarse::kNone) return Result::Fail("locking the SKAdNetwork window needs a coarse value");
   if (CanTrack(consent)) p_.UpdateSkan(fine, coarse, lock_window);
   return Result::Ok();
-}
-
-std::size_t Attribution::SetSkanRules(std::vector<SkanRule> rules) {
-  const std::size_t before = rules.size();
-  rules.erase(std::remove_if(rules.begin(), rules.end(),
-                             [](const SkanRule& r) {
-                               return r.event.empty() || r.fine < 0 || r.fine > 63 || (r.lock_window && r.coarse == SkanCoarse::kNone);
-                             }),
-              rules.end());
-  rules_ = std::move(rules);
-  return before - rules_.size();
-}
-
-void Attribution::OnEvent(ConsentLevel consent, const std::string& name, const Value& props) {
-  if (!CanTrack(consent)) return;
-  for (const SkanRule& r : rules_) {
-    if (r.event != name) continue;
-    if (r.min_value > 0) {
-      const Value* v = props.Find("value");
-      if (!v) continue;
-      double amount = 0;
-      if (const double* d = v->AsDouble()) amount = *d;
-      else if (const std::int64_t* i = v->AsInt()) amount = static_cast<double>(*i);
-      else if (const std::string* s = v->AsString()) amount = std::strtod(s->c_str(), nullptr);
-      if (amount < r.min_value) continue;
-    }
-    p_.UpdateSkan(r.fine, r.coarse, r.lock_window);
-  }
 }
 
 void Attribution::OnConsentChanged(ConsentLevel level) {
