@@ -1,13 +1,14 @@
 ---
 name: Audience core tests
 
-# The engine-free core, built with a plain compiler and no Unreal Engine. No secrets, so pull requests from forks run it too.
+# The engine-free core, built with a plain compiler and no Unreal Engine, and the release zip. No secrets, so pull requests from forks run it too.
 on:
   pull_request:
     paths:
       - "Plugins/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
+      - ".github/scripts/package-audience.sh"
       - ".github/workflows/audience-core.yml"
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - "Plugins/**"
       - "Tests/**"
       - ".github/scripts/check-core-layering.sh"
+      - ".github/scripts/package-audience.sh"
       - ".github/workflows/audience-core.yml"
 
 permissions:
@@ -35,6 +37,17 @@ jobs:
         with:
           persist-credentials: false
       - run: .github/scripts/check-core-layering.sh
+
+  zip:
+    name: Audience / release zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same script the release workflow runs. It builds the zip and checks its layout.
+      - run: .github/scripts/package-audience.sh dist
 
   clang:
     name: Audience / clang, strict flags
