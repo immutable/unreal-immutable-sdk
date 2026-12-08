@@ -1,0 +1,1 @@
+{"type":"track","messageId":"00000000-0000-4000-8000-000000000001","eventTimestamp":"2026-01-02T03:04:05.1234560Z","context":{"library":"com.immutable.audience","libraryVersion":"0.1.0"},"surface":"unreal","consentLevel":"anonymous","test":true,"eventName":"game_launch","anonymousId":"anon-1"}
