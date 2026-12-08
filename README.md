@@ -68,9 +68,9 @@ Next, launch the game and then open a separate Chrome/Chromium browser and navig
 ### Audience plugin
 
 The Audience plugin in `Plugins/ImmutableAudience` is released on its own, as a ZIP, and never touches the steps above.
-Raise `VersionName` in `ImmutableAudience.uplugin`, merge, then run the `Audience release zip` workflow from the
-Actions tab on `main`. Run it once with `dry_run` on to check the ZIP first. The release is tagged `audience/vX.Y.Z`, is
-never marked Latest, and is a prerelease while `IsBetaVersion` is true. The first release needs the `notes` input.
+Run `Update SDK version` with `package` set to `audience`, then merge the pull request it opens. The merge tags
+`audience/vX.Y.Z` and publishes the ZIP. The release is never marked Latest and is a prerelease while `IsBetaVersion`
+is true. The first release (0.1.0) is started by hand. Steps and dry run: [.github/RELEASING.md](.github/RELEASING.md).
 
 ## BLUI Plugin
 
