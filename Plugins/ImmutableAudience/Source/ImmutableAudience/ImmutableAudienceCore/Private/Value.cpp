@@ -1,11 +1,11 @@
-#include "ImmutableCommon/Value.h"
+#include "ImmutableAudienceCore/Value.h"
 
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
-namespace imtbl::common {
+namespace imtbl::audience {
 namespace {
 
 void AppendString(std::string& out, const std::string& s) {
@@ -361,4 +361,4 @@ Value Value::WithTruncatedStrings(std::size_t max_chars) const {
   return Value(std::move(out));
 }
 
-}  // namespace imtbl::common
+}  // namespace imtbl::audience
