@@ -12,19 +12,17 @@ public class ImmutableAudience : ModuleRules
 		bUseUnity = false;  // anonymous-namespace helpers repeat across files
 		bEnableExceptions = false;  // the core is built with -fno-exceptions everywhere
 
-		// The module lives in its own folder (Source/ImmutableAudience), not at Source/: UnrealBuildTool does not look
-		// for further modules below a folder that holds a Build.cs, and the analytics adapter is a second module.
-		// One module, two source trees. The engine-free core (Source/ImmutableAudience/ImmutableAudienceCore) is compiled into this module
-		// instead of being its own module: a separate module becomes a separate shared library, and the core has
-		// no export macros (it is built as a static library by CMake).
-		PublicIncludePaths.AddRange(new[]
+		// The engine-free core (ImmutableAudienceCore) is compiled into this module, not built as a module of its own: that
+		// would be a separate shared library, and the core has no export macros (CMake builds it as a static library).
+		// Its headers stay private: nothing in the core is exported, so a game module could compile against them but not link.
+		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Public"));
+		PrivateIncludePaths.AddRange(new[]
 		{
-			Path.Combine(ModuleDirectory, "Public"),
+			Path.Combine(ModuleDirectory, "Private"),
 			Path.Combine(ModuleDirectory, "ImmutableAudienceCore", "Public"),
 		});
-		PrivateIncludePaths.Add(Path.Combine(ModuleDirectory, "Private"));
 
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings", "ImmutableCommon" });  // ImmutableCommon: the shared JSON value
+		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
 		// OnlineSubsystem: Steam detection and ID only. It stays a hard dependency: see "Dependencies" in the README.
 		// ApplicationCore: screen size and DPI for the device context (DeviceInfo.cpp).
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore" });
