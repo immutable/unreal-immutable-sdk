@@ -1,0 +1,117 @@
+---
+name: Unreal engine build
+
+# Compiles the Audience plugin against a real engine on Linux, runs its in-engine tests, and checks how it installs
+# (from the release zip and from a clone of this repository, and beside the v1 Immutable plugin when v1 itself builds).
+#
+# Epic's engine image is big, so the jobs are switched on by repository variables and secrets:
+#   UE_CI_ENABLED = true   master switch
+#   UE_VERSIONS            JSON list of engine versions for the build job, default ["5.5","5.8"]
+#   UE_LINUX_RUNNER        runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
+#   UE_IMAGE_FLAVOR        Epic image flavor, default dev
+#   EPIC_GHCR_USER, EPIC_GHCR_TOKEN (secrets)  a GitHub account linked to Epic, token with read:packages
+# Windows, Mac, iOS and Android are not built here yet.
+on:
+  pull_request:
+    paths:
+      - "Plugins/**"
+      - "Samples/**"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/scripts/package-audience.sh"
+      - ".github/workflows/unreal-build.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "Plugins/**"
+      - "Samples/**"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/scripts/package-audience.sh"
+      - ".github/workflows/unreal-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Unreal / Linux ${{ matrix.ue }} (build and tests)
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 45  # a healthy run takes about 10 minutes; 5.8 once hung in the build accelerator for over an hour
+    strategy:
+      fail-fast: false
+      matrix:
+        ue: ${{ fromJSON(vars.UE_VERSIONS || '["5.5","5.8"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The engine image plus a build does not fit in a stock runner's disk, so free the preinstalled toolchains first.
+      # That is why this is a docker run and not a job container: a job container is pulled before any step can run.
+      - name: Free disk space
+        run: |
+          # In the background: the image pull takes minutes and does not need the space until it nears the end.
+          (sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift &)
+          df -h /
+      # Unreal refuses to run as root, so hand the workspace to the image's ue4 user and run as them.
+      - name: Build and test
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine audience'"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-linux-${{ matrix.ue }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+          if-no-files-found: ignore
+
+  layouts:
+    name: Unreal / Linux 5.5 (install layouts)
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same zip the release workflow publishes. The script also checks its layout.
+      - name: Build the Audience zip
+        run: .github/scripts/package-audience.sh dist
+      - name: Free disk space
+        run: |
+          (sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift &)
+          df -h /
+      # v1 lists only 5.3 to 5.5, so this runs on 5.5 only. v1 does not compile on Linux (its deep link code has no Linux
+      # branch), so the build beside Audience is skipped here and the results show that it was not checked.
+      - name: Build the host projects
+        env:
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-5.5" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine layouts'"
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Install layouts"; echo; sed 's/^RESULT /- /' ue-ci-out/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-linux-5.5-layouts
+          path: ue-ci-out/*.log
+          if-no-files-found: ignore

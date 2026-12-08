@@ -1,5 +1,5 @@
 // In-engine checks of the Audience platform seams: file store and id generator. Run from Session Frontend >
-// Automation, filter "Immutable.Audience". Never run yet.
+// Automation, filter "Immutable.Audience". CI runs them on Linux (unreal-build.yml).
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

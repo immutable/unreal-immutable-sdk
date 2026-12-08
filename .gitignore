@@ -81,3 +81,7 @@ node_modules/
 
 .DS_Store
 Content/.DS_Store
+
+# Output of the Audience zip script and the engine CI script
+dist/
+ue-ci-out/
