@@ -2,7 +2,7 @@
 
 Passport (the v1 `Immutable` plugin) and Audience (`Plugins/ImmutableAudience`) are released separately. One
 release makes a version for one plugin, and its notes list only that plugin's pull requests. Only members of the
-GitHub teams `passport`, `ped-stream-sdk-integrations-list` and `ped-engineering-blockchain-list` can start
+GitHub teams `ped-stream-sdk-integrations-list` and `ped-engineering-blockchain-list` can start
 "Update SDK version" or a real "Audience release" (not a dry run). A version pull request needs the usual review.
 
 ## Release one plugin
