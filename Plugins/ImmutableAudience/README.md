@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Written for Unreal Engine 5.5 to 5.8. This repository does not build or test the plugin in CI yet.
+Written for Unreal Engine 5.5 to 5.8. CI builds the plugin on Linux with 5.5 and 5.8 and runs its tests there. Windows, Mac, iOS, Android and consoles are not built by CI yet.
 
 > **Status:** alpha. APIs and behaviour may change between releases.
 
@@ -9,14 +9,30 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency.
 
 ## Install
 
-Audience needs the `ImmutableCommon` plugin, so install both folders:
+Audience is one plugin in one folder. Install it from the release ZIP:
 
-1. Copy `Plugins/ImmutableAudience` and `Plugins/ImmutableCommon` from this repository into your game's `Plugins/` folder,
-   side by side. Without Common the plugin will not load.
-2. Open your project and enable **Immutable Audience** in Edit > Plugins.
+1. Download `ImmutableAudience-X.Y.Z.zip` from the [Releases page](https://github.com/immutable/unreal-immutable-sdk/releases)
+   (the releases tagged `audience/vX.Y.Z`). Use the attached ZIP, not `Source code (zip)`: that is the whole repository
+   with the v1 plugin at its root, and Unreal does not load Audience from it.
+2. Unzip it into your game's `Plugins/` folder, so you get `Plugins/ImmutableAudience`.
+3. Open your project and enable **Immutable Audience** in Edit > Plugins.
+4. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
 
 The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain
-(Visual Studio on Windows, Xcode on Mac), even for a Blueprint project. There is no release ZIP yet.
+(Visual Studio on Windows, Xcode on Mac), even for a Blueprint project. The first Audience release is not published yet.
+
+### Beside the v1 Immutable plugin
+
+Unzip Audience as a sibling of the v1 folder, at `Plugins/ImmutableAudience`, never inside the v1 folder. Enable both
+plugins in Edit > Plugins and add both names, `"Immutable"` and `"ImmutableAudience"`, to your `Build.cs`.
+
+CI has not built the two together: v1 alone did not compile on Linux, the only platform CI builds. Build the pair in
+your own project before relying on it.
+
+### Cloning is not supported
+
+Do not clone this repository into `Plugins/` to get Audience. Unreal does not look for plugins below a folder that
+already holds a `.uplugin` file, and this repository has the v1 plugin at its root, so a clone shows Unreal only v1.
 
 ## Set up
 
@@ -59,7 +75,7 @@ The subsystem is not created for dedicated servers or commandlets, and not in th
 `GetSubsystem<UImmutableAudienceSubsystem>()` returns null: null-check it in C++ code that also runs in the editor. With
 Enable In Editor on, every PIE client gets its own queue, identity and consent files under
 `Saved/ImmutableAudiencePIE/<instance>/`, so two PIE clients never share state. A packaged game, `-game` and standalone
-launches are unaffected. Never compiled in an engine.
+launches are unaffected. CI compiles this on Linux. Enable In Editor and PIE have not been run in CI.
 
 ## Session lifecycle
 
@@ -114,13 +130,13 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 ## Delete my data, deep links
 
 - `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
-- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. None of this has been compiled in an engine. Your app must register its own URL scheme. The event name is pending backend confirmation.
+- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. CI compiles this on Linux, and the core's tests cover the parsing. Your app must register its own URL scheme. The event name is pending backend confirmation.
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
 ## Distribution platform and Steam
 
-If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. Neither has been compiled in an engine.
+If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux. Neither has been run against the real Epic launcher or Steam.
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
 
@@ -151,11 +167,11 @@ gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `v
 `engine_version` in place of Unity's `unity_version` (pending backend confirmation). Unreal reports a DPI scale factor,
 not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
 `None`, and a game_launch built at `None` is not replayed later. **Context Overrides** in Project Settings adds or
-replaces `context` members (for example a timezone you prefer). None of this has been compiled in an engine.
+replaces `context` members (for example a timezone you prefer). CI compiles the Linux path. The Windows, Mac and mobile paths have not been built.
 
 ## Dependencies
 
-`ImmutableCommon` holds the JSON value type Audience uses and has no API of its own. Install it next to this plugin (see Install).
+Audience is one plugin with one module. It needs no other plugin of ours.
 
 `OnlineSubsystem` stays a hard dependency, used only to detect Steam and read the Steam user. Making it optional was
 looked at and left alone: the `.uplugin` `"Optional"` flag does not stop the engine enabling the plugin, and
@@ -205,8 +221,7 @@ Data is encrypted in transit (HTTPS). The player can ask for deletion with `Eras
 
 ```
 Source/ImmutableAudience/                        The module: Build.cs, Unreal glue (subsystem, FHttp / file adapters, settings, device data).
-Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry. Written to run without Unreal; its tests are not in this repository yet.
+Source/ImmutableAudience/ImmutableAudienceCore/  Engine-free C++17: consent, identity, sessions, queue, retry, and the JSON value type. Written to run without Unreal; its tests are in `Tests/core` at the repository root, not in the release zip.
 Resources/PrivacyManifest/                       The two iOS privacy manifests (see "iOS privacy manifest").
 ```
 
-The JSON value type comes from the shared `ImmutableCommon` plugin.
