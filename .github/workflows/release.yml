@@ -43,14 +43,24 @@ jobs:
 
           echo "TS_SDK_VERSION=${version}" >> "$GITHUB_ENV"
 
+      - name: Find the previous passport tag
+        run: |
+          refs=$(git ls-remote --tags --refs origin)
+          previous=$(./.github/scripts/release-logic.sh previous-tag passport "v${VERSION}" <<<"$refs")
+          echo "Notes start after: ${previous:-no earlier passport tag}"
+          echo "PREVIOUS_PASSPORT_TAG=${previous}" >> "$GITHUB_ENV"
+
       - name: Build Changelog
         id: github_release
         uses: mikepenz/release-changelog-builder-action@v3
         env:
             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          fromTag: ${{ env.PREVIOUS_PASSPORT_TAG }}
+          toTag: v${{ env.VERSION }}
           configurationJson: |
             {
+              "ignore_labels": ["ignore", "audience-only", "audience-release"],
               "pr_template": "- #{{TITLE}} (##{{NUMBER}})",
               "categories": [
                 {

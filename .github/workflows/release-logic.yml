@@ -1,0 +1,39 @@
+---
+name: Release logic tests
+
+# The release scripts and how the release workflows are wired. No secrets, so pull requests from forks run it too.
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-logic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  logic:
+    name: Release / logic tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/test-release-logic.sh
+      # tag.yml fires on contains(labels, 'release'). A label list holding only audience-release must not match it.
+      - name: contains() matches whole labels only
+        env:
+          AUDIENCE_ONLY_MATCHES_RELEASE: ${{ contains(fromJSON('[{"name":"audience-release"}]').*.name, 'release') }}
+          RELEASE_MATCHES_RELEASE: ${{ contains(fromJSON('[{"name":"release"}]').*.name, 'release') }}
+        run: |
+          [[ $AUDIENCE_ONLY_MATCHES_RELEASE == false ]]
+          [[ $RELEASE_MATCHES_RELEASE == true ]]

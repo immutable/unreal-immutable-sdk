@@ -1,20 +1,29 @@
 #!/bin/bash
+# Usage: check_team_membership.sh <github login>
+# Writes IS_MEMBER=true to $GITHUB_ENV when the login is an active member of any team below, otherwise false.
+# An API error or a 404 counts as not a member.
 
 set -x
 
 USER=$1
+TEAMS=(passport ped-stream-sdk-integrations-list ped-engineering-blockchain-list)
 
-response=$(gh api \
-  -H "Accept: application/vnd.github+json" \
-  -H "X-GitHub-Api-Version: 2022-11-28" \
-  "/orgs/immutable/teams/passport/memberships/${USER}")
-
-echo "$response"
-
-if echo "$response" | grep -q '"state":"active"'; then
-  IS_MEMBER=true
-else
-  IS_MEMBER=false
+IS_MEMBER=false
+if [[ $USER =~ ^[A-Za-z0-9-]+$ ]]; then
+  for team in "${TEAMS[@]}"; do
+    if ! state=$(gh api \
+      -H "Accept: application/vnd.github+json" \
+      -H "X-GitHub-Api-Version: 2022-11-28" \
+      --jq '.state' \
+      "/orgs/immutable/teams/${team}/memberships/${USER}"); then
+      state=""
+    fi
+    echo "${team}: ${state:-no active membership, or the check failed (see the gh error above)}"
+    if [[ $state == active ]]; then
+      IS_MEMBER=true
+      break
+    fi
+  done
 fi
 echo "$IS_MEMBER"
 

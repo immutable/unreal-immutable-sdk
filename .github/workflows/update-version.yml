@@ -1,9 +1,17 @@
 ---
-name: "Update engine SDK version in ImmutableDataTypes.h"
+name: "Update SDK version"
 
 on:
   workflow_dispatch:
     inputs:
+      package:
+        type: choice
+        description: Package to release
+        options:
+          - passport
+          - audience
+        required: true
+        default: passport
       upgrade_type:
         type: choice
         description: Upgrade Type
@@ -15,12 +23,13 @@ on:
         default: patch
       mark_as_alpha:
         type: boolean
-        description: Mark as alpha release
+        description: Mark as alpha release (Passport only)
         required: false
         default: false
 
 jobs:
   update:
+    if: ${{ github.event.inputs.package != 'audience' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
@@ -89,3 +98,76 @@ jobs:
         branch: "chore/update-version-${{ steps.replace_engine_sdk_version.outputs.version }}"
         commit-message: "chore: update version"
         labels: release
+
+  update-audience:
+    if: ${{ github.event.inputs.package == 'audience' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      UPGRADE_TYPE: ${{ github.event.inputs.upgrade_type }}
+    steps:
+    - name: Releases are cut from main
+      if: ${{ github.ref != 'refs/heads/main' }}
+      run: |
+        echo "Run this workflow from main." >&2
+        exit 1
+
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Check team membership
+      env:
+        GH_TOKEN: ${{ secrets.UNREAL_IMMUTABLE_SDK_GITHUB_TOKEN }}
+        ACTOR: ${{ github.actor }}
+      run: |
+        ./.github/scripts/check_team_membership.sh "$ACTOR"
+        # shellcheck disable=SC1090
+        source "$GITHUB_ENV"
+        if [[ ${IS_MEMBER:-} != true ]]; then
+          echo "$ACTOR is not in a team that may release. Nothing was changed." >&2
+          exit 1
+        fi
+
+    - name: Bump VersionName in ImmutableAudience.uplugin
+      id: bump
+      run: |
+        FILE=Plugins/ImmutableAudience/ImmutableAudience.uplugin
+        CURRENT=$(jq -r '.VersionName' "$FILE")
+        refs=$(git ls-remote --tags --refs origin)
+        if ! ./.github/scripts/release-logic.sh has-tag audience "audience/v$CURRENT" <<<"$refs"; then
+          echo "Tag audience/v$CURRENT does not exist, so $CURRENT has never been released." >&2
+          echo "Run \"Audience release\" on main with dry_run off to publish $CURRENT, then use this workflow." >&2
+          exit 1
+        fi
+        NEXT=$(./.github/scripts/release-logic.sh bump "$CURRENT" "$UPGRADE_TYPE")
+        if [[ -n $(git ls-remote --tags origin "refs/tags/audience/v$NEXT") ]]; then
+          echo "Tag audience/v$NEXT already exists." >&2
+          exit 1
+        fi
+        if [[ -n $(git ls-remote --heads origin "refs/heads/chore/bump-audience-$NEXT") ]]; then
+          echo "Branch chore/bump-audience-$NEXT already exists. Delete it or merge its pull request." >&2
+          exit 1
+        fi
+        ./.github/scripts/release-logic.sh set-uplugin-version "$FILE" "$NEXT"
+        echo "Updated Audience version from $CURRENT to $NEXT"
+        echo "version=$NEXT" >> "$GITHUB_OUTPUT"
+
+    - name: Open the version pull request
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ steps.bump.outputs.version }}
+      run: |
+        BRANCH="chore/bump-audience-$VERSION"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git switch -c "$BRANCH"
+        git add Plugins/ImmutableAudience/ImmutableAudience.uplugin
+        git commit -m "chore: bump audience to $VERSION"
+        git push origin "$BRANCH"
+        URL=$(gh pr create --base main --head "$BRANCH" --title "chore: bump audience to $VERSION" \
+          --body "Bump the Audience plugin version to $VERSION. Merging this pull request tags audience/v$VERSION and publishes the release zip. A bot cannot start checks: close and reopen this pull request to run them.")
+        # The labels endpoint creates a label that does not exist yet. gh pr create --label would fail instead.
+        gh api "repos/$GITHUB_REPOSITORY/issues/${URL##*/}/labels" -f "labels[]=audience-release" > /dev/null
+        echo "$URL"
