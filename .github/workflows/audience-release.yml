@@ -1,0 +1,121 @@
+---
+name: Audience release zip
+
+# Started by hand only. It never uses the `release` label and is not named "Tag Release", so the v1 workflows
+# (tag.yml, release.yml) do not react to it. The tag and release it creates use GITHUB_TOKEN, which starts no other workflow.
+#
+# It reads VersionName from ImmutableAudience.uplugin, builds ImmutableAudience-<version>.zip, checks the layout,
+# then creates the tag audience/v<version> and the release in one step. The release is never marked Latest, so the
+# latest v1 release stays Latest, and it is a pre-release while IsBetaVersion is true.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check the zip only. No tag and no release."
+        type: boolean
+        default: true
+      notes:
+        description: "Release notes. Required for the first real Audience release. Later ones show these above the generated list."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # A dry run must not cancel a real release that is queued behind another one.
+  group: audience-release-${{ inputs.dry_run && 'dry' || 'real' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check the zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
+      beta: ${{ steps.zip.outputs.beta }}
+      tag: ${{ steps.tag.outputs.tag }}
+      previous: ${{ steps.tag.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Releases come from main
+        if: ${{ inputs.dry_run == false && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "A real release must be started from main. Use dry_run on other branches." >&2
+          exit 1
+      - id: zip
+        run: .github/scripts/package-audience.sh dist
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.zip.outputs.version }}
+          NOTES: ${{ inputs.notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          tag="audience/v$VERSION"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/audience/v" --paginate --jq '.[].ref | sub("^refs/tags/"; "")')
+          if grep -qxF "$tag" <<<"$existing"; then
+            echo "Tag $tag already exists. Raise VersionName in ImmutableAudience.uplugin first." >&2
+            exit 1
+          fi
+          # The release before this one in version order, among the Audience tags only.
+          candidates=$({ grep -E '^audience/v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$existing" || true; echo "$tag"; } | sort -V)
+          previous=$(awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }' <<<"$candidates")
+          if [[ -z $previous && -z $NOTES && $DRY_RUN != true ]]; then
+            echo "This is the first Audience release, so the notes input is required." >&2
+            exit 1
+          fi
+          { echo "tag=$tag"; echo "previous=$previous"; } >> "$GITHUB_OUTPUT"
+          echo "Tag $tag is free. Notes start from: ${previous:-nothing (first release, hand-written notes)}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audience-zip
+          path: dist/ImmutableAudience-*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Create the tag and the release
+    needs: build
+    if: ${{ inputs.dry_run == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audience-zip
+          path: dist
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BETA: ${{ needs.build.outputs.beta }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          # The tag must still be free: gh would reuse an existing one instead of failing.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -qxF "refs/tags/$TAG" <<<"$refs"; then
+            echo "Tag $TAG exists now. Nothing was published." >&2
+            exit 1
+          fi
+          {
+            echo "Install from the attached \`ImmutableAudience-$VERSION.zip\`, not from Source code (zip). Steps are in the plugin README."
+            echo
+            if [[ -n $NOTES ]]; then printf '%s\n\n' "$NOTES"; fi
+            if [[ -n $PREVIOUS ]]; then
+              gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" -f previous_tag_name="$PREVIOUS" \
+                -f target_commitish="$GITHUB_SHA" --jq '.body'
+            fi
+          } > notes.md
+          flags=(--latest=false)
+          if [[ $BETA == true ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "dist/ImmutableAudience-$VERSION.zip" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Audience $VERSION" --notes-file notes.md "${flags[@]}"
