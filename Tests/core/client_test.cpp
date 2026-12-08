@@ -431,15 +431,15 @@ TEST(flush_calls_back_once_and_keeps_events_when_offline) {
   r.Init(ConsentLevel::kAnonymous);
   r.http.handler = [](const HttpRequest&) { return FakeHttp::NetworkError("offline"); };
   int calls = 0;
-  r.client.Flush([&] { ++calls; });
+  r.client.Flush([&](const FlushResult&) { ++calls; });
   CHECK_EQ(calls, 1);
   CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(3));
   r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(200); };
-  r.client.Flush([&] { ++calls; });  // inside the backoff window: no attempt, still calls back
+  r.client.Flush([&](const FlushResult&) { ++calls; });  // inside the backoff window: no attempt, still calls back
   CHECK_EQ(calls, 2);
   CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(3));
   r.clock.AdvanceSeconds(6);
-  r.client.Flush([&] { ++calls; });
+  r.client.Flush([&](const FlushResult&) { ++calls; });
   CHECK_EQ(calls, 3);
   CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(0));
 }
@@ -460,8 +460,8 @@ TEST(overlapping_flush_calls_share_one_send_and_all_get_called_back) {
   r.Init(ConsentLevel::kAnonymous);
   r.http.defer = true;
   int calls = 0;
-  r.client.Flush([&] { ++calls; });
-  r.client.Flush([&] { ++calls; });
+  r.client.Flush([&](const FlushResult&) { ++calls; });
+  r.client.Flush([&](const FlushResult&) { ++calls; });
   CHECK_EQ(r.http.requests.size(), std::size_t(1));  // the second call did not send the same batch again
   CHECK_EQ(calls, 0);
   r.http.CompleteAll();
