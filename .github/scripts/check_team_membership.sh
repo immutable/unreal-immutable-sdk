@@ -6,7 +6,7 @@
 set -x
 
 USER=$1
-TEAMS=(passport ped-stream-sdk-integrations-list ped-engineering-blockchain-list)
+TEAMS=(ped-stream-sdk-integrations-list ped-engineering-blockchain-list)
 
 IS_MEMBER=false
 if [[ $USER =~ ^[A-Za-z0-9-]+$ ]]; then

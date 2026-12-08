@@ -176,17 +176,17 @@ member() { # member <login> "<team=state ...>" [fail]
 }
 calls() { tr '\n' ' ' <"$work/calls" | sed 's/ $//'; }
 teams_url="/orgs/immutable/teams"
-expect "an active passport member" IS_MEMBER=true "$(member alice "passport=active")"
+expect "the passport team alone is not enough" IS_MEMBER=false "$(member alice "passport=active")"
 expect "an active member of the SDK integrations team" IS_MEMBER=true "$(member alice "ped-stream-sdk-integrations-list=active")"
 expect "an active member of the blockchain team" IS_MEMBER=true "$(member alice "ped-engineering-blockchain-list=active")"
 expect "a login in no team is not a member" IS_MEMBER=false "$(member alice "")"
-expect "all three teams were asked about that login" "$teams_url/passport/memberships/alice $teams_url/ped-stream-sdk-integrations-list/memberships/alice $teams_url/ped-engineering-blockchain-list/memberships/alice" "$(member alice "" >/dev/null; calls)"
-expect "a pending invitation is not a member" IS_MEMBER=false "$(member alice "passport=pending ped-engineering-blockchain-list=pending")"
-expect "an API error fails closed, even when it printed active" IS_MEMBER=false "$(member alice "passport=active" 1)"
-expect "an empty login fails closed and asks nobody" IS_MEMBER=false "$(member "" "passport=active")"
-expect "no team was asked for the empty login" "" "$(member "" "passport=active" >/dev/null; calls)"
-expect "a login with a slash fails closed and asks nobody" IS_MEMBER=false "$(member "a/../b" "passport=active")"
-expect "the first team that says active stops the search" "$teams_url/passport/memberships/alice" "$(member alice "passport=active ped-stream-sdk-integrations-list=active" >/dev/null; calls)"
+expect "both teams were asked about that login" "$teams_url/ped-stream-sdk-integrations-list/memberships/alice $teams_url/ped-engineering-blockchain-list/memberships/alice" "$(member alice "" >/dev/null; calls)"
+expect "a pending invitation is not a member" IS_MEMBER=false "$(member alice "ped-stream-sdk-integrations-list=pending ped-engineering-blockchain-list=pending")"
+expect "an API error fails closed, even when it printed active" IS_MEMBER=false "$(member alice "ped-stream-sdk-integrations-list=active" 1)"
+expect "an empty login fails closed and asks nobody" IS_MEMBER=false "$(member "" "ped-stream-sdk-integrations-list=active")"
+expect "no team was asked for the empty login" "" "$(member "" "ped-stream-sdk-integrations-list=active" >/dev/null; calls)"
+expect "a login with a slash fails closed and asks nobody" IS_MEMBER=false "$(member "a/../b" "ped-stream-sdk-integrations-list=active")"
+expect "the first team that says active stops the search" "$teams_url/ped-stream-sdk-integrations-list/memberships/alice" "$(member alice "ped-stream-sdk-integrations-list=active ped-engineering-blockchain-list=active" >/dev/null; calls)"
 
 echo "first release"
 has() { printf '%s\n' "$3" | "$logic" has-tag "$1" "$2"; }
