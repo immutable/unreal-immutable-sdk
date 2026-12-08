@@ -47,20 +47,6 @@ public:
 	FString BaseUrl;
 
 	/**
-	 * A pause (desktop focus loss, mobile background) longer than this many seconds ends the session on resume and starts a
-	 * new one. 30 matches the Unity SDK, where it is fixed.
-	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
-	int32 SessionPauseTimeoutSeconds = 30;
-
-	/**
-	 * Extra or replacement members of every message's "context", for example a timezone you want reported as is. Applied
-	 * after the automatic userAgent, timezone, locale and screen.
-	 */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
-	TMap<FString, FString> ContextOverrides;
-
-	/**
 	 * Run in the editor and Play In Editor. Off by default so editor sessions never reach your dashboards (the SDK does not
 	 * start at all). Dedicated servers and commandlets never run it. With this on, every PIE client gets its own queue,
 	 * identity and consent files under Saved/ImmutableAudiencePIE/, so two clients never share state.
@@ -68,11 +54,66 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	bool bEnableInEditor = false;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	/**
+	 * Sends first_launch once per install. Leave the sample rate at 1: a player sampled out never sends it later.
+	 * The limits below apply to each group of automatic events: whether it is on, the most events it sends per session
+	 * (later ones are dropped, 0 sends none), and the share of sessions that send it (0 to 1, decided once per session).
+	 * Each group also needs at least Anonymous consent. Defaults match the Unity SDK.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackFirstLaunch = true;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
+	/** The most first_launch events one session sends. Later ones are dropped; 0 sends none. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", EditCondition = "bTrackFirstLaunch"))
+	int32 FirstLaunchMaxPerSession = 1;
+
+	/** The share of sessions that send first_launch events, 0 to 1. Decided once per session. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackFirstLaunch"))
+	double FirstLaunchSampleRate = 1.0;
+
+	/** Sends app_updated on the first launch after the game version (Project Settings > Project Version) changes. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackAppUpdated = true;
+
+	/** The most app_updated events one session sends. Later ones are dropped; 0 sends none. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", EditCondition = "bTrackAppUpdated"))
+	int32 AppUpdatedMaxPerSession = 1;
+
+	/** The share of sessions that send app_updated events, 0 to 1. Decided once per session. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackAppUpdated"))
+	double AppUpdatedSampleRate = 1.0;
+
+	/**
+	 * Sends scene_loaded when a map loads (with scene_name, load_mode and previous_scene_name) and when a streamed-in
+	 * sublevel appears, and scene_unloaded when that sublevel goes away. Map names are sent as they are: do not put player
+	 * data in them.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
+	bool bTrackLevelEvents = true;
+
+	/** The most scene_loaded and scene_unloaded events one session sends, together. Later ones are dropped; 0 sends none. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", EditCondition = "bTrackLevelEvents"))
+	int32 LevelEventsMaxPerSession = 50;
+
+	/** The share of sessions that send scene_loaded and scene_unloaded events, 0 to 1. Decided once per session. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackLevelEvents"))
+	double LevelEventsSampleRate = 1.0;
+
+	/**
+	 * Sends button_clicked when a player clicks a UMG button, with element_id (the widget name), element_type (button) and
+	 * scene_name (the current map). Off by default. Name your buttons: the name is sent, never the label, so a name such as
+	 * BuyDragonSwordButton can reveal unreleased content.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
+	bool bTrackButtonClicks = false;
+
+	/** The most button_clicked events one session sends. Later ones are dropped; 0 sends none. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", EditCondition = "bTrackButtonClicks"))
+	int32 ButtonClicksMaxPerSession = 50;
+
+	/** The share of sessions that send button_clicked events, 0 to 1. Decided once per session. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackButtonClicks"))
+	double ButtonClicksSampleRate = 1.0;
 
 	/**
 	 * iOS: sends ATT status and SKAdNetwork registration (Anonymous and Full), plus the IDFA when ATT is authorized (Full).

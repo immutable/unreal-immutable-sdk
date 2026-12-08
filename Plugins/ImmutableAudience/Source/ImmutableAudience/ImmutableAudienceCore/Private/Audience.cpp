@@ -33,12 +33,21 @@ Client::~Client() {
   if (initialized_) Shutdown();
 }
 
+// The callbacks are copied before they run: one that calls Shutdown and then Init replaces config_ underneath itself.
 void Client::Log(const std::string& line) const {
-  if (config_.on_log) config_.on_log(line);
+  if (const auto cb = config_.on_log) cb(line);
+}
+
+void Client::Warn(const std::string& line) const {
+  if (const auto cb = config_.on_warning) {
+    cb(line);
+  } else {
+    Log(line);
+  }
 }
 
 void Client::NotifyError(ErrorCode code, std::string message) {
-  if (config_.on_error) config_.on_error(AudienceError{code, std::move(message), {}});
+  if (const auto cb = config_.on_error) cb(AudienceError{code, std::move(message), {}});
 }
 
 std::unique_ptr<Session> Client::MakeSession() {
@@ -81,12 +90,16 @@ Result Client::Init(const Config& config) {
   consent_store_ = std::make_unique<ConsentStore>(d_.files);
   // A persisted level overrides the config default, so an earlier downgrade survives restart.
   consent_ = consent_store_->Load().value_or(config_.consent);
+  autocapture_ = std::make_unique<AutocaptureLimiter>(config_.autocapture);
+  // A level seen without consent must never surface in a later event.
+  if (consent_ < MinimumConsent(AutocaptureGroup::kScenes)) scenes_.Reset();
 
   identity_ = std::make_unique<IdentityStore>(d_.files, d_.ids);
   queue_ = std::make_unique<EventQueue>(d_.files, d_.clock, d_.ids, config_.flush_size, config_.max_queued_events);
   jitter_ = config_.jitter ? config_.jitter : std::function<double()>(RandomUnit);
   transport_ = std::make_unique<Transport>(*queue_, d_.http, d_.clock, BaseUrl(config_) + kMessagesPath,
-                                           config_.publishable_key, config_.on_error, jitter_);
+                                           config_.publishable_key,
+                                           [this](const AudienceError& e) { OnTransportError(e); }, jitter_);
   consent_sync_store_ = std::make_unique<ConsentSyncStore>(d_.files, d_.clock);
   env_.emplace(BuilderEnv{d_.clock, d_.ids, config_.library_version, config_.test_mode});
   last_drain_ = next_send_ = d_.clock.NowUtc();
@@ -103,6 +116,7 @@ Result Client::Init(const Config& config) {
   }
   warnings_ = Diagnose(config_);
   for (const std::string& w : warnings_) Log("setup: " + w);
+  if (!initialized_) return Result::Ok();  // a log callback may have shut the SDK down
 
   if (CanTrack(consent_)) {
     if (attribution_ && config_.att_wait_seconds > 0 && config_.attribution->AttStatus() == 0) {
@@ -121,13 +135,14 @@ Result Client::Init(const Config& config) {
   }
   std::string previous;
   const LaunchKind kind = VersionTracker(d_.files).Observe(version, had_prior_state, &previous);
-  if (kind == LaunchKind::kFirstLaunch && config_.autocapture_first_launch) {
-    TrackOrHold("first_launch", Value());
-  } else if (kind == LaunchKind::kUpdated && config_.autocapture_app_updated) {
+  if (kind == LaunchKind::kFirstLaunch) {
+    TrackOrHold(AutocaptureGroup::kFirstLaunch, kFirstLaunchEvent, Value());
+  } else if (kind == LaunchKind::kUpdated) {
     Value props = Value::MakeObject();
     props.Set("previous_version", previous).Set("version", version);
-    TrackOrHold("app_updated", props);
+    TrackOrHold(AutocaptureGroup::kAppUpdated, kAppUpdatedEvent, props);
   }
+  if (!initialized_) return Result::Ok();
   if (attribution_) {
     if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
     if (!launch_pending_) NotifyTrackingAuthorization();
@@ -185,18 +200,75 @@ void Client::EnqueueTrack(const std::string& name, const Value& props, const std
   EnqueueMessage(BuildTrack(*env_, name, who, ToString(consent_), props, ts));
 }
 
-void Client::TrackOrHold(const std::string& name, const Value& props) {
-  if (!CanTrack(consent_)) {
-    pending_autocapture_.emplace_back(name, props);
+// Applies the group's switch, sampling and cap, then queues. Returns true if the event was queued.
+bool Client::TrackAutocapture(AutocaptureGroup group, const std::string& name, const Value& props) {
+  if (!initialized_ || !autocapture_) return false;
+  const std::string session_id = SessionId();
+  const AutocaptureLimiter::Admission a = autocapture_->TryAdmit(group, consent_, session_id);
+  if (a.first_time_limited) Log("Autocapture cap reached for " + name + ". Later events this session are dropped.");
+  if (!a.allowed) return false;
+  EnqueueTrack(name, props, session_id, std::nullopt);
+  return true;
+}
+
+void Client::TrackOrHold(AutocaptureGroup group, const std::string& name, const Value& props) {
+  if (consent_ < MinimumConsent(group)) {
+    pending_autocapture_.push_back({group, name, props});
     return;
   }
-  EnqueueTrack(name, props, SessionId(), std::nullopt);
+  TrackAutocapture(group, name, props);
 }
 
 void Client::SendPending() {
   auto items = std::move(pending_autocapture_);
   pending_autocapture_.clear();
-  for (auto& it : items) TrackOrHold(it.first, it.second);
+  for (auto& it : items) TrackOrHold(it.group, it.name, it.properties);  // still below its minimum: held again
+}
+
+// Only a game's own Track comes through here. The SDK's own events enqueue directly, so they never warn.
+void Client::WarnIfNameClashes(const std::string& name) {
+  if (!autocapture_) return;
+  AutocaptureGroup group = AutocaptureGroup::kScenes;
+  if (autocapture_->NoteNameClash(name, consent_, &group)) {
+    Warn("Track(\"" + name + "\") sends an event the SDK already captures automatically, so it will arrive twice. " +
+         "Remove this call, or switch off " + GroupLabel(group) + " in the SDK settings.");
+  } else if (autocapture_->NoteBuiltInClash(name, consent_)) {
+    Warn("Track(\"" + name + "\") uses an event name the SDK always sends itself, and it cannot be switched off, " +
+         "so it will arrive twice. Use a different event name.");
+  }
+}
+
+void Client::OnSceneLoaded(const std::string& scene_name, bool additive, long long handle) {
+  // Before Init consent is unknown: the level is kept, and Init forgets it if consent turns out too low.
+  if (initialized_ && consent_ < MinimumConsent(AutocaptureGroup::kScenes)) return;
+  const std::string previous = scenes_.RecordLoad(scene_name, additive);
+  if (additive) scenes_.Untrack(handle);  // a reused handle must not keep the old level's name
+  Value props = Value::MakeObject();
+  props.Set("scene_name", scene_name).Set("load_mode", additive ? "additive" : "single");
+  if (!previous.empty()) props.Set("previous_scene_name", previous);
+  if (TrackAutocapture(AutocaptureGroup::kScenes, kSceneLoaded, props) && additive) scenes_.TrackAdditive(handle, scene_name);
+}
+
+void Client::OnSceneUnloaded(long long handle) {
+  std::string scene_name;
+  if (!scenes_.TryRecordUnload(handle, &scene_name)) return;
+  Value props = Value::MakeObject();
+  props.Set("scene_name", scene_name).Set("load_mode", "additive");
+  TrackAutocapture(AutocaptureGroup::kScenes, kSceneUnloaded, props);
+}
+
+// A click with no name says nothing about which button it was, so it is skipped and does not spend the cap.
+void Client::OnButtonClicked(const std::string& element_id, const std::string& element_type, const std::string& scene_name) {
+  if (!initialized_ || element_id.empty()) return;
+  Value props = Value::MakeObject();
+  props.Set("element_id", element_id).Set("element_type", element_type);
+  const std::string& scene = scene_name.empty() ? scenes_.screen() : scene_name;
+  if (!scene.empty()) props.Set("scene_name", scene);
+  TrackAutocapture(AutocaptureGroup::kButtonClicks, kButtonClicked, props);
+}
+
+bool Client::IsAutocaptureEnabled(AutocaptureGroup group) const {
+  return initialized_ && autocapture_ && autocapture_->IsEnabled(group);
 }
 
 Result Client::Track(const std::string& event_name, const Value& properties) {
@@ -211,6 +283,8 @@ Result Client::Track(const std::string& event_name, const Value& properties) {
     if (!missing.empty()) return Result::Fail("'" + event_name + "' is missing required properties: " + missing);
   }
   if (!CanTrack(consent_)) return Result::Ok();
+  WarnIfNameClashes(event_name);
+  if (!initialized_) return Result::Ok();  // the warning callback may have shut the SDK down
   EnqueueTrack(event_name, properties, SessionId(), std::nullopt);
   return Result::Ok();
 }
@@ -287,11 +361,12 @@ void Client::SetConsent(ConsentLevel level) {
   std::unique_ptr<Session> old_session;
   if (level == ConsentLevel::kNone) {
     old_session = std::move(session_);
+    scenes_.Reset();
   } else if (previous == ConsentLevel::kNone && !session_) {
     session_ = MakeSession();
   }
 
-  if (!consent_store_->Save(level) && !consent_store_->Save(level)) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
+  const bool persisted = consent_store_->Save(level) || consent_store_->Save(level);
 
   if (level == ConsentLevel::kNone) {
     // Gated out: consent is already None, so session_end is not recorded. Events already
@@ -302,14 +377,17 @@ void Client::SetConsent(ConsentLevel level) {
   if (session_ && previous == ConsentLevel::kNone) session_->Start();
   if (level != ConsentLevel::kNone) SendPending();
 
-  StartConsentSync(level, anonymous_id);
+  if (initialized_) StartConsentSync(level, anonymous_id);
+  // Last, because the error callback may call Shutdown.
+  if (!persisted) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
 }
 
 void Client::EraseAndStop() {
   if (!initialized_) return;
   launch_pending_ = false;
+  pending_autocapture_.clear();  // a held first_launch is an unsent event too
+  queue_->PurgeAll();  // before SetConsent: its error callback may call Shutdown, which would save these events
   SetConsent(ConsentLevel::kNone);
-  queue_->PurgeAll();
 }
 
 Result Client::TrackDeepLink(const std::string& url) {
@@ -380,27 +458,34 @@ void Client::SendConsentSync(const std::shared_ptr<ConsentSync>& sync) {
                                                        : "Consent sync failed with status " + std::to_string(r.status) + ", will retry");
       }
     } else {
-      NotifyError(ErrorCode::kConsentSyncFailed, "Consent sync failed with status " + std::to_string(r.status));
       remove();
+      NotifyError(ErrorCode::kConsentSyncFailed, "Consent sync failed with status " + std::to_string(r.status));
     }
   });
 }
 
-void Client::Flush(std::function<void()> done) {
+void Client::Flush(std::function<void(const FlushResult&)> done) {
   if (!initialized_) {
-    if (done) done();
+    if (done) done(FlushResult{false, "Audience is not initialised"});
     return;
   }
   if (done) flush_waiters_.push_back(std::move(done));
   queue_->DrainToDisk();
   if (flushing_) return;
   flushing_ = true;
+  flush_result_ = FlushResult{};
   RunFlush();
 }
 
 void Client::RunFlush() {
   if (!flushing_ || in_flight_) return;  // an in-flight send resumes this when it completes
   if (transport_->InBackoffWindow()) {
+    // A failed send keeps its events and waits out the backoff, so whatever is still queued did not go out.
+    if (flush_result_.ok && queue_->DiskCount() > 0) {
+      flush_result_.ok = false;
+      flush_result_.message = last_send_error_.empty() ? "Sending is paused after a failed attempt. The events stay queued and are retried."
+                                                       : last_send_error_;
+    }
     FinishFlush();
     return;
   }
@@ -409,14 +494,27 @@ void Client::RunFlush() {
 
 void Client::FinishFlush() {
   flushing_ = false;
+  const FlushResult result = flush_result_;
   auto waiters = std::move(flush_waiters_);
   flush_waiters_.clear();
-  for (auto& w : waiters) w();
+  for (auto& w : waiters) w(result);
+}
+
+void Client::OnTransportError(const AudienceError& error) {
+  last_send_error_ = error.message;
+  if (flushing_ && flush_result_.ok) {
+    flush_result_.ok = false;
+    flush_result_.message = error.message;
+  }
+  if (const auto cb = config_.on_error) cb(error);
 }
 
 void Client::SendNext() {
+  last_send_error_.clear();
   in_flight_ = true;
-  transport_->SendBatch(kDefaultFlushSize, [this](bool consumed) {
+  std::weak_ptr<bool> alive = alive_;
+  transport_->SendBatch(kDefaultFlushSize, [this, alive](bool consumed) {
+    if (alive.expired()) return;  // the error callback shut the SDK down
     in_flight_ = false;
     more_pending_ = consumed && queue_->DiskCount() > 0;
     if (!flushing_) return;
@@ -433,6 +531,7 @@ void Client::Tick() {
   if (launch_pending_ && (d_.clock.NowUtc() >= launch_deadline_ || config_.attribution->AttStatus() != 0)) EnqueueGameLaunch();
   if (session_) session_->Tick();
   TickConsentSync();
+  if (!initialized_) return;  // the error callback of a failed consent send may have shut the SDK down
   const auto now = d_.clock.NowUtc();
   const auto interval = std::chrono::seconds(config_.flush_interval_seconds);
   if (queue_->ShouldDrain() || now - last_drain_ >= interval) {
@@ -464,7 +563,6 @@ void Client::Shutdown() {
   if (session_) session_->End();  // still initialised, so the gate lets session_end through
   queue_->DrainToDisk();
   initialized_ = false;
-  FinishFlush();
   session_.reset();
   transport_.reset();
   queue_.reset();
@@ -473,12 +571,23 @@ void Client::Shutdown() {
   env_.reset();
   consent_syncs_.clear();  // the records stay on disk and are resumed by the next Init
   consent_sync_store_.reset();
+  consent_store_.reset();
+  attribution_.reset();  // the provider it points at belongs to the owner and may be replaced before the next Init
+  autocapture_.reset();
+  scenes_.ForgetAdditive();  // their loads belong to a run that ended
   pending_autocapture_.clear();
+  launch_pending_ = false;
   user_id_.clear();
   identity_type_.reset();
   in_flight_ = false;
   more_pending_ = false;
+  last_send_error_.clear();
   alive_ = std::make_shared<bool>(true);  // invalidates callbacks from the old run
+  if (flushing_ && flush_result_.ok) {
+    flush_result_ = FlushResult{false, "The SDK was shut down before the send finished. Unsent events are saved and go out at the next start."};
+  }
+  // Last, so a waiter that calls Init again starts from a clean state.
+  FinishFlush();
 }
 
 }  // namespace imtbl::audience

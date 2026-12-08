@@ -64,16 +64,16 @@ audience() {
   echo "::endgroup::"
 
   # The editor's exit code is not a reliable pass or fail, so read the report. Every listed test must have passed (5.8
-  # reports them as "succeeded with warnings" because of an engine log line), and fewer than 3 means the plugin did not
-  # load or the filter matched nothing.
+  # reports them as "succeeded with warnings" because of an engine log line), and fewer than 7 means the plugin did not
+  # load, a test file dropped out of the build, or the filter matched nothing.
   python3 - "$OUT/report/index.json" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 ok = r.get("succeeded", 0) + r.get("succeededWithWarnings", 0)
 bad, not_run, total = r.get("failed", 0), r.get("notRun", 0), len(r.get("tests", []))
 print(f"Automation: {ok} passed, {bad} failed, {not_run} not run, {total} reported")
-if bad or not_run or ok != total or total < 3:
-    sys.exit("Automation tests failed, did not all run, or fewer than the 3 expected ran")
+if bad or not_run or ok != total or total < 7:
+    sys.exit("Automation tests failed, did not all run, or fewer than the 7 expected ran")
 PY
 }
 

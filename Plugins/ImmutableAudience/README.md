@@ -61,12 +61,73 @@ Audience->TrackJson(TEXT("level_complete"), TEXT("{\"level\":3,\"won\":true}"));
 Audience->Identify(TEXT("76561198000000000"), EImmutableIdentityType::Steam, {});   // needs Full consent
 ```
 
-The SDK sends `session_start`, `session_heartbeat`, `session_end`, `game_launch`, and
-`first_launch` / `app_updated` by itself.
+The SDK sends `session_start`, `session_heartbeat`, `session_end`, `game_launch`,
+`first_launch` / `app_updated` and `scene_loaded` / `scene_unloaded` by itself. `button_clicked` is off until you switch
+it on. See [Automatic events](#automatic-events).
 
 `TrackMilestoneReached(Name)` sends the property `milestone_name` (not `name`, which the backend would read as the
 player's name), as the Unity and TypeScript SDKs do. The same applies to `Track("milestone_reached", ...)`: it must
 carry `milestone_name`.
+
+## Start, stop, flush and the signed-in user
+
+All of these are on the subsystem, in C++ and Blueprint.
+
+| Call | What it does | Compared with Unity |
+| --- | --- | --- |
+| `Shutdown` | Ends the session and saves unsent events to disk. `Init` works again afterwards, in the same run, with a clean state. | Unity's `Shutdown` also does a final blocking send. Unreal cannot block the game thread, so call `FlushAsync` first and `Shutdown` from its callback to send them now. |
+| `Flush` | Sends everything queued, with no result. | Same as before. |
+| `FlushAsync` | Sends everything queued, then calls you back once, on the game thread, with `bSuccess` and an `Error` text. Blueprint gets a **Flush Async** node with an **On Complete** pin. C++ takes the same delegate or a lambda. | Unity's `FlushAsync` returns a task and reports failures only on the error callback. Unreal also gives the result to the caller. |
+| `GetUserId`, `GetCurrentIdentityType` | The user from the last `Identify`. Empty, or `false` for the type, after `Reset`, below Full consent and before `Init`. | Same as Unity's `UserId` and `CurrentIdentityType`. |
+| `TrackAchievementUnlocked(Id, Name, Type)` | `Type` is optional: `None` sends only the ID and name. Otherwise `achievement_type` is `onboarding`, `progression`, `mastery`, `social` or `collection`. | Same values as Unity's `AchievementType`. |
+
+`FlushAsync` says `bSuccess = false` when events were left queued (offline, a server error, or waiting out a retry), when a
+batch was rejected (some or all of it), when the SDK was shut down before the send finished, and when it is not running.
+Events the server could not take stay queued and are retried. Events it rejected are dropped, and the error says so. The
+callback can run before `FlushAsync` returns, for example when nothing is queued. If you send again from the callback after
+a failure, wait a few seconds first, or a send that keeps failing will loop.
+
+## Automatic events
+
+Each group has its own switch, a cap per session and a share of sessions that send it. They are in Project Settings >
+Plugins > Immutable Audience > Automatic Events. Names and defaults match the Unity SDK.
+
+| Group | Events | Default | Max per session | Consent needed |
+| --- | --- | --- | --- | --- |
+| Level events | `scene_loaded` (`scene_name`, `load_mode`, `previous_scene_name`), `scene_unloaded` (`scene_name`, `load_mode`) | on | 50, both events together | Anonymous |
+| First launch | `first_launch` | on | 1 | Anonymous |
+| App updated | `app_updated` (`previous_version`, `version`) | on | 1 | Anonymous |
+| Button clicks | `button_clicked` (`element_id`, `element_type`, `scene_name`) | **off** | 50 | Anonymous |
+
+- **Sample rate** (0 to 1, default 1) is the share of sessions that send the group. It is decided once per session, so a
+  sampled session keeps its whole journey. Leave it at 1 for first launch and app updated: a player sampled out never
+  sends them later. The count starts again in each new session. A cap of 0 sends nothing from the group.
+- `first_launch` and `app_updated` are decided at `Init` and held until consent allows them. Level events and button clicks
+  are not held: below Anonymous they are dropped, and a map seen without consent is never reported later.
+- **Level events.** A map load sends `scene_loaded` with `load_mode` `single`, plus `previous_scene_name` once there is a
+  previous map. A streamed-in sublevel sends `scene_loaded` with `additive`, and its removal sends `scene_unloaded`, but
+  only for a sublevel whose load was reported, so every unload has a matching load. Loading a new map forgets the old
+  map's sublevels without sending `scene_unloaded` for them. World Partition cells and Level Instances are not reported:
+  they stream in and out as the player moves. Maps loaded before the SDK started are not reported but still become the
+  previous map. Sublevels that load as part of a map load are not reported, only ones streamed in after it. In Play In
+  Editor the map you press Play on is not announced by the editor, so it is not reported, and neither are its sublevels.
+  Maps you travel to afterwards are. Names are sent as they are: do not put player data in map
+  names.
+- **Button clicks.** The SDK watches the mouse, the keyboard (Enter and Space) and the gamepad accept button for a press and
+  release on the same UMG button, and sends the widget name as `element_id`, never the label, with `element_type` `button`
+  and `scene_name` set to the current map (left out when there is none). A double click counts as two clicks, as it does
+  for the button itself, and a disabled button counts none. It works in Shipping builds. For a CommonUI button the name is
+  the one the CommonUI button widget has. Name your buttons: a generic name says nothing, and a name such as
+  `BuyDragonSwordButton` can reveal unreleased content. Buttons written in plain Slate are skipped. Keyboard and gamepad
+  presses on CommonUI buttons, and touch input, have not been tried in a game. With several Play In Editor clients, each client counts only the clicks in its own window.
+- **Duplicate warning.** If your game calls `Track` with one of these names while its group is on, the SDK logs one warning
+  per name in `LogImmutableAudience` and still sends your event, so both arrive. Remove your call or switch the group off.
+  The same one-time warning covers the names the SDK always sends and you cannot switch off: `game_launch`,
+  `session_start`, `session_end`, `session_heartbeat`, `tracking_authorization_changed` and `install_referrer_received`.
+
+The backend accepts `surface` `unreal`, any library name and any consent source. `scene_loaded`, `scene_unloaded` and
+`button_clicked` are not standard events, so it takes any properties for them. This was read from the backend's validation
+code, not checked with a live send.
 
 ## Where it runs
 
@@ -75,14 +136,15 @@ The subsystem is not created for dedicated servers or commandlets, and not in th
 `GetSubsystem<UImmutableAudienceSubsystem>()` returns null: null-check it in C++ code that also runs in the editor. With
 Enable In Editor on, every PIE client gets its own queue, identity and consent files under
 `Saved/ImmutableAudiencePIE/<instance>/`, so two PIE clients never share state. A packaged game, `-game` and standalone
-launches are unaffected. CI compiles this on Linux. Enable In Editor and PIE have not been run in CI.
+launches are unaffected. When Enable In Editor is on, events from the editor and Play In Editor are marked as test traffic
+automatically. CI compiles this on Linux. Enable In Editor and PIE have not been run in CI.
 
 ## Session lifecycle
 
 - Desktop: losing focus pauses the session and regaining it resumes. Mobile: going to the background pauses and
   foreground resumes (mobile focus events also fire for the keyboard and notifications, so they are not used).
-- **Session Pause Timeout Seconds** (default 30): a pause longer than this ends the session on resume and starts a
-  new one. 30 is the Unity SDK's value, where it is fixed, so the same player behaviour gives the same session counts.
+- A pause longer than 30 seconds ends the session on resume and starts a new one. 30 is the Unity SDK's value, so the
+  same player behaviour gives the same session counts. It is fixed, not a setting.
 - On mobile, going to the background writes every buffered event to disk and starts a send straight away: iOS and
   Android can kill a backgrounded app without calling any terminate hook, so the SDK does not rely on one. Events
   that did not finish sending stay on disk for the next launch.
@@ -125,12 +187,12 @@ Below Full the SDK never asks the OS for an advertising ID. The SDK never shows 
 `NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
 Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
 the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
-(no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values, pending backend confirmation). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
+(no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values; the backend reads the platform as a plain string). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
 
 ## Delete my data, deep links
 
 - `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
-- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. CI compiles this on Linux, and the core's tests cover the parsing. Your app must register its own URL scheme. The event name is pending backend confirmation.
+- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. CI compiles this on Linux, and the core's tests cover the parsing. Your app must register its own URL scheme. `deep_link_opened` is not a standard event, so the backend accepts any properties.
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
@@ -152,8 +214,8 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
   408 and 429 keep the events and honour `Retry-After`; 401 and 403 (a wrong key, say) keep the events and back off, so
   fixing the key delivers them; 413 halves the batch until a single event, which is dropped if still too large;
   other 4xx, 501 and 505 drop the batch and report it; other 5xx and network errors keep it. No gzip.
-- On exit the SDK persists what is queued; it is sent on the next launch. Call **Flush** earlier
-  if you need it sooner.
+- On exit, or on **Shutdown**, the SDK persists what is queued; it is sent on the next launch or the next **Init**. Call
+  **Flush** or **Flush Async** earlier if you need it sooner.
 - Failures that are not your fault (rejected batch, offline) arrive on **On Error** and in the log
   (`LogImmutableAudience`). Argument mistakes make the call return `false` and log a warning.
 - Everything runs on the game thread. Call the subsystem from the game thread.
@@ -164,10 +226,9 @@ The SDK adds the same device data as the Unity SDK, under the same names. Messag
 and version), `timezone`, `locale` (for example `en-US`) and `screen` (`1920x1080`, the primary display). `game_launch`
 gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `version`, `build_guid`, `os_family`,
 `device_model`, `gpu`, `gpu_vendor`, `cpu`, `cpu_cores`, `ram_mb`, `screen_dpi` and, on iOS, `screen_scale`, plus
-`engine_version` in place of Unity's `unity_version` (pending backend confirmation). Unreal reports a DPI scale factor,
+`engine_version` in place of Unity's `unity_version` (the backend reads neither). Unreal reports a DPI scale factor,
 not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
-`None`, and a game_launch built at `None` is not replayed later. **Context Overrides** in Project Settings adds or
-replaces `context` members (for example a timezone you prefer). CI compiles the Linux path. The Windows, Mac and mobile paths have not been built.
+`None`, and a game_launch built at `None` is not replayed later. CI compiles the Linux path. The Windows, Mac and mobile paths have not been built.
 
 ## Dependencies
 

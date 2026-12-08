@@ -7,7 +7,11 @@
 #include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
+#include "AudienceSettingsMapping.h"
+#include "ButtonClickCapture.h"
 #include "DeviceInfo.h"
+#include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreMisc.h"
@@ -19,8 +23,11 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/EngineVersion.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Stats/Stats.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 #include "UnrealPorts.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogImmutableAudience, Log, All);
@@ -38,6 +45,7 @@ struct UImmutableAudienceSubsystem::FImpl
 	FUnrealHttpClient Http;
 	std::unique_ptr<core::IAttributionProvider> Attribution;  // before Client: outlives it
 	core::Client Client{core::Client::Deps{Clock, Ids, Files, Http}};
+	FButtonClickCapture Buttons;
 };
 
 namespace
@@ -86,6 +94,57 @@ core::IdentityType ToCore(EImmutableIdentityType T)
 	case EImmutableIdentityType::Email: return core::IdentityType::kEmail;
 	default: return core::IdentityType::kCustom;
 	}
+}
+
+EImmutableIdentityType FromCore(core::IdentityType T)
+{
+	switch (T)
+	{
+	case core::IdentityType::kPassport: return EImmutableIdentityType::Passport;
+	case core::IdentityType::kSteam: return EImmutableIdentityType::Steam;
+	case core::IdentityType::kEpic: return EImmutableIdentityType::Epic;
+	case core::IdentityType::kGoogle: return EImmutableIdentityType::Google;
+	case core::IdentityType::kApple: return EImmutableIdentityType::Apple;
+	case core::IdentityType::kDiscord: return EImmutableIdentityType::Discord;
+	case core::IdentityType::kEmail: return EImmutableIdentityType::Email;
+	default: return EImmutableIdentityType::Custom;
+	}
+}
+
+bool ToCore(EImmutableAchievementType T, core::AchievementType& Out)
+{
+	switch (T)
+	{
+	case EImmutableAchievementType::Onboarding: Out = core::AchievementType::kOnboarding; return true;
+	case EImmutableAchievementType::Progression: Out = core::AchievementType::kProgression; return true;
+	case EImmutableAchievementType::Mastery: Out = core::AchievementType::kMastery; return true;
+	case EImmutableAchievementType::Social: Out = core::AchievementType::kSocial; return true;
+	case EImmutableAchievementType::Collection: Out = core::AchievementType::kCollection; return true;
+	default: return false;
+	}
+}
+
+/** The map or sublevel name without the Play In Editor prefix, so editor and packaged runs report the same name. */
+FString LevelName(const UPackage* Package)
+{
+	return UWorld::RemovePIEPrefix(FPackageName::GetShortName(Package->GetName()));
+}
+
+/** False for the pieces of a big world (World Partition cells, Level Instances): they stream in and out as the player moves, so they are not screens. */
+bool IsContentLevel(const ULevel* Level, const UWorld* World)
+{
+	if (Level->IsWorldPartitionRuntimeCell())
+	{
+		return false;
+	}
+	for (const ULevelStreaming* Streaming : World->GetStreamingLevels())
+	{
+		if (Streaming && Streaming->GetLoadedLevel() == Level)
+		{
+			return !Streaming->GetClass()->GetName().Contains(TEXT("LevelInstance"));
+		}
+	}
+	return true;
 }
 
 EImmutableAudienceErrorCode FromCore(core::ErrorCode C)
@@ -186,10 +245,19 @@ void UImmutableAudienceSubsystem::Deinitialize()
 	{
 		// Persists queued events; they are sent on the next launch. Sending needs the
 		// event loop, which is already stopping here.
-		Impl->Client.Shutdown();
+		Shutdown();
 		Impl.Reset();
 	}
 	Super::Deinitialize();
+}
+
+void UImmutableAudienceSubsystem::Shutdown()
+{
+	if (Impl.IsValid())
+	{
+		StopButtonCapture();
+		Impl->Client.Shutdown();
+	}
 }
 
 void UImmutableAudienceSubsystem::Tick(float)
@@ -227,6 +295,12 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	{
 		return false;
 	}
+	if (Impl->Client.initialized())
+	{
+		// A second start would replace the attribution provider the running client still points at.
+		UE_LOG(LogImmutableAudience, Warning, TEXT("Init was called while the SDK is already running, so it was ignored. Call Shutdown first to start it again."));
+		return true;
+	}
 	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
 
 	core::Config Config;
@@ -247,20 +321,18 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		const bool bSteam = IOnlineSubsystem::DoesInstanceExist(FName(TEXT("STEAM")));
 		Config.distribution_platform = core::PickDistributionPlatform(bSteam, Args);
 #if defined(PLATFORM_PS5) && PLATFORM_PS5
-		Config.distribution_platform = "playstation";  // new wire value, pending backend confirmation
+		Config.distribution_platform = "playstation";  // the backend reads distribution_platform as a plain string
 #elif (defined(PLATFORM_XSX) && PLATFORM_XSX) || (defined(PLATFORM_XBOXONE) && PLATFORM_XBOXONE)
-		Config.distribution_platform = "xbox";  // new wire value, pending backend confirmation
+		Config.distribution_platform = "xbox";
 #elif defined(PLATFORM_SWITCH) && PLATFORM_SWITCH
-		Config.distribution_platform = "switch";  // new wire value, pending backend confirmation
+		Config.distribution_platform = "switch";
 #endif
 	}
-	Config.test_mode = Settings->bTestMode;
+	Config.test_mode = IsTestTraffic(Settings->bTestMode, GIsEditor);
 	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;
 	Config.flush_size = Settings->FlushSize;
 	Config.base_url = ToStd(Settings->BaseUrl);
-	Config.session_pause_timeout_seconds = Settings->SessionPauseTimeoutSeconds;
-	Config.autocapture_first_launch = Settings->bTrackFirstLaunch;
-	Config.autocapture_app_updated = Settings->bTrackAppUpdated;
+	Config.autocapture = AutocaptureFromSettings(*Settings);
 	if (Settings->bEnableMobileAttribution)
 	{
 		Impl->Attribution = MakePlatformAttribution();  // null where the platform has none
@@ -269,13 +341,9 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
 
-	// Mirrors the Unity SDK's launch properties and message context. PENDING BACKEND CONFIRMATION: "engine_version".
+	// Mirrors the Unity SDK's launch properties and message context.
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
 	CollectDeviceContext(Config.context, Config.launch_properties);
-	for (const TPair<FString, FString>& Override : Settings->ContextOverrides)
-	{
-		Config.context.Set(ToStd(Override.Key), ToStd(Override.Value));
-	}
 
 	TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
 	Config.on_error = [Weak](const core::AudienceError& E)
@@ -287,12 +355,14 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		}
 	};
 	Config.on_log = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Verbose, TEXT("%s"), *FromStd(Line)); };
+	Config.on_warning = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Warning, TEXT("%s"), *FromStd(Line)); };
 
 	(void)bFromSettings;
 	const bool bOk = Report(Impl->Client.Init(Config), TEXT("Init"));
 	if (bOk)
 	{
 		TryIdentifySteamUser();
+		StartButtonCapture();
 	}
 	return bOk;
 }
@@ -305,6 +375,22 @@ bool UImmutableAudienceSubsystem::IsInitialized() const
 FString UImmutableAudienceSubsystem::GetSessionId() const
 {
 	return Impl.IsValid() ? FromStd(Impl->Client.SessionId()) : FString();
+}
+
+FString UImmutableAudienceSubsystem::GetUserId() const
+{
+	return Impl.IsValid() ? FromStd(Impl->Client.UserId()) : FString();
+}
+
+bool UImmutableAudienceSubsystem::GetCurrentIdentityType(EImmutableIdentityType& OutIdentityType) const
+{
+	const std::optional<core::IdentityType> Type = Impl.IsValid() ? Impl->Client.CurrentIdentityType() : std::nullopt;
+	if (!Type)
+	{
+		return false;
+	}
+	OutIdentityType = FromCore(*Type);
+	return true;
 }
 
 bool UImmutableAudienceSubsystem::Track(const FString& EventName, const TMap<FString, FString>& Properties)
@@ -382,11 +468,16 @@ bool UImmutableAudienceSubsystem::TrackResource(EImmutableResourceFlow Flow, con
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackResource")) && Report(Impl->Client.Track(Event), TEXT("TrackResource"));
 }
 
-bool UImmutableAudienceSubsystem::TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName)
+bool UImmutableAudienceSubsystem::TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName, EImmutableAchievementType AchievementType)
 {
 	core::AchievementUnlockedEvent E;
 	E.achievement_id = ToStd(AchievementId);
 	E.achievement_name = ToStd(AchievementName);
+	core::AchievementType Type;
+	if (ToCore(AchievementType, Type))
+	{
+		E.achievement_type = Type;
+	}
 	core::Event Event;
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackAchievementUnlocked")) && Report(Impl->Client.Track(Event), TEXT("TrackAchievementUnlocked"));
 }
@@ -522,6 +613,31 @@ void UImmutableAudienceSubsystem::Flush()
 	}
 }
 
+void UImmutableAudienceSubsystem::FlushAsync(const FImmutableAudienceOnFlushComplete& OnComplete)
+{
+	FlushAsync([OnComplete](bool bSuccess, const FString& Error) { OnComplete.ExecuteIfBound(bSuccess, Error); });
+}
+
+void UImmutableAudienceSubsystem::FlushAsync(TFunction<void(bool bSuccess, const FString& Error)> OnComplete)
+{
+	if (!Impl.IsValid())
+	{
+		if (OnComplete)
+		{
+			OnComplete(false, TEXT("Audience is not running here (dedicated server, commandlet, or the editor without Enable In Editor)."));
+		}
+		return;
+	}
+	Impl->Client.Flush(
+		[OnComplete = MoveTemp(OnComplete)](const core::FlushResult& Result)
+		{
+			if (OnComplete)
+			{
+				OnComplete(Result.ok, FromStd(Result.message));
+			}
+		});
+}
+
 void UImmutableAudienceSubsystem::BindLifecycle()
 {
 	// Like Unity: desktop pauses on focus loss only (an alt-tab must not roll the session on mobile, where focus
@@ -534,6 +650,10 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 	PauseHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
 	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
 #endif
+	// Kept for the subsystem's whole life, like Unity's scene hooks, so a map seen before Init still sets previous_scene_name.
+	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandlePostLoadMap);
+	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandleLevelAdded);
+	LevelRemovedHandle = FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandleLevelRemoved);
 	// Best effort only: mobile does not reliably deliver this, which is why background persists the queue itself. The
 	// accessor replaces the public delegate member, which 5.5 deprecates and 5.8 removes.
 	TerminateHandle = FCoreDelegates::GetApplicationWillTerminateDelegate().AddLambda(
@@ -554,6 +674,9 @@ void UImmutableAudienceSubsystem::UnbindLifecycle()
 	FCoreDelegates::ApplicationWillEnterBackgroundDelegate.Remove(BackgroundHandle);
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(ForegroundHandle);
 	FCoreDelegates::GetApplicationWillTerminateDelegate().Remove(TerminateHandle);
+	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
+	FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedHandle);
+	FWorldDelegates::LevelRemovedFromWorld.Remove(LevelRemovedHandle);
 }
 
 void UImmutableAudienceSubsystem::HandlePause()
@@ -577,5 +700,67 @@ void UImmutableAudienceSubsystem::HandleResume()
 	if (Impl.IsValid())
 	{
 		Impl->Client.OnResume();
+	}
+}
+
+bool UImmutableAudienceSubsystem::IsOwnWorld(const UWorld* World) const
+{
+	// PIE clients share one process, so a load in another client's world must not count here.
+	return World && World->IsGameWorld() && World->GetGameInstance() == GetGameInstance();
+}
+
+void UImmutableAudienceSubsystem::HandlePostLoadMap(UWorld* World)
+{
+	if (Impl.IsValid() && IsOwnWorld(World))
+	{
+		MapWorld = World;
+		Impl->Client.OnSceneLoaded(ToStd(LevelName(World->GetOutermost())), /*additive*/ false);
+	}
+}
+
+void UImmutableAudienceSubsystem::HandleLevelAdded(ULevel* Level, UWorld* World)
+{
+	// The persistent level is the map itself, which HandlePostLoadMap reports. Sublevels that load while a map is still
+	// loading come before that report, so they are left out rather than filed under the old map.
+	if (Impl.IsValid() && Level && !Level->IsPersistentLevel() && IsOwnWorld(World) && World == MapWorld.Get() && IsContentLevel(Level, World))
+	{
+		Impl->Client.OnSceneLoaded(ToStd(LevelName(Level->GetOutermost())), /*additive*/ true, static_cast<int64>(reinterpret_cast<UPTRINT>(Level)));
+	}
+}
+
+void UImmutableAudienceSubsystem::HandleLevelRemoved(ULevel* Level, UWorld* World)
+{
+	if (Impl.IsValid() && Level && !Level->IsPersistentLevel() && IsOwnWorld(World))
+	{
+		Impl->Client.OnSceneUnloaded(static_cast<int64>(reinterpret_cast<UPTRINT>(Level)));
+	}
+}
+
+void UImmutableAudienceSubsystem::StartButtonCapture()
+{
+	if (!Impl.IsValid() || !Impl->Client.IsAutocaptureEnabled(core::AutocaptureGroup::kButtonClicks))
+	{
+		return;
+	}
+	TWeakObjectPtr<UImmutableAudienceSubsystem> Weak(this);
+	Impl->Buttons.Start(
+		[Weak](const FString& ElementId, const UWorld* World)
+		{
+			// Every PIE client starts its own capture on the one Slate app: count a click only for the client it happened in.
+			if (const UImmutableAudienceSubsystem* Self = Weak.Get())
+			{
+				if (Self->Impl.IsValid() && Self->IsOwnWorld(World))
+				{
+					Self->Impl->Client.OnButtonClicked(ToStd(ElementId));
+				}
+			}
+		});
+}
+
+void UImmutableAudienceSubsystem::StopButtonCapture()
+{
+	if (Impl.IsValid())
+	{
+		Impl->Buttons.Stop();
 	}
 }
