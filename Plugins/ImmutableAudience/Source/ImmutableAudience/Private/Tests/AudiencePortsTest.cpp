@@ -1,5 +1,5 @@
 // In-engine checks of the Audience platform seams: file store and id generator. Run from Session Frontend >
-// Automation, filter "Immutable.Audience". CI runs them on Linux (unreal-build.yml).
+// Automation, filter "Immutable.Audience". CI runs them on Linux (unreal-build.yml), Windows and Mac (unreal-desktop.yml).
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -7,6 +7,28 @@
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "UnrealPorts.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+
+namespace
+{
+// Opens the file with no delete sharing, which blocks replacing or deleting it until it is closed. Null on failure.
+void* LockFile(const FString& Path)
+{
+	HANDLE Handle = ::CreateFileW(*Path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+	return Handle == INVALID_HANDLE_VALUE ? nullptr : Handle;
+}
+
+void UnlockFile(void* Handle)
+{
+	::CloseHandle(static_cast<HANDLE>(Handle));
+}
+} // namespace
+
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 
 using namespace ImmutableAudience;
 
@@ -28,6 +50,44 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	Files.Remove(Dir);
 	return true;
 }
+
+#if PLATFORM_WINDOWS
+// The replace fails for a real reason: the file is open elsewhere without delete sharing. The old value must survive.
+// The old delete-then-move code would pass this too (the delete also fails on a locked file): it guards the failure
+// path, not the crash gap, which this test does not reproduce.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreLockedTest, "Immutable.Audience.Ports.FailedReplaceKeepsTheOldValue",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceFileStoreLockedTest::RunTest(const FString&)
+{
+	FUnrealFileStore Files;
+	const std::string Dir = "imtbl_audience_test_locked";
+	const std::string Path = Dir + "/file";
+	std::string Out;
+	if (!TestTrue(TEXT("write the old value"), Files.WriteAtomic(Path, "old")))
+	{
+		return false;
+	}
+
+	const FString Full = FPaths::Combine(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()), FromStd(Path));
+	void* Lock = LockFile(Full);
+	if (!Lock)
+	{
+		AddError(TEXT("could not open the file to lock it, so the replace was not tested"));
+		return false;
+	}
+	const bool bReplaced = Files.WriteAtomic(Path, "new");
+	UnlockFile(Lock);
+
+	TestFalse(TEXT("the replace reports failure while the file is locked"), bReplaced);
+	TestTrue(TEXT("the old value survives"), Files.ReadAll(Path, &Out) && Out == "old");
+	TestTrue(TEXT("the replace works again once the lock is gone"), Files.WriteAtomic(Path, "new") && Files.ReadAll(Path, &Out) && Out == "new");
+
+	Files.Remove(Path);
+	Files.Remove(Path + ".tmp");
+	Files.Remove(Dir);
+	return true;
+}
+#endif // PLATFORM_WINDOWS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceIdTest, "Immutable.Audience.Ports.IdIsLowercaseUuid",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)

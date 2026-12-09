@@ -1,0 +1,225 @@
+---
+name: Unreal desktop build
+
+# Compiles the Audience plugin with the real Windows and Mac toolchains and runs its in-engine tests on self-hosted
+# runners. Unity's Windows and Mac cells run on the same machines. Repository variables switch the jobs on, so with no
+# engine installed nothing waits for a runner (the hosted script tests always run):
+#   UE_WIN_ROOT_5_5, UE_WIN_ROOT_5_8, UE_MAC_ROOT_5_5, UE_MAC_ROOT_5_8   the folder that holds Engine/
+#   UE_WIN_VERSION_5_5 and so on (optional)   the exact engine version to require, for example 5.5.4
+#   UE_MAC_DEVELOPER_DIR (optional)           the Xcode to build with, for example /Applications/Xcode.app/Contents/Developer
+# Runner labels: [self-hosted, Windows, unreal] and [self-hosted, macOS, unreal]. Pull requests test 5.5 only; the
+# weekly and manual runs test 5.5 and 5.8 and, on Windows 5.5, v1 beside Audience (v1 is slow to compile).
+# Reset on every run, whatever the trigger: the checkout (actions/checkout runs git clean -ffdx) and the build output of
+# the sample and the plugins, so objects from a pull request branch cannot carry in through the checkout. Not reset: the
+# shared engine install, the user profile (config, logs, derived data, compiler caches), other repositories' runner
+# workspaces and the rest of the host, so a rerun can be faster and a job can leave files outside the checkout.
+# These jobs are not required checks. No secrets: the in-engine tests send nothing.
+on:
+  pull_request:
+    paths:
+      - "Plugins/**"
+      - "Samples/**"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/scripts/unreal-ci.ps1"
+      - ".github/scripts/test-unreal-ci.ps1"
+      - ".github/workflows/unreal-desktop.yml"
+  schedule:
+    # Sunday 14:00 UTC, a day after Unity's weekly run (Saturday 14:00 UTC) on the same machines.
+    - cron: "0 14 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-desktop-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.cells.outputs.windows }}
+      mac: ${{ steps.cells.outputs.mac }}
+      v1: ${{ steps.cells.outputs.v1 }}
+    steps:
+      - id: cells
+        env:
+          EVENT: ${{ github.event_name }}
+          UE_WIN_ROOT_5_5: ${{ vars.UE_WIN_ROOT_5_5 }}
+          UE_WIN_ROOT_5_8: ${{ vars.UE_WIN_ROOT_5_8 }}
+          UE_MAC_ROOT_5_5: ${{ vars.UE_MAC_ROOT_5_5 }}
+          UE_MAC_ROOT_5_8: ${{ vars.UE_MAC_ROOT_5_8 }}
+          UE_WIN_VERSION_5_5: ${{ vars.UE_WIN_VERSION_5_5 }}
+          UE_WIN_VERSION_5_8: ${{ vars.UE_WIN_VERSION_5_8 }}
+          UE_MAC_VERSION_5_5: ${{ vars.UE_MAC_VERSION_5_5 }}
+          UE_MAC_VERSION_5_8: ${{ vars.UE_MAC_VERSION_5_8 }}
+        run: |
+          versions="5_5"
+          [[ $EVENT == pull_request ]] || versions="5_5 5_8"
+          # cells <WIN|MAC>: one JSON object per engine version whose root variable is set.
+          cells() {
+            local v root pin
+            for v in $versions; do
+              root=UE_${1}_ROOT_$v
+              pin=UE_${1}_VERSION_$v
+              [[ -n ${!root:-} ]] || continue
+              jq -cn --arg ue "${v/_/.}" --arg root "${!root}" --arg pin "${!pin:-}" '{ue: $ue, root: $root, pin: $pin}'
+            done | jq -cs '.'
+          }
+          {
+            echo "windows=$(cells WIN)"
+            echo "mac=$(cells MAC)"
+            if [[ $EVENT != pull_request && -n ${UE_WIN_ROOT_5_5:-} ]]; then echo "v1=true"; else echo "v1=false"; fi
+          } | tee -a "$GITHUB_OUTPUT"
+
+  script-tests:
+    name: Unreal / script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: .github/scripts/test-unreal-ci.ps1
+
+  windows:
+    name: Unreal / Windows ${{ matrix.cell.ue }} (build and tests)
+    needs: plan
+    if: needs.plan.outputs.windows != '[]' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.fork == false && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: [self-hosted, Windows, unreal]
+    timeout-minutes: 90  # guessed: no run exists yet. The script also limits each build to 30 minutes and the tests to 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.windows) }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      UE_ROOT: ${{ matrix.cell.root }}
+      UE_CI_VERSION: ${{ matrix.cell.ue }}
+      UE_CI_PIN: ${{ matrix.cell.pin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner check
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode check
+      - name: Build and test
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode audience
+      - name: Summary
+        if: always()
+        run: |
+          $results = 'ue-ci-out/results.txt'
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Windows $($env:UE_CI_VERSION)"
+          if (Test-Path -LiteralPath $results) { Get-Content -LiteralPath $results | ForEach-Object { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($_ -replace '^RESULT ', '- ') } }
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-windows-${{ matrix.cell.ue }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+            ue-ci-out/engine-logs
+          if-no-files-found: ignore
+          overwrite: true
+
+  mac:
+    name: Unreal / Mac ${{ matrix.cell.ue }} (build and tests)
+    needs: plan
+    if: needs.plan.outputs.mac != '[]' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.fork == false && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: [self-hosted, macOS, unreal]
+    timeout-minutes: 90  # guessed: no run exists yet. The script also limits each build to 30 minutes and the tests to 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.mac) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      UE_ROOT: ${{ matrix.cell.root }}
+      UE_CI_VERSION: ${{ matrix.cell.ue }}
+      UE_CI_PIN: ${{ matrix.cell.pin }}
+      UE_CI_DEVELOPER_DIR: ${{ vars.UE_MAC_DEVELOPER_DIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner check
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" check Mac
+      - name: Build and test
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" audience Mac
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Mac $UE_CI_VERSION"; echo; sed 's/^RESULT /- /' ue-ci-out/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" cleanup Mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-mac-${{ matrix.cell.ue }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+            ue-ci-out/engine-logs
+          if-no-files-found: ignore
+          overwrite: true
+
+  # v1 is at the root of this repository and Audience beside it. A game links one binary, so the Shipping target is built
+  # too: duplicate symbols do not show in the editor build. A failure counts only if v1 builds alone; otherwise the
+  # summary says NOT CHECKED, and the job still passes. The Linux job cannot do this: v1 does not compile on Linux. It
+  # runs after the Windows cells so two builds never wait on the same engine's build lock, which counts against the limit.
+  v1-windows:
+    name: Unreal / Windows 5.5 (v1 beside Audience)
+    needs: [plan, windows]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.v1 == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.fork == false && github.event.pull_request.head.repo.full_name == github.repository)) }}
+    runs-on: [self-hosted, Windows, unreal]
+    timeout-minutes: 150  # guessed: v1 is built twice and nobody has timed it
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      UE_ROOT: ${{ vars.UE_WIN_ROOT_5_5 }}
+      UE_CI_VERSION: "5.5"
+      UE_CI_PIN: ${{ vars.UE_WIN_VERSION_5_5 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner check
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode check
+      - name: Build v1 alone, then v1 beside Audience, and run the tests
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode v1
+      - name: Summary
+        if: always()
+        run: |
+          $results = 'ue-ci-out/results.txt'
+          $lines = if (Test-Path -LiteralPath $results) { @(Get-Content -LiteralPath $results) } else { @() }
+          $headline = if ($lines -match 'NOT CHECKED') { 'NOT CHECKED: v1 alone does not build on this engine, so nothing was tested beside Audience' }
+          elseif ($lines -match ': CHECKED$') { 'CHECKED' }
+          else { 'no result: the job stopped before it finished' }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### v1 beside Audience on Windows 5.5: $headline"
+          $lines | ForEach-Object { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($_ -replace '^RESULT ', '- ') }
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-windows-5.5-v1
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+            ue-ci-out/engine-logs
+          if-no-files-found: ignore
+          overwrite: true

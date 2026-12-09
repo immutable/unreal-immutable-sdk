@@ -10,6 +10,32 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+
+namespace
+{
+// Deleting the old file and then moving the new one in leaves a gap where a crash loses the old value, and the engine's
+// MoveFile does not replace an existing file. This is one call. Like the engine's own file calls, it lifts the 260 limit.
+bool MoveOverExisting(const FString& From, const FString& To)
+{
+	auto ToWin32 = [](FString Path)
+	{
+		FPaths::MakePlatformFilename(Path);
+		if (Path.Len() >= 260 && !Path.StartsWith(TEXT("\\\\?\\")))
+		{
+			Path = Path.StartsWith(TEXT("\\\\")) ? TEXT("\\\\?\\UNC\\") + Path.RightChop(2) : TEXT("\\\\?\\") + Path;
+		}
+		return Path;
+	};
+	return ::MoveFileExW(*ToWin32(From), *ToWin32(To), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+} // namespace
+
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 namespace ImmutableAudience
 {
 std::chrono::system_clock::time_point FUnrealClock::NowUtc() const
@@ -62,9 +88,10 @@ bool FUnrealFileStore::WriteAtomic(const std::string& Path, const std::string& D
 		return false;
 	}
 #if PLATFORM_WINDOWS
-	Files.DeleteFile(*Final);  // MoveFile does not replace an existing file on Windows, so this one is not atomic
-#endif
+	return MoveOverExisting(Tmp, Final);
+#else
 	return Files.MoveFile(*Final, *Tmp);
+#endif
 }
 
 bool FUnrealFileStore::Remove(const std::string& Path)

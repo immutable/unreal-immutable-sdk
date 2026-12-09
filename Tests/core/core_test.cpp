@@ -96,6 +96,77 @@ TEST(identity_migrates_legacy_plain_uuid_file) {
   CHECK_TRUE(f.files[kIdentityFile].find("deviceId") != std::string::npos);
 }
 
+TEST(identity_is_read_from_the_tmp_file_when_only_that_is_left) {
+  FakeFiles f;
+  SeqIds ids;
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  IdentityStore peek(f, ids);
+  CHECK_EQ(peek.Peek(), std::string("anon-tmp"));
+  IdentityStore s(f, ids);
+  CHECK_EQ(s.AnonymousId(ConsentLevel::kAnonymous), std::string("anon-tmp"));
+  CHECK_EQ(s.DeviceId(ConsentLevel::kAnonymous), std::string("device-tmp"));
+  IdentityStore r(f, ids);
+  r.RotateAnonymous();
+  CHECK_EQ(r.DeviceId(ConsentLevel::kAnonymous), std::string("device-tmp"));
+  CHECK_TRUE(r.AnonymousId(ConsentLevel::kAnonymous) != "anon-tmp");
+}
+
+TEST(identity_ignores_a_half_written_tmp_file) {
+  FakeFiles f;
+  SeqIds ids;
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tm)";
+  IdentityStore peek(f, ids);
+  CHECK_TRUE(peek.Peek().empty());
+  IdentityStore s(f, ids);
+  const std::string anon = s.AnonymousId(ConsentLevel::kAnonymous);
+  CHECK_TRUE(!anon.empty() && anon.find("anon-tm") == std::string::npos);
+  f.files.erase(kIdentityFile);
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-only"})";
+  IdentityStore partial(f, ids);
+  CHECK_TRUE(partial.Peek().empty());
+}
+
+TEST(identity_prefers_the_main_file_over_a_leftover_tmp_file) {
+  FakeFiles f;
+  SeqIds ids;
+  f.files[kIdentityFile] = R"({"anonymousId":"anon-main","deviceId":"device-main"})";
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  IdentityStore s(f, ids);
+  CHECK_EQ(s.AnonymousId(ConsentLevel::kAnonymous), std::string("anon-main"));
+  CHECK_EQ(s.DeviceId(ConsentLevel::kAnonymous), std::string("device-main"));
+}
+
+TEST(identity_reset_also_removes_a_leftover_tmp_file) {
+  FakeFiles f;
+  SeqIds ids;
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  IdentityStore s(f, ids);
+  s.Reset();
+  CHECK_TRUE(f.files.empty());
+  IdentityStore after(f, ids);
+  CHECK_TRUE(after.Peek().empty());
+  CHECK_TRUE(after.AnonymousId(ConsentLevel::kAnonymous) != "anon-tmp");
+}
+
+TEST(rotating_without_a_device_id_removes_a_leftover_tmp_file) {
+  FakeFiles f;
+  SeqIds ids;
+  f.files[kIdentityFile] = "legacy-uuid";
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  IdentityStore s(f, ids);
+  s.RotateAnonymous();
+  CHECK_TRUE(f.files.empty());
+}
+
+TEST(consent_is_read_from_the_tmp_file_when_only_that_is_left) {
+  FakeFiles f;
+  f.files[std::string(kConsentFile) + ".tmp"] = "2";
+  ConsentStore s(f);
+  CHECK_TRUE(s.Load() == ConsentLevel::kFull);
+  f.files[kConsentFile] = "1";
+  CHECK_TRUE(s.Load() == ConsentLevel::kAnonymous);
+}
+
 TEST(identity_survives_failed_writes_in_memory) {
   FakeFiles f;
   f.fail_writes = true;

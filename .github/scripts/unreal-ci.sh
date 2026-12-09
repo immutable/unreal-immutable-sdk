@@ -1,28 +1,68 @@
 #!/usr/bin/env bash
-# Compiles ImmutableAudience against a real engine on Linux.
-#   unreal-ci.sh <UE_ROOT> audience   builds the sample's editor and Shipping targets, runs the in-engine tests
-#   unreal-ci.sh <UE_ROOT> layouts    builds host projects from the release zip, from a clone of this repository,
-#                                     and with the v1 Immutable plugin beside Audience (expects dist/ImmutableAudience-*.zip)
-# BuildPlugin is not used: building in a host project is what a studio does, and BuildPlugin stumbles on plugins that
-# depend on other plugins.
+# Compiles ImmutableAudience against a real engine on Linux and Mac. Windows has its own script, unreal-ci.ps1.
+#   unreal-ci.sh <UE_ROOT> audience [Linux|Mac]  builds the sample's editor and Shipping targets, runs the in-engine tests
+#   unreal-ci.sh <UE_ROOT> layouts                (Linux only) builds host projects from the release zip, from a clone of
+#                                                 this repository, and with the v1 Immutable plugin beside Audience
+#                                                 (expects dist/ImmutableAudience-*.zip)
+#   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
+#   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
+# The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
+# does, and BuildPlugin stumbles on plugins that depend on other plugins.
+# Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check),
+# UE_CI_PIN (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (Mac
+# limits), UE_CI_DEVELOPER_DIR (the Xcode to build with).
 set -euo pipefail
 
-UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts>}
-MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts>}
+UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts|check|cleanup> [Linux|Mac]}
+MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts|check|cleanup> [Linux|Mac]}
+PLATFORM=${3:-$(uname -s)}
+[[ $PLATFORM != Darwin ]] || PLATFORM=Mac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${UE_CI_OUT:-$REPO/ue-ci-out}
 SAMPLE=$REPO/Samples/ImmutableSample
-BUILD=$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh
-EDITOR=$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd
 
-rm -rf "$OUT"; mkdir -p "$OUT"
+# Fewer than this many tests means the plugin did not load or a test file dropped out of the build.
+MIN_TESTS=7
+
+# Mac builds and tests get a time limit of their own (see run_watched). Linux keeps the job's limit for builds.
+case $PLATFORM in
+  Linux)
+    BUILD=$UE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh
+    EDITOR=$UE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd
+    LIB_EXT=so
+    BUILD_SECS=0
+    TEST_SECS=900
+    ;;
+  Mac)
+    BUILD=$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh
+    EDITOR=$UE_ROOT/Engine/Binaries/Mac/UnrealEditor-Cmd
+    [[ -x $EDITOR ]] || EDITOR=$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor
+    LIB_EXT=dylib
+    BUILD_SECS=$(( ${UE_CI_BUILD_MINUTES:-30} * 60 ))
+    TEST_SECS=$(( ${UE_CI_TEST_MINUTES:-15} * 60 ))
+    ;;
+  *)
+    echo "unsupported platform '$PLATFORM' (Windows uses unreal-ci.ps1)" >&2
+    exit 2
+    ;;
+esac
+
+# An empty variable means "use the machine's selected Xcode". xcode-select is never changed.
+[[ -z ${UE_CI_DEVELOPER_DIR:-} ]] || export DEVELOPER_DIR=$UE_CI_DEVELOPER_DIR
+
+case $MODE in
+  check | cleanup) mkdir -p "$OUT" ;;
+  *) rm -rf "$OUT"; mkdir -p "$OUT" ;;
+esac
 
 # 5.8 turns the Unreal Build Accelerator on for local builds. In the engine container its hooks make the engine's clang
 # crash in a loop (the job then hangs) or trip "cross-process rename-while-open" assertions, and a 4 to 8 core build
 # gains little from it. UnrealBuildTool reads this file from the user config folder and the engine's Saved folder.
-for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/Unreal Engine/UnrealBuildTool" "$UE_ROOT/Engine/Saved/UnrealBuildTool"; do
-  mkdir -p "$dir" || continue
-  cat > "$dir/BuildConfiguration.xml" <<'XML' || true
+# Desktop runners skip the file: it would change the shared engine for every project, so they pass -NoUBA instead.
+if [[ $PLATFORM == Linux ]]; then
+  for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/Unreal Engine/UnrealBuildTool" "$UE_ROOT/Engine/Saved/UnrealBuildTool"; do
+    mkdir -p "$dir" || continue
+    cat > "$dir/BuildConfiguration.xml" <<'XML' || true
 <?xml version="1.0" encoding="utf-8" ?>
 <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
   <BuildConfiguration>
@@ -31,19 +71,112 @@ for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/Unreal Engine/UnrealBuildTool" "$U
   </BuildConfiguration>
 </Configuration>
 XML
-done
+  done
+fi
 
 result() { echo "RESULT $*" | tee -a "$OUT/results.txt"; }
 
 # built <folder> <module>: succeeds when the engine produced that module's library under the folder.
-built() { [[ -n $(find "$1" -name "*UnrealEditor-$2.so") ]]; }
+built() { [[ -n $(find "$1" -name "*UnrealEditor-$2.$LIB_EXT") ]]; }
+
+# Kills the engine tools that point into this checkout or output folder, so a hung or cancelled job cannot leave them
+# running on a shared machine (a build still holding the UnrealBuildTool mutex blocks the next job). Matching by name
+# as well as by path keeps it away from this script and the runner. Linux jobs run in a disposable container, and a
+# local run never kills an editor or deletes a Saved folder: only a CI run does either.
+# shellcheck disable=SC2016  # a sed pattern, not a shell expansion
+re_escape() { printf '%s' "$1" | sed 's/[][\.*^$(){}?+|]/\\&/g'; }
+sweep() {
+  [[ $PLATFORM == Mac && -n ${GITHUB_ACTIONS:-} ]] || return 0
+  local pid name pids=""
+  for pid in $(pgrep -f -- "$(re_escape "$REPO")|$(re_escape "$OUT")" 2>/dev/null || true); do
+    name=$(ps -p "$pid" -o comm= 2>/dev/null) || continue
+    case ${name##*/} in
+      UnrealEditor* | UnrealBuildTool | ShaderCompileWorker | dotnet | clang | clang++ | ld | CrashReportClient | UnrealLightmass | UnrealPak)
+        pids="$pids $pid" ;;
+    esac
+  done
+  [[ -n $pids ]] || return 0
+  echo "stopping engine processes left behind:$pids"
+  # shellcheck disable=SC2086  # a list of numbers
+  kill $pids 2>/dev/null || true
+  sleep 5
+  # shellcheck disable=SC2086
+  kill -9 $pids 2>/dev/null || true
+}
+
+# run_watched <seconds> <log> <command...>: macOS has no timeout command. The command runs in its own process group
+# (set -m), so past the limit one kill takes it and everything it started. Output goes to the screen and the log.
+WATCHED_JOB=""
+WATCHED_TIMER=""
+run_watched() {
+  local secs=$1 log=$2 status=0 marker=$OUT/.timed-out
+  shift 2
+  rm -f "$marker"
+  set -m
+  { "$@" 2>&1 | tee "$log"; } &
+  WATCHED_JOB=$!
+  (
+    sleep "$secs"
+    kill -0 "$$" 2>/dev/null || exit 0  # the script was killed outright: the group id may belong to someone else by now
+    : > "$marker"
+    echo "::error::timed out after ${secs}s, killing the run"
+    kill -TERM -- "-$WATCHED_JOB" 2>/dev/null || true
+    sleep 10
+    kill -KILL -- "-$WATCHED_JOB" 2>/dev/null || true
+  ) &
+  WATCHED_TIMER=$!
+  set +m
+  wait "$WATCHED_JOB" 2>/dev/null || status=$?
+  kill -- "-$WATCHED_TIMER" 2>/dev/null || true
+  wait "$WATCHED_TIMER" 2>/dev/null || true
+  WATCHED_JOB=""
+  WATCHED_TIMER=""
+  if [[ -e $marker ]]; then
+    rm -f "$marker"
+    status=124
+  fi
+  return "$status"
+}
+
+# The job was cancelled or the script is leaving: take the running command with it.
+stop_watched() {
+  [[ -z $WATCHED_TIMER ]] || kill -- "-$WATCHED_TIMER" 2>/dev/null || true
+  [[ -z $WATCHED_JOB ]] || kill -TERM -- "-$WATCHED_JOB" 2>/dev/null || true
+  sweep || true
+}
+
+# run <seconds> <log> <command...>: 0 seconds means no limit.
+run() {
+  local secs=$1 log=$2
+  shift 2
+  if (( secs <= 0 )); then
+    "$@" 2>&1 | tee "$log"
+  elif [[ $PLATFORM == Linux ]]; then
+    timeout "$secs" "$@" 2>&1 | tee "$log"
+  else
+    run_watched "$secs" "$log" "$@"
+  fi
+}
 
 # build <project dir> <target> <configuration> <log name>
 build() {
-  "$BUILD" "$2" Linux "$3" -Project="$1/ImmutableSample.uproject" -WaitMutex -NoUBA 2>&1 | tee "$OUT/$4.log"
+  run "$BUILD_SECS" "$OUT/$4.log" "$BUILD" "$2" "$PLATFORM" "$3" -Project="$1/ImmutableSample.uproject" -WaitMutex -NoUBA
+}
+
+# The checkout's build output from an earlier job must not reach this one. Desktop machines keep their workspace.
+clean_outputs() {
+  [[ $PLATFORM == Linux || -z ${GITHUB_ACTIONS:-} ]] && return 0
+  rm -rf "$SAMPLE"/{Intermediate,Binaries,Saved,DerivedDataCache} "$REPO"/Plugins/*/{Intermediate,Binaries}
 }
 
 audience() {
+  if [[ $PLATFORM == Mac ]]; then
+    trap stop_watched EXIT
+    trap 'exit 143' INT TERM
+    sweep
+  fi
+  clean_outputs
+
   # The sample finds the plugin through this link, as a studio's project finds it in its Plugins folder.
   ln -sfn "$REPO/Plugins" "$SAMPLE/Plugins"
 
@@ -57,24 +190,71 @@ audience() {
   echo "::endgroup::"
 
   echo "::group::Automation tests"
-  timeout 900 "$EDITOR" "$SAMPLE/ImmutableSample.uproject" \
+  run "$TEST_SECS" "$OUT/automation.log" "$EDITOR" "$SAMPLE/ImmutableSample.uproject" \
     -ExecCmds="Automation RunTests Immutable.Audience; Quit" \
     -unattended -nullrhi -nosplash -NoSound -stdout -FullStdOutLogOutput \
-    -ReportExportPath="$OUT/report" | tee "$OUT/automation.log" || true
+    -ReportExportPath="$OUT/report" || true
+  cp -R "$SAMPLE/Saved/Logs" "$OUT/engine-logs" 2>/dev/null || true
   echo "::endgroup::"
 
   # The editor's exit code is not a reliable pass or fail, so read the report. Every listed test must have passed (5.8
-  # reports them as "succeeded with warnings" because of an engine log line), and fewer than 7 means the plugin did not
-  # load, a test file dropped out of the build, or the filter matched nothing.
-  python3 - "$OUT/report/index.json" <<'PY'
+  # reports them as "succeeded with warnings" because of an engine log line), and fewer than MIN_TESTS means the plugin
+  # did not load, a test file dropped out of the build, or the filter matched nothing.
+  python3 - "$OUT/report/index.json" "$MIN_TESTS" <<'PY' | tee -a "$OUT/results.txt"
 import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8-sig"))
+minimum = int(sys.argv[2])
 ok = r.get("succeeded", 0) + r.get("succeededWithWarnings", 0)
 bad, not_run, total = r.get("failed", 0), r.get("notRun", 0), len(r.get("tests", []))
-print(f"Automation: {ok} passed, {bad} failed, {not_run} not run, {total} reported")
-if bad or not_run or ok != total or total < 7:
-    sys.exit("Automation tests failed, did not all run, or fewer than the 7 expected ran")
+print(f"RESULT Automation: {ok} passed, {bad} failed, {not_run} not run, {total} reported")
+if bad or not_run or ok != total or total < minimum:
+    sys.exit(f"Automation tests failed, did not all run, or fewer than the {minimum} expected ran")
 PY
+}
+
+# Prints what the job depends on and fails, naming each problem, when the machine is not ready.
+check() {
+  local failed=0 file=$UE_ROOT/Engine/Build/Build.version summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+  local major minor patch branch changelist version free
+  fact() { echo "$1: $2"; echo "- $1: $2" >> "$summary"; }
+  problem() { echo "::error::$*"; echo "- PROBLEM: $*" >> "$summary"; failed=1; }
+  json_field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" "$file" | head -n 1; }
+
+  echo "### Runner check ($PLATFORM, engine ${UE_CI_VERSION:-unspecified})" >> "$summary"
+  fact "Engine root" "$UE_ROOT"
+  if [[ ! -f $file ]]; then
+    problem "no Engine/Build/Build.version under $UE_ROOT: is the engine root variable right and the engine installed?"
+  else
+    major=$(json_field MajorVersion); minor=$(json_field MinorVersion); patch=$(json_field PatchVersion)
+    branch=$(json_field BranchName); changelist=$(json_field Changelist)
+    version=$major.$minor.$patch
+    fact "Engine Build.version" "$version (branch $branch, changelist $changelist)"
+    if [[ -n ${UE_CI_VERSION:-} && $major.$minor != "$UE_CI_VERSION" ]]; then
+      problem "this cell is for engine $UE_CI_VERSION but $UE_ROOT holds $major.$minor"
+    fi
+    if [[ -n ${UE_CI_PIN:-} && $version != "$UE_CI_PIN" && $version != "$UE_CI_PIN".* ]]; then
+      problem "the engine is $version but the pinned version is $UE_CI_PIN (did the Epic Launcher update it?)"
+    fi
+  fi
+  [[ -f $BUILD ]] || problem "build script missing: $BUILD"
+  [[ -x $EDITOR ]] || problem "editor binary missing: $EDITOR"
+  fact "Editor binary" "$EDITOR"
+
+  if [[ $PLATFORM == Mac ]]; then
+    if xcodebuild -version > "$OUT/xcode.txt" 2>&1; then
+      fact "Xcode" "$(tr '\n' ' ' < "$OUT/xcode.txt")(DEVELOPER_DIR=${DEVELOPER_DIR:-unset}, clang: $(xcrun --find clang 2>&1))"
+    else
+      problem "xcodebuild failed: $(tr '\n' ' ' < "$OUT/xcode.txt")Xcode apps in /Applications: $(compgen -G '/Applications/Xcode*.app' | tr '\n' ' ')(none if empty). If the active developer directory is wrong, run xcode-select -s on the runner, or set the UE_MAC_DEVELOPER_DIR repository variable to the Xcode developer folder, for example /Applications/Xcode.app/Contents/Developer"
+    fi
+    fact "macOS" "$(sw_vers -productVersion) on $(uname -m)"
+  fi
+  command -v python3 > /dev/null || problem "python3 is missing (the test report is read with it)"
+
+  free=$(df -Pk "$REPO" | awk 'NR == 2 { printf "%d", $4 / 1048576 }')
+  free=${free:-0}
+  fact "Free disk" "$free GB (needs ${UE_CI_MIN_FREE_GB:-10})"
+  (( free >= ${UE_CI_MIN_FREE_GB:-10} )) || problem "only $free GB free, at least ${UE_CI_MIN_FREE_GB:-10} needed"
+  return "$failed"
 }
 
 # new_host <name> <plugin entries for the .uproject> <module names for Build.cs>: a copy of the sample with its own plugin
@@ -185,6 +365,10 @@ layouts() {
 
 case "$MODE" in
   audience) audience ;;
-  layouts) layouts ;;
+  layouts)
+    [[ $PLATFORM == Linux ]] || { echo "layouts runs on Linux only" >&2; exit 2; }
+    layouts ;;
+  check) check ;;
+  cleanup) sweep ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;
 esac
