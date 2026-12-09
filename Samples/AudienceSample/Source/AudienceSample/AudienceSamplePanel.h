@@ -45,6 +45,21 @@ struct FAudienceLogEntry
 	EAudienceLogSource Source = EAudienceLogSource::App;
 };
 
+/** The plugin settings the panel overwrites for an Init, so they can be put back when the game ends. */
+struct FAudienceSettingsSnapshot
+{
+	FString PublishableKey;
+	EImmutableConsentLevel DefaultConsent = EImmutableConsentLevel::None;
+	FString BaseUrl;
+	bool bTestMode = false;
+	int32 FlushIntervalSeconds = 0;
+	int32 FlushSize = 0;
+	bool bTrackLevelEvents = false;
+	bool bTrackFirstLaunch = false;
+	bool bTrackAppUpdated = false;
+	bool bTrackButtonClicks = false;
+};
+
 /** Runs a closure when a UButton is clicked. A dynamic delegate needs a UFUNCTION, so each button gets one of these. */
 UCLASS()
 class AUDIENCESAMPLE_API UAudienceSampleClick : public UObject
@@ -72,6 +87,9 @@ public:
 	void Setup(UGameInstance* InGameInstance, const FAudienceSampleOptions& InOptions);
 
 	const TArray<FAudienceLogEntry>& GetLog() const { return LogEntries; }
+
+	/** Puts back the plugin settings that an Init overwrote. Safe to call twice. */
+	void RestoreSettings();
 
 	/** The widget with this name, or null. Tests use the same lookup to find a button and broadcast its OnClicked. */
 	template <typename T>
@@ -161,6 +179,8 @@ private:
 	TSharedPtr<FAudienceSampleLogTap> LogTap;
 	FTSTicker::FDelegateHandle TickHandle;
 	bool bScrollPending = false;
+
+	TSharedPtr<FAudienceSettingsSnapshot> SavedSettings;
 
 	/** What the SDK was last started against, for the status bar. */
 	FString ActiveBaseUrl;

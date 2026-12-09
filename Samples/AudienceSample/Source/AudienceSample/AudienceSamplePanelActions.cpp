@@ -237,6 +237,20 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 {
 	// The plugin reads its settings from this object when Init runs, so the sample changes them in memory first. Nothing is saved.
 	UImmutableAudienceSettings* Settings = GetMutableDefault<UImmutableAudienceSettings>();
+	if (!SavedSettings.IsValid())
+	{
+		SavedSettings = MakeShared<FAudienceSettingsSnapshot>();
+		SavedSettings->PublishableKey = Settings->PublishableKey;
+		SavedSettings->DefaultConsent = Settings->DefaultConsent;
+		SavedSettings->BaseUrl = Settings->BaseUrl;
+		SavedSettings->bTestMode = Settings->bTestMode;
+		SavedSettings->FlushIntervalSeconds = Settings->FlushIntervalSeconds;
+		SavedSettings->FlushSize = Settings->FlushSize;
+		SavedSettings->bTrackLevelEvents = Settings->bTrackLevelEvents;
+		SavedSettings->bTrackFirstLaunch = Settings->bTrackFirstLaunch;
+		SavedSettings->bTrackAppUpdated = Settings->bTrackAppUpdated;
+		SavedSettings->bTrackButtonClicks = Settings->bTrackButtonClicks;
+	}
 	Settings->PublishableKey = TextOf(Names::PublishableKey);
 	ConsentFromName(ChoiceOf(Names::InitialConsent), Settings->DefaultConsent);
 	Settings->BaseUrl = BaseUrl;
@@ -259,6 +273,27 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogImmutableAudience Verbose") : TEXT("Log LogImmutableAudience Log"));
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogHttp Verbose") : TEXT("Log LogHttp Log"));
 	}
+}
+
+void UAudienceSamplePanel::RestoreSettings()
+{
+	if (!SavedSettings.IsValid())
+	{
+		return;
+	}
+	// In the editor this object outlives the game, and a later save of Project Settings would write the typed key to disk.
+	UImmutableAudienceSettings* Settings = GetMutableDefault<UImmutableAudienceSettings>();
+	Settings->PublishableKey = SavedSettings->PublishableKey;
+	Settings->DefaultConsent = SavedSettings->DefaultConsent;
+	Settings->BaseUrl = SavedSettings->BaseUrl;
+	Settings->bTestMode = SavedSettings->bTestMode;
+	Settings->FlushIntervalSeconds = SavedSettings->FlushIntervalSeconds;
+	Settings->FlushSize = SavedSettings->FlushSize;
+	Settings->bTrackLevelEvents = SavedSettings->bTrackLevelEvents;
+	Settings->bTrackFirstLaunch = SavedSettings->bTrackFirstLaunch;
+	Settings->bTrackAppUpdated = SavedSettings->bTrackAppUpdated;
+	Settings->bTrackButtonClicks = SavedSettings->bTrackButtonClicks;
+	SavedSettings.Reset();
 }
 
 void UAudienceSamplePanel::Act(const TCHAR* Label, TFunctionRef<EAudienceLogKind(FAudienceSdkCalls&, FString&)> Body, bool bNeedsRunning)

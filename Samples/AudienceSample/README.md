@@ -46,6 +46,8 @@ Later sources win.
 
 Test mode starts on (only an explicit `false` turns it off) and consent starts at anonymous. The Setup tab shows the values and changes them. An empty base URL means production. Never commit a real key: put it in `Saved/` (ignored by git), the environment or the command-line.
 
+For each Init the sample overwrites the plugin's settings in memory and puts them back when the game ends, so a play-in-editor run should not leave your key in the editor's settings.
+
 ## Use it
 
 - **Setup**: key, initial consent, base URL, test mode, the automatic-event switches, then Init, Flush, Reset and Shutdown.

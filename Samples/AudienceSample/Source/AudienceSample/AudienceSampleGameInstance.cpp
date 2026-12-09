@@ -16,6 +16,10 @@ void UAudienceSampleGameInstance::Init()
 void UAudienceSampleGameInstance::Shutdown()
 {
 	FTSTicker::GetCoreTicker().RemoveTicker(OpenHandle);
+	if (Panel)
+	{
+		Panel->RestoreSettings();
+	}
 	Panel = nullptr;
 	Super::Shutdown();
 }

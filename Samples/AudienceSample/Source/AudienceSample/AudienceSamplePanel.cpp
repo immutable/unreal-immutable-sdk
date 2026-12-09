@@ -87,6 +87,7 @@ void UAudienceSamplePanel::NativeDestruct()
 		Sdk->OnError.RemoveAll(this);
 	}
 	LogTap.Reset();
+	RestoreSettings();
 	Super::NativeDestruct();
 }
 
