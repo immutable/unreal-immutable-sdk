@@ -69,6 +69,22 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
             bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine audience'"
+      # Compile only: nothing here runs the sample. It has its own output folder because the script empties it at the start.
+      - name: Build the Audience sample
+        if: ${{ !cancelled() }}
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c 'UE_CI_OUT=/work/ue-ci-out/sample /work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine sample'"
+      - name: Sample summary
+        if: always()
+        run: |
+          { echo "### Audience sample (UE ${{ matrix.ue }})"; echo; sed 's/^RESULT /- /' ue-ci-out/sample/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -76,6 +92,7 @@ jobs:
           path: |
             ue-ci-out/*.log
             ue-ci-out/report
+            ue-ci-out/sample/*.log
           if-no-files-found: ignore
 
   layouts:

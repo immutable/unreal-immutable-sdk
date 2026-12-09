@@ -1,0 +1,16 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.5",
+	"Category": "",
+	"Description": "Sample game for the Immutable Audience plugin: a button for every public action and a log of what the SDK did.",
+	"Modules": [
+		{
+			"Name": "AudienceSample",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{ "Name": "ImmutableAudience", "Enabled": true }
+	]
+}
