@@ -25,7 +25,8 @@ public class ImmutableAudience : ModuleRules
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
 		// OnlineSubsystem: Steam detection and ID only. It stays a hard dependency: see "Dependencies" in the README.
 		// ApplicationCore: screen size and DPI for the device context (DeviceInfo.cpp).
-		// Slate, SlateCore, InputCore, UMG: the optional button click capture (ButtonClickCapture.cpp). All four are runtime modules.
+		// UMG: the optional button click capture (ButtonClickCapture.cpp). Slate, SlateCore and InputCore: the in-engine button
+		// click tests, which press the widgets directly. All four are runtime modules.
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore", "Slate", "SlateCore", "InputCore", "UMG" });
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
