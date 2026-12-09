@@ -114,8 +114,7 @@ Result Client::Init(const Config& config) {
   if (config_.enable_mobile_attribution && config_.attribution) {
     attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
   }
-  warnings_ = Diagnose(config_);
-  for (const std::string& w : warnings_) Log("setup: " + w);
+  for (const std::string& w : Diagnose(config_)) Warn("setup: " + w);
   if (!initialized_) return Result::Ok();  // a log callback may have shut the SDK down
 
   if (CanTrack(consent_)) {
@@ -168,11 +167,6 @@ void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
   if (auto change = attribution_->TrackingChange(consent_, known_status)) {
     EnqueueTrack("tracking_authorization_changed", *change, SessionId(), std::nullopt);
   }
-}
-
-Result Client::UpdateSkanConversionValue(int fine, SkanCoarse coarse, bool lock_window) {
-  if (!initialized_ || !attribution_) return Result::Ok();
-  return attribution_->UpdateSkan(consent_, fine, coarse, lock_window);
 }
 
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
@@ -388,12 +382,6 @@ void Client::EraseAndStop() {
   pending_autocapture_.clear();  // a held first_launch is an unsent event too
   queue_->PurgeAll();  // before SetConsent: its error callback may call Shutdown, which would save these events
   SetConsent(ConsentLevel::kNone);
-}
-
-Result Client::TrackDeepLink(const std::string& url) {
-  if (!initialized_ || !CanTrack(consent_)) return Result::Ok();
-  if (auto props = DeepLinkProperties(url, consent_)) EnqueueTrack("deep_link_opened", *props, SessionId(), std::nullopt);
-  return Result::Ok();
 }
 
 void Client::StartConsentSync(ConsentLevel level, const std::string& anonymous_id) {

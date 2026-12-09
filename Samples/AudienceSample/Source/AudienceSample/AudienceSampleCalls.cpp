@@ -120,17 +120,6 @@ public:
 		return Property && Property->GetPropertyValue(Property->ContainerPtrToValuePtr<void>(Params));
 	}
 
-	bool ReadStatus(FImmutableAudienceStatus& Out)
-	{
-		FStructProperty* Property = CastField<FStructProperty>(Function->GetReturnProperty());
-		if (!Property || !Property->Struct || Property->Struct->GetFName() != FName(TEXT("ImmutableAudienceStatus")))
-		{
-			return false;
-		}
-		Out = *Property->ContainerPtrToValuePtr<FImmutableAudienceStatus>(Params);
-		return true;
-	}
-
 private:
 	FProperty* FindProperty(const TCHAR* Param)
 	{
@@ -280,27 +269,6 @@ bool FAudienceSdkCalls::FlushAsync(UObject& Receiver, FName HandlerName)
 	return Finish(Call, false, RouteError);
 }
 
-bool FAudienceSdkCalls::GetStatus(FImmutableAudienceStatus& Out)
-{
-	if (!bBlueprintPath)
-	{
-		Out = Sdk.GetStatus();
-		return true;
-	}
-	FReflectedCall Call(Sdk, TEXT("GetStatus"));
-	if (!Call.Invoke())
-	{
-		RouteError = Call.GetError();
-		return false;
-	}
-	if (!Call.ReadStatus(Out))
-	{
-		RouteError = TEXT("GetStatus did not return an ImmutableAudienceStatus");
-		return false;
-	}
-	return true;
-}
-
 bool FAudienceSdkCalls::Track(const FString& EventName, const TMap<FString, FString>& Properties)
 {
 	if (!bBlueprintPath)
@@ -420,16 +388,5 @@ bool FAudienceSdkCalls::Alias(const FString& FromId, EImmutableIdentityType From
 	Call.SetNumber(TEXT("FromType"), static_cast<int64>(FromType));
 	Call.SetString(TEXT("ToId"), ToId);
 	Call.SetNumber(TEXT("ToType"), static_cast<int64>(ToType));
-	return Finish(Call, true, RouteError);
-}
-
-bool FAudienceSdkCalls::HandleDeepLink(const FString& Url)
-{
-	if (!bBlueprintPath)
-	{
-		return Sdk.HandleDeepLink(Url);
-	}
-	FReflectedCall Call(Sdk, TEXT("HandleDeepLink"));
-	Call.SetString(TEXT("Url"), Url);
 	return Finish(Call, true, RouteError);
 }

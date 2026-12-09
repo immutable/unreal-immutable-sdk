@@ -159,8 +159,6 @@ private:
 	void OnIdentifyTraits();
 	void OnAlias();
 	void OnEraseAndStop();
-	void OnGetStatus();
-	void OnDeepLink();
 	void OnPointAtUrl(bool bBad);
 	void OnCopyLog();
 	void OnClearLog();

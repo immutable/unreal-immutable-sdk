@@ -1186,9 +1186,9 @@ TEST(shutdown_from_the_error_callback_of_a_consent_sync_started_by_tick_is_safe)
   CHECK_TRUE(!r.client.initialized());
 }
 
-TEST(shutdown_from_the_setup_log_callback_during_init_is_safe) {
+TEST(shutdown_from_the_setup_warning_callback_during_init_is_safe) {
   Rig r;
-  r.tweak = [&r](Config& c) { c.on_log = [&r](const std::string&) { r.client.Shutdown(); }; };
+  r.tweak = [&r](Config& c) { c.on_warning = [&r](const std::string&) { r.client.Shutdown(); }; };
   CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kFull)).ok);  // Full as the default consent logs a setup warning
   CHECK_TRUE(!r.client.initialized());
 }

@@ -34,9 +34,6 @@ class IAttributionProvider {
   virtual std::optional<std::string> InstallReferrer() = 0;
   // Registers SKAdNetwork. True if it registered now. Called at most once per install.
   virtual bool RegisterSkan() = 0;
-  // Sends a conversion value to SKAdNetwork (fine 0-63; coarse and lock_window need iOS 16.1+, older systems send the
-  // fine value only). True if the call was made. Defaults to false: only iOS has SKAdNetwork.
-  virtual bool UpdateSkan(int fine, SkanCoarse coarse, bool lock_window) { (void)fine; (void)coarse; (void)lock_window; return false; }
   // Called at Init when consent is Full: start fetching values for the NEXT launch (they arrive too late for this one).
   virtual void Refresh() {}
   // Drop cached advertising IDs and the referrer (consent fell below Full).
@@ -57,9 +54,6 @@ class Attribution {
   // The first observation sets the baseline and reports nothing.
   std::optional<Value> TrackingChange(ConsentLevel consent, std::optional<int> known_status = std::nullopt);
   void OnConsentChanged(ConsentLevel level);
-  // Updates the SKAdNetwork conversion value. Like registration it needs no identifier, so it works at Anonymous and
-  // Full and does nothing at None. Rejects a fine value outside 0-63 and a window lock without a coarse value.
-  Result UpdateSkan(ConsentLevel consent, int fine, SkanCoarse coarse, bool lock_window);
 
  private:
   IFileStore& files_;

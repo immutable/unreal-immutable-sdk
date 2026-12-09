@@ -9,7 +9,6 @@
 
 #include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/Autocapture.h"
-#include "ImmutableAudienceCore/DeepLink.h"
 #include "ImmutableAudienceCore/EventQueue.h"
 #include "ImmutableAudienceCore/MessageBuilder.h"
 #include "ImmutableAudienceCore/Ports.h"
@@ -62,23 +61,12 @@ class Client {
   // "Stop and forget": consent becomes None (the backend is told), identifiers are deleted and every unsent
   // event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued events.
   void EraseAndStop();
-  // A link opened the app. Sends deep_link_opened with the allow-listed campaign parameters only (see
-  // DeepLink.h); nothing is sent when the link has none. deep_link_opened is not a standard event, so the backend takes any properties.
-  Result TrackDeepLink(const std::string& url);
   // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
   void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
   // Settings that look wrong or have no effect; also logged at Init. For setup checks and for agents.
   static std::vector<std::string> Diagnose(const Config& config);
-  struct Status {
-    bool initialized = false;
-    ConsentLevel consent = ConsentLevel::kNone;
-    std::size_t queued_on_disk = 0;
-    std::size_t consent_syncs_pending = 0;
-    std::vector<std::string> warnings;  // Diagnose output from Init
-  };
-  Status GetStatus();
-  // iOS: sends a SKAdNetwork conversion value. A no-op without attribution; see Attribution::UpdateSkan.
-  Result UpdateSkanConversionValue(int fine, SkanCoarse coarse = SkanCoarse::kNone, bool lock_window = false);
+  // Unsent events, in memory and on disk. 0 before Init and after Shutdown.
+  std::size_t QueueSize() { return initialized_ && queue_ ? queue_->InMemoryCount() + queue_->DiskCount() : 0; }
 
   // Sends everything queued, then calls done once with the outcome (also when offline or backing off). done sees
   // ok = false, with the reason, when events were left queued or rejected, or the SDK is not initialised.
@@ -155,7 +143,6 @@ class Client {
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;
-  std::vector<std::string> warnings_;
 
   // first_launch and app_updated decided at Init while consent was too low. In memory only.
   struct PendingEvent {

@@ -87,12 +87,12 @@ bool FAudienceTestTrafficTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceBlueprintSurfaceTest, "Immutable.Audience.Blueprint.ExposesShutdownFlushUserAndAchievementType",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceBlueprintSurfaceTest, "Immutable.Audience.Blueprint.ExposesShutdownFlushUserQueueSizeAndAchievementType",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceBlueprintSurfaceTest::RunTest(const FString&)
 {
 	const UClass* Class = UImmutableAudienceSubsystem::StaticClass();
-	for (const TCHAR* Name : {TEXT("Shutdown"), TEXT("FlushAsync"), TEXT("GetUserId"), TEXT("GetCurrentIdentityType"), TEXT("TrackAchievementUnlocked")})
+	for (const TCHAR* Name : {TEXT("Shutdown"), TEXT("FlushAsync"), TEXT("GetUserId"), TEXT("GetCurrentIdentityType"), TEXT("GetQueueSize"), TEXT("TrackAchievementUnlocked")})
 	{
 		const UFunction* Function = Class->FindFunctionByName(FName(Name));
 		TestNotNull(FString::Printf(TEXT("%s exists"), Name), Function);

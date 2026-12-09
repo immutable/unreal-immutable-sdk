@@ -64,41 +64,6 @@ public:
 		return false;
 	}
 
-	bool UpdateSkan(int Fine, SkanCoarse Coarse, bool LockWindow) override
-	{
-#if TARGET_OS_IOS
-		if (@available(iOS 16.1, *))
-		{
-			NSString* CoarseValue = nil;
-			switch (Coarse)
-			{
-			case SkanCoarse::kLow: CoarseValue = SKAdNetworkCoarseConversionValueLow; break;
-			case SkanCoarse::kMedium: CoarseValue = SKAdNetworkCoarseConversionValueMedium; break;
-			case SkanCoarse::kHigh: CoarseValue = SKAdNetworkCoarseConversionValueHigh; break;
-			default: break;
-			}
-			void (^Done)(NSError*) = ^(NSError* Error) {
-				if (Error != nil) { NSLog(@"ImmutableAudience: SKAdNetwork update failed: %@", Error.localizedDescription); }
-			};
-			if (CoarseValue != nil)
-			{
-				[SKAdNetwork updatePostbackConversionValue:Fine coarseValue:CoarseValue lockWindow:LockWindow completionHandler:Done];
-			}
-			else
-			{
-				[SKAdNetwork updatePostbackConversionValue:Fine completionHandler:Done];
-			}
-			return true;
-		}
-		if (@available(iOS 14, *))
-		{
-			[SKAdNetwork updateConversionValue:Fine];  // iOS 14 to 16.0: fine value only
-			return true;
-		}
-#endif
-		return false;
-	}
-
 	void ClearAdIds() override {}
 };
 } // namespace

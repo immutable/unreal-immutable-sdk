@@ -49,9 +49,6 @@ struct FlushResult {
   std::string message;
 };
 
-// SKAdNetwork 4 coarse conversion value (iOS 16.1+). kNone sends the fine value alone.
-enum class SkanCoarse { kNone, kLow, kMedium, kHigh };
-
 struct AutocaptureGroupConfig {
   bool enabled = true;
   // Later events in a session are dropped. 0 or less captures nothing.

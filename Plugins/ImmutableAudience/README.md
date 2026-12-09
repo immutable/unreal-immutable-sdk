@@ -78,6 +78,7 @@ All of these are on the subsystem, in C++ and Blueprint.
 | `Shutdown` | Ends the session and saves unsent events to disk. `Init` works again afterwards, in the same run, with a clean state. | Unity's `Shutdown` also does a final blocking send. Unreal cannot block the game thread, so call `FlushAsync` first and `Shutdown` from its callback to send them now. |
 | `Flush` | Sends everything queued, with no result. | Same as before. |
 | `FlushAsync` | Sends everything queued, then calls you back once, on the game thread, with `bSuccess` and an `Error` text. Blueprint gets a **Flush Async** node with an **On Complete** pin. C++ takes the same delegate or a lambda. | Unity's `FlushAsync` returns a task and reports failures only on the error callback. Unreal also gives the result to the caller. |
+| `GetQueueSize` | The number of unsent events, in memory and on disk. 0 before `Init` and after `Shutdown`. | Same as Unity's `QueueSize`. |
 | `GetUserId`, `GetCurrentIdentityType` | The user from the last `Identify`. Empty, or `false` for the type, after `Reset`, below Full consent and before `Init`. | Same as Unity's `UserId` and `CurrentIdentityType`. |
 | `TrackAchievementUnlocked(Id, Name, Type)` | `Type` is optional: `None` sends only the ID and name. Otherwise `achievement_type` is `onboarding`, `progression`, `mastery`, `social` or `collection`. | Same values as Unity's `AchievementType`. |
 
@@ -187,9 +188,6 @@ same data as the Unity SDK, with the same consent rules:
 | `gaid`, `gaid_limit_ad_tracking` on `game_launch` (Android) | no | no | yes, from the second launch |
 | `install_referrer_received` (Android), once per install | no | no | yes, usually from the second launch |
 | `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
-| SKAdNetwork conversion value, `UpdateSkanConversionValue` (iOS) | no | yes | yes |
-
-`UpdateSkanConversionValue(Fine, Coarse, bLockWindow)` sends a SKAdNetwork conversion value (fine 0-63; Apple accepts only a higher one than the last in a postback window). Coarse (Low, Medium, High) and the window lock need iOS 16.1+; older systems get the fine value only, and locking needs a coarse value. What a value means is yours to define with your ad networks: the SDK passes it on and sends no event for it. It needs no identifier, so it works at Anonymous and Full, and does nothing at None, off iOS, or with attribution off. Registration at first launch (fine 0) is unchanged. Not compiled for iOS or run on a real iPhone yet.
 
 Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
 `NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
@@ -197,10 +195,9 @@ Play Install Referrer and advertising-ID libraries. The consent logic is tested 
 the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
 (no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values; the backend reads the platform as a plain string). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
 
-## Delete my data, deep links
+## Delete my data, event properties, ATT wait
 
 - `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
-- `HandleDeepLink(Url)` sends `deep_link_opened` with only allow-listed campaign parameters: UTM at Anonymous and Full, ad-network click IDs (`gclid`, `fbclid`, ...) at Full. It never sends the URL, which can hold secrets (the Passport sign-in redirect carries an authorization code). Nothing is sent when no allowed parameter is present. Forward the links your game receives; the SDK does not capture them by itself. CI compiles this on Linux, and the core's tests cover the parsing. Your app must register its own URL scheme. `deep_link_opened` is not a standard event, so the backend accepts any properties.
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
@@ -209,10 +206,6 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux. Neither has been run against the real Epic launcher or Steam.
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
-
-## Status
-
-`GetStatus()` returns consent, queue size, pending consent syncs and plain-words setup warnings (missing key, non-https base URL, Full as default consent, flush size above the server's batch limit of 100, attribution on with no provider). The warnings are also logged at Init.
 
 ## Behaviour to know
 
@@ -226,6 +219,10 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
   **Flush** or **Flush Async** earlier if you need it sooner.
 - Failures that are not your fault (rejected batch, offline) arrive on **On Error** and in the log
   (`LogImmutableAudience`). Argument mistakes make the call return `false` and log a warning.
+- Setup problems found at **Init** are logged as warnings in `LogImmutableAudience`: a base URL that is not `https`,
+  Full as the default consent, and a flush size above the server's batch limit of 100. A missing key makes **Init**
+  fail instead. Unreal removes engine logging from Shipping builds by default, so these show in the editor and
+  Development builds.
 - Everything runs on the game thread. Call the subsystem from the game thread.
 
 ## Device data
@@ -283,7 +280,7 @@ with your legal team.
 | Device or other IDs: Android advertising ID | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Adds the `AD_ID` permission; read only at Full |
 | Device or other IDs: Play install referrer | Only with Enable Mobile Attribution and consent Full | No | Analytics, attribution | Once per install |
 | User IDs: the ID you pass to `Identify` | Only if you call it, consent Full | No | Analytics | |
-| App activity: in-app events, sessions, deep-link campaign parameters | Yes | No | Analytics | `HandleDeepLink` sends allow-listed campaign parameters only, never the URL |
+| App activity: in-app events and sessions | Yes | No | Analytics | |
 | App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
 | Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | |
 

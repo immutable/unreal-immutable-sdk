@@ -12,38 +12,6 @@ enum class EImmutableConsentLevel : uint8
 };
 
 UENUM(BlueprintType)
-enum class EImmutableSkanCoarseValue : uint8
-{
-	None UMETA(ToolTip = "Send the fine value alone."),
-	Low,
-	Medium,
-	High
-};
-
-/** What the SDK is doing right now, for a debug screen or a support ticket. */
-USTRUCT(BlueprintType)
-struct FImmutableAudienceStatus
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "Audience")
-	bool bInitialized = false;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Audience")
-	EImmutableConsentLevel Consent = EImmutableConsentLevel::None;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Audience")
-	int32 QueuedOnDisk = 0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Audience")
-	int32 ConsentSyncsPending = 0;
-
-	/** Setup problems found at Init, in plain words. */
-	UPROPERTY(BlueprintReadOnly, Category = "Audience")
-	TArray<FString> Warnings;
-};
-
-UENUM(BlueprintType)
 enum class EImmutableIdentityType : uint8
 {
 	Passport,

@@ -29,7 +29,6 @@ public:
 	bool Flush();
 	/** Reports through Receiver's HandlerName, a UFUNCTION taking (bool bSuccess, const FString& Error). */
 	bool FlushAsync(UObject& Receiver, FName HandlerName);
-	bool GetStatus(FImmutableAudienceStatus& Out);
 
 	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);
 	bool TrackJson(const FString& EventName, const FString& PropertiesJson);
@@ -41,7 +40,6 @@ public:
 
 	bool Identify(const FString& UserId, EImmutableIdentityType IdentityType, const TMap<FString, FString>& Traits);
 	bool Alias(const FString& FromId, EImmutableIdentityType FromType, const FString& ToId, EImmutableIdentityType ToType);
-	bool HandleDeepLink(const FString& Url);
 
 private:
 	UImmutableAudienceSubsystem& Sdk;

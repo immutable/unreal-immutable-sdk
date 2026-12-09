@@ -74,6 +74,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	bool GetCurrentIdentityType(EImmutableIdentityType& OutIdentityType) const;
 
+	/** The number of unsent events, in memory and on disk. 0 before Init and after Shutdown. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	int32 GetQueueSize() const;
+
 	/** Sends a custom event. Values are strings; use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);  // string values only; use TrackJson for numbers and booleans
@@ -118,24 +122,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void EraseAndStop();
 
-	/** Forward links that open the app. Sends only allow-listed campaign parameters (UTM; ad-network click IDs at Full consent), never the URL. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool HandleDeepLink(const FString& Url);
-
 	/** iOS 14+: shows Apple's tracking prompt (your Info.plist needs NSUserTrackingUsageDescription), then reports the answer on OnTrackingPromptResult and sends tracking_authorization_changed. The SDK never shows the prompt by itself. Returns false where there is no prompt. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool RequestTrackingAuthorization();
 
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
 	FImmutableAudienceOnTrackingPrompt OnTrackingPromptResult;
-
-	/** iOS: sends a SKAdNetwork conversion value (FineValue 0-63; Apple only accepts a higher value than the last one in a postback window). CoarseValue and bLockWindow need iOS 16.1+ (older systems send the fine value); locking the window needs a coarse value. Works at Anonymous and Full consent, does nothing at None, with attribution off, or off iOS. Returns false for an out-of-range value. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue = EImmutableSkanCoarseValue::None, bool bLockWindow = false);
-
-	/** Consent, queue and setup warnings, for a debug screen. */
-	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
-	FImmutableAudienceStatus GetStatus() const;
 
 	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")

@@ -502,14 +502,7 @@ void UAudienceSamplePanel::BuildUnrealTab(UVerticalBox& Tab)
 	MakeNote(Tab, TEXT("Use Track from a Blueprint, where every value is text. It sends the name and properties from the Custom event section of the Events tab."));
 
 	MakeHeading(Tab, TEXT("STATE"));
-	UWrapBox* StateRow = MakeRow(Tab);
-	MakeButton(*StateRow, TEXT("GetStatus"), Names::BtnGetStatus, [this]() { OnGetStatus(); });
-	MakeButton(*StateRow, TEXT("EraseAndStop (delete my data)"), Names::BtnEraseAndStop, [this]() { OnEraseAndStop(); });
-
-	MakeHeading(Tab, TEXT("DEEP LINK"));
-	MakeField(Tab, TEXT("URL"), Names::DeepLinkUrl, TEXT(""), TEXT("mygame://open?utm_source=sample&utm_medium=test&utm_campaign=launch"));
-	MakeButton(*MakeRow(Tab), TEXT("HandleDeepLink"), Names::BtnDeepLink, [this]() { OnDeepLink(); });
-	MakeNote(Tab, TEXT("Only the allow-listed campaign parameters are sent, never the URL."));
+	MakeButton(*MakeRow(Tab), TEXT("EraseAndStop (delete my data)"), Names::BtnEraseAndStop, [this]() { OnEraseAndStop(); });
 
 	MakeHeading(Tab, TEXT("OFFLINE"));
 	UWrapBox* OfflineRow = MakeRow(Tab);

@@ -1,5 +1,4 @@
 #include "ImmutableAudienceCore/Attribution.h"
-#include "ImmutableAudienceCore/DeepLink.h"
 #include "ImmutableAudienceCore/Distribution.h"
 #include "check.h"
 #include "fakes.h"
@@ -109,40 +108,6 @@ TEST(erase_and_stop_drops_queued_events_and_identity) {
   r.client.Track("after");
   CHECK_TRUE(r.Labels().find("something") == std::string::npos);
   CHECK_TRUE(r.Labels().find("after") == std::string::npos);
-}
-
-TEST(deep_link_sends_only_allow_listed_campaign_parameters) {
-  const std::string url = "mygame://open?utm_source=news%20letter&utm_campaign=spring&code=SECRET&state=abc&gclid=G123#frag";
-  auto anon = DeepLinkProperties(url, ConsentLevel::kAnonymous);
-  CHECK_TRUE(anon.has_value());
-  CHECK_EQ(*anon->Find("utm_source")->AsString(), "news letter");
-  CHECK_EQ(*anon->Find("utm_campaign")->AsString(), "spring");
-  CHECK_TRUE(anon->Find("gclid") == nullptr);   // click IDs need Full
-  CHECK_TRUE(anon->Find("code") == nullptr);    // never anything off the allow-list
-  CHECK_TRUE(anon->Find("state") == nullptr);
-  auto full = DeepLinkProperties(url, ConsentLevel::kFull);
-  CHECK_EQ(*full->Find("gclid")->AsString(), "G123");
-  CHECK_TRUE(!DeepLinkProperties(url, ConsentLevel::kNone).has_value());
-  CHECK_TRUE(!DeepLinkProperties("mygame://open?code=SECRET&state=x", ConsentLevel::kFull).has_value());
-  CHECK_TRUE(!DeepLinkProperties("mygame://open", ConsentLevel::kFull).has_value());
-  CHECK_TRUE(!DeepLinkProperties("mygame://open?utm_source=&utm_medium", ConsentLevel::kFull).has_value());
-}
-
-TEST(deep_link_keeps_an_encoded_ampersand_and_equals_inside_one_value) {
-  auto p = DeepLinkProperties("mygame://open?utm_campaign=a%26b%3Dc", ConsentLevel::kAnonymous);
-  CHECK_TRUE(p.has_value());
-  CHECK_EQ(p->ToJson(), std::string("{\"utm_campaign\":\"a&b=c\"}"));
-}
-
-TEST(client_tracks_a_deep_link_as_an_event) {
-  Rig r;
-  CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kAnonymous, 0)).ok);
-  CHECK_TRUE(r.client.TrackDeepLink("mygame://x?utm_source=a&code=SECRET").ok);
-  r.client.TrackDeepLink("mygame://x?code=SECRET");  // nothing allowed: no event
-  r.client.Flush();
-  const auto msgs = SentMessages(r.http);
-  CHECK_EQ(Labels(msgs), std::string("session_start,game_launch,deep_link_opened"));
-  for (const auto& m : msgs) CHECK_TRUE(m.ToJson().find("SECRET") == std::string::npos);
 }
 
 TEST(distribution_platform_detection) {
