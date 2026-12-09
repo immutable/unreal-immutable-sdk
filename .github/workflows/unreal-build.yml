@@ -42,7 +42,7 @@ jobs:
     name: Unreal / Linux ${{ matrix.ue }} (build and tests)
     if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45  # a healthy run takes about 10 minutes; 5.8 once hung in the build accelerator for over an hour
+    timeout-minutes: 45  # a healthy run takes about 20 minutes; 5.8 once hung in the build accelerator for over an hour
     strategy:
       fail-fast: false
       matrix:

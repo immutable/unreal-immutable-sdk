@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "Misc/OutputDevice.h"
 
 /**
@@ -20,12 +21,14 @@ public:
 	FAudienceSampleLogTap();
 	virtual ~FAudienceSampleLogTap() override;
 
-	void SetCaptureHttp(bool bCapture) { bCaptureHttp = bCapture; }
+	void SetCaptureHttp(bool bCapture);
 	void Drain(TArray<FLine>& Out);
 
 	virtual void Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category) override;
 
 private:
+	// The engine log thread writes here and the panel reads on the game thread.
+	FCriticalSection Mutex;
 	TArray<FLine> Lines;
 	bool bCaptureHttp = false;
 };

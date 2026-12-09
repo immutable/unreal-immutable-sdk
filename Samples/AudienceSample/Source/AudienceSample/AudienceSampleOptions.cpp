@@ -78,9 +78,10 @@ FAudienceSampleOptions FAudienceSampleOptions::Load()
 	{
 		Options.BaseUrl = Text.TrimStartAndEnd();
 	}
-	if (FParse::Bool(CommandLine, TEXT("AudienceTestMode="), bValue))
+	// Only an explicit false turns test mode off: FParse::Bool reads a typo as false, which would send live traffic.
+	if (FParse::Value(CommandLine, TEXT("AudienceTestMode="), Text, false))
 	{
-		Options.bTestMode = bValue;
+		Options.bTestMode = !(Text.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Text.Equals(TEXT("0")) || Text.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Text.Equals(TEXT("no"), ESearchCase::IgnoreCase));
 	}
 	if (FParse::Value(CommandLine, TEXT("AudienceConsent="), Text, false))
 	{

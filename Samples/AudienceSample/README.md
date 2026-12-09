@@ -44,7 +44,7 @@ Later sources win.
 | Environment | `AUDIENCE_TEST_PUBLISHABLE_KEY` | | | | |
 | Command-line | `-AudienceKey=` | `-AudienceBaseUrl=` | `-AudienceTestMode=true` | `-AudienceConsent=none\|anonymous\|full` | `-AudienceAutoInit` |
 
-Test mode starts on and consent starts at anonymous. The Setup tab shows the values and changes them. An empty base URL means production. Never commit a real key: put it in `Saved/` (ignored by git), the environment or the command-line.
+Test mode starts on (only an explicit `false` turns it off) and consent starts at anonymous. The Setup tab shows the values and changes them. An empty base URL means production. Never commit a real key: put it in `Saved/` (ignored by git), the environment or the command-line.
 
 ## Use it
 
@@ -54,7 +54,7 @@ Test mode starts on and consent starts at anonymous. The Setup tab shows the val
 - **Identity**: Identify with traits, update traits, Alias. Identify and Alias need Full consent.
 - **Unreal**: Init from Project Settings, Flush without a result, GetStatus, EraseAndStop, HandleDeepLink and the offline test below.
 - **Top bar**: the status (initialised, endpoint, consent, user ID, session ID, queue) and the **Blueprint path** box. Tick it and every button finds the SDK function by name and calls it the way a Blueprint node does (reflection). Untick it for direct C++ calls. The log says which path each call took.
-- **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines, its HTTP lines when Debug is on, and its error callback. Copy puts it on the clipboard.
+- **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines, its HTTP lines when Debug is on, and its error callback. A Shipping build compiles engine logging out, so the SDK and HTTP lines are empty there; the call rows still show. Copy puts it on the clipboard.
 
 ### Test offline queueing, retry and the consent resend
 

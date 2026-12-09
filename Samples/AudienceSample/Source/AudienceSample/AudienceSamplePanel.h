@@ -121,7 +121,8 @@ private:
 	UImmutableAudienceSubsystem* GetSdk() const;
 	bool UseBlueprintPath() const;
 	void ApplySettings(const FString& BaseUrl);
-	void Act(const TCHAR* Label, TFunctionRef<EAudienceLogKind(FAudienceSdkCalls&, FString&)> Body);
+	// bNeedsRunning: log an error instead of calling when the SDK is not initialised, for calls it would silently ignore.
+	void Act(const TCHAR* Label, TFunctionRef<EAudienceLogKind(FAudienceSdkCalls&, FString&)> Body, bool bNeedsRunning = false);
 	void OnInit(bool bFromSettings);
 	void OnShutdown();
 	void OnReset();
@@ -163,7 +164,6 @@ private:
 
 	/** What the SDK was last started against, for the status bar. */
 	FString ActiveBaseUrl;
-	FString ActiveKey;
 	FString MirrorTraits;
 	TArray<FString> MirrorAliases;
 };

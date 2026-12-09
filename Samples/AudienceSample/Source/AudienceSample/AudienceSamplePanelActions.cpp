@@ -80,12 +80,25 @@ FString IdentityName(EImmutableIdentityType Type)
 
 EImmutableIdentityType IdentityFromName(const FString& Name)
 {
-	static const TCHAR* const Known[] = { TEXT("passport"), TEXT("steam"), TEXT("epic"), TEXT("google"), TEXT("apple"), TEXT("discord"), TEXT("email") };
-	for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(Known)); ++Index)
+	struct FKnown
 	{
-		if (Name == Known[Index])
+		const TCHAR* Name;
+		EImmutableIdentityType Type;
+	};
+	static const FKnown Known[] = {
+		{ TEXT("passport"), EImmutableIdentityType::Passport },
+		{ TEXT("steam"), EImmutableIdentityType::Steam },
+		{ TEXT("epic"), EImmutableIdentityType::Epic },
+		{ TEXT("google"), EImmutableIdentityType::Google },
+		{ TEXT("apple"), EImmutableIdentityType::Apple },
+		{ TEXT("discord"), EImmutableIdentityType::Discord },
+		{ TEXT("email"), EImmutableIdentityType::Email },
+	};
+	for (const FKnown& Entry : Known)
+	{
+		if (Name == Entry.Name)
 		{
-			return static_cast<EImmutableIdentityType>(Index);
+			return Entry.Type;
 		}
 	}
 	return EImmutableIdentityType::Custom;
@@ -234,7 +247,6 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 	Settings->bTrackFirstLaunch = IsChecked(Names::AutocaptureFirstLaunch);
 	Settings->bTrackAppUpdated = IsChecked(Names::AutocaptureAppUpdated);
 	Settings->bTrackButtonClicks = IsChecked(Names::AutocaptureButtonClicks);
-	ActiveBaseUrl = BaseUrl;
 
 	// The SDK writes most of what it does at Verbose, and the engine hides that until the category is raised.
 	const bool bDebug = IsChecked(Names::Debug);
@@ -249,12 +261,18 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 	}
 }
 
-void UAudienceSamplePanel::Act(const TCHAR* Label, TFunctionRef<EAudienceLogKind(FAudienceSdkCalls&, FString&)> Body)
+void UAudienceSamplePanel::Act(const TCHAR* Label, TFunctionRef<EAudienceLogKind(FAudienceSdkCalls&, FString&)> Body, bool bNeedsRunning)
 {
 	UImmutableAudienceSubsystem* Sdk = GetSdk();
 	if (!Sdk)
 	{
 		AppendLog(Label, TEXT("The Audience subsystem was not created, so there is nothing to call. Run the sample with -game."), EAudienceLogKind::Err);
+		return;
+	}
+	if (bNeedsRunning && !Sdk->IsInitialized())
+	{
+		// The SDK ignores these calls before Init without saying so.
+		AppendLog(Label, TEXT("The SDK is not initialised, so the call did nothing. Press Init first."), EAudienceLogKind::Err);
 		return;
 	}
 	FAudienceSdkCalls Calls(*Sdk, UseBlueprintPath());
@@ -276,13 +294,14 @@ void UAudienceSamplePanel::OnInit(bool bFromSettings)
 	const FString Key = TextOf(Names::PublishableKey);
 	EImmutableConsentLevel Consent = EImmutableConsentLevel::Anonymous;
 	ConsentFromName(ChoiceOf(Names::InitialConsent), Consent);
-	ApplySettings(TextOf(Names::BaseUrl));
+	const FString BaseUrl = TextOf(Names::BaseUrl);
+	ApplySettings(BaseUrl);
 
 	Act(bFromSettings ? Labels::InitSettings : Labels::Init, [&](FAudienceSdkCalls& Calls, FString& Detail)
 	{
 		const bool bWasRunning = GetSdk()->IsInitialized();
 		Detail = FString::Printf(TEXT("%s key=%s consent=%s baseUrl=%s testMode=%s flush=%ss/%s"), bFromSettings ? TEXT("Init()") : TEXT("InitWithKey()"),
-			*RedactKey(Key), *ConsentName(Consent), ActiveBaseUrl.IsEmpty() ? TEXT("(production)") : *ActiveBaseUrl,
+			*RedactKey(Key), *ConsentName(Consent), BaseUrl.IsEmpty() ? TEXT("(production)") : *BaseUrl,
 			IsChecked(Names::TestMode) ? TEXT("true") : TEXT("false"), *FString::FromInt(GetDefault<UImmutableAudienceSettings>()->FlushIntervalSeconds),
 			*FString::FromInt(GetDefault<UImmutableAudienceSettings>()->FlushSize));
 		const bool bOk = bFromSettings ? Calls.Init() : Calls.InitWithKey(Key, Consent);
@@ -296,6 +315,7 @@ void UAudienceSamplePanel::OnInit(bool bFromSettings)
 			Detail += TEXT(" Already running, so the SDK ignored it. Press Shutdown first to start it again with these settings.");
 			return EAudienceLogKind::Warn;
 		}
+		ActiveBaseUrl = BaseUrl;
 		for (const FString& Warning : GetSdk()->GetStatus().Warnings)
 		{
 			AppendLog(Labels::Init, TEXT("setup: ") + Warning, EAudienceLogKind::Warn);
@@ -323,7 +343,7 @@ void UAudienceSamplePanel::OnReset()
 		ClearIdentityMirror();
 		Detail = TEXT("Reset(): user id cleared, unsent events dropped, anonymous id rotated, new session");
 		return EAudienceLogKind::Ok;
-	});
+	}, true);
 }
 
 void UAudienceSamplePanel::OnFlush()
@@ -350,7 +370,7 @@ void UAudienceSamplePanel::OnFlushNoWait()
 		Calls.Flush();
 		Detail = TEXT("Flush(): started. It reports nothing back, so watch the queue in the status bar.");
 		return EAudienceLogKind::Info;
-	});
+	}, true);
 }
 
 void UAudienceSamplePanel::OnConsent(EImmutableConsentLevel Level)
@@ -369,7 +389,7 @@ void UAudienceSamplePanel::OnConsent(EImmutableConsentLevel Level)
 			Detail += TEXT(". Tracking stops and the anonymous id is deleted; events already queued are kept.");
 		}
 		return EAudienceLogKind::Ok;
-	});
+	}, true);
 }
 
 bool UAudienceSamplePanel::CheckConsentForTrack(FString& Problem) const
@@ -566,7 +586,7 @@ void UAudienceSamplePanel::OnIdentify()
 		}
 		Detail += bOk ? TEXT(". Not accepted: Identify needs Full consent.") : TEXT(". The SDK returned false: it rejected the id. See the sdk lines.");
 		return bOk ? EAudienceLogKind::Warn : EAudienceLogKind::Err;
-	});
+	}, true);
 }
 
 void UAudienceSamplePanel::OnIdentifyTraits()
@@ -621,7 +641,7 @@ void UAudienceSamplePanel::OnAlias()
 		}
 		MirrorAliases.Add(FString::Printf(TEXT("%s:%s -> %s:%s"), *IdentityName(FromType), *FromId, *IdentityName(ToType), *ToId));
 		return EAudienceLogKind::Ok;
-	});
+	}, true);
 }
 
 void UAudienceSamplePanel::OnEraseAndStop()
@@ -699,6 +719,7 @@ void UAudienceSamplePanel::OnPointAtUrl(bool bBad)
 		{
 			return EAudienceLogKind::Err;
 		}
+		ActiveBaseUrl = Url;
 		Detail += bBad ? TEXT(" Events and consent changes cannot be delivered now. Send some, press Flush, and read the errors.")
 					   : TEXT(" Events queued while offline, and any consent change, are sent now.");
 		return bBad ? EAudienceLogKind::Warn : EAudienceLogKind::Ok;
@@ -740,6 +761,11 @@ void UAudienceSamplePanel::HandleSdkError(EImmutableAudienceErrorCode Code, cons
 
 void UAudienceSamplePanel::AppendLog(const FString& Label, const FString& Detail, EAudienceLogKind Kind, EAudienceLogSource Source)
 {
+	// Trim first: Entry is a reference into the array, so nothing may remove from it after this.
+	if (LogEntries.Num() >= MaxLogRows)
+	{
+		LogEntries.RemoveAt(0);
+	}
 	FAudienceLogEntry& Entry = LogEntries.AddDefaulted_GetRef();
 	Entry.Time = FDateTime::Now().ToString(TEXT("%H:%M:%S"));
 	Entry.Label = Label;
@@ -749,10 +775,6 @@ void UAudienceSamplePanel::AppendLog(const FString& Label, const FString& Detail
 	// The same line in the engine log, so a run without a screen can still be read.
 	UE_LOG(LogAudienceSample, Log, TEXT("%s %s"), *Label, *Detail);
 
-	if (LogEntries.Num() > MaxLogRows)
-	{
-		LogEntries.RemoveAt(0);
-	}
 	UScrollBox* Pane = FindNamed<UScrollBox>(Names::Log);
 	if (!Pane)
 	{

@@ -1,6 +1,7 @@
 #include "AudienceSampleLogTap.h"
 
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/ScopeLock.h"
 
 namespace
 {
@@ -24,8 +25,15 @@ FAudienceSampleLogTap::~FAudienceSampleLogTap()
 	}
 }
 
+void FAudienceSampleLogTap::SetCaptureHttp(bool bCapture)
+{
+	FScopeLock Lock(&Mutex);
+	bCaptureHttp = bCapture;
+}
+
 void FAudienceSampleLogTap::Drain(TArray<FLine>& Out)
 {
+	FScopeLock Lock(&Mutex);
 	Out.Append(MoveTemp(Lines));
 	Lines.Reset();
 }
@@ -34,6 +42,7 @@ void FAudienceSampleLogTap::Serialize(const TCHAR* Message, ELogVerbosity::Type 
 {
 	static const FName SdkCategory(TEXT("LogImmutableAudience"));
 	static const FName HttpCategory(TEXT("LogHttp"));
+	FScopeLock Lock(&Mutex);
 	if (Category != SdkCategory && !(bCaptureHttp && Category == HttpCategory))
 	{
 		return;
