@@ -10,7 +10,7 @@ name: Unreal engine build
 #   UE_LINUX_RUNNER        runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
 #   UE_IMAGE_FLAVOR        Epic image flavor, default dev
 #   EPIC_GHCR_USER, EPIC_GHCR_TOKEN (secrets)  a GitHub account linked to Epic, token with read:packages
-# Windows, Mac, iOS and Android are not built here yet.
+# Windows and Mac are built by unreal-desktop.yml on self-hosted runners. iOS and Android are not built yet.
 on:
   pull_request:
     paths:

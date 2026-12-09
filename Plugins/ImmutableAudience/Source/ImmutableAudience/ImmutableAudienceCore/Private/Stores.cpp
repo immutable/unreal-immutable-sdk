@@ -18,8 +18,7 @@ bool ConsentStore::Save(ConsentLevel level) {
 
 std::optional<ConsentLevel> ConsentStore::Load() {
   std::string text;
-  // A crash between "delete the old file" and "move the new one in" (Windows cannot replace atomically) leaves the
-  // complete new value in the .tmp file; it is the latest choice, so use it.
+  // When the main file is gone, a leftover .tmp is the complete latest choice (the replace did not finish), so use it.
   if (!files_.ReadAll(kConsentFile, &text) && !files_.ReadAll(std::string(kConsentFile) + ".tmp", &text)) return std::nullopt;
   text = Trim(text);
   if (text == "0") return ConsentLevel::kNone;
@@ -63,10 +62,30 @@ void ConsentSyncStore::Remove(const std::string& name) {
   if (!name.empty()) files_.Remove(std::string(kConsentSyncDir) + "/" + name);
 }
 
+bool IdentityStore::ReadFile(std::string* content) {
+  if (files_.ReadAll(kIdentityFile, content)) return true;
+  // The main file is gone, so a replace did not finish and the .tmp is the latest record. It counts only when whole: a
+  // crash while it was written leaves a fragment, and a fragment must never be taken for an id.
+  std::string tmp;
+  Value v;
+  if (!files_.ReadAll(std::string(kIdentityFile) + ".tmp", &tmp) || !Value::Parse(Trim(tmp), &v)) return false;
+  const Value* anon = v.Find("anonymousId");
+  const Value* device = v.Find("deviceId");
+  if (!anon || !anon->AsString() || !device || !device->AsString()) return false;
+  *content = tmp;
+  return true;
+}
+
+void IdentityStore::RemoveFile() {
+  // The .tmp goes too, or an erased id would come back through ReadFile.
+  files_.Remove(kIdentityFile);
+  files_.Remove(std::string(kIdentityFile) + ".tmp");
+}
+
 std::string IdentityStore::Peek() {
   if (!anon_.empty()) return anon_;
   std::string content;
-  if (!files_.ReadAll(kIdentityFile, &content)) return "";
+  if (!ReadFile(&content)) return "";
   content = Trim(content);
   Value v;
   if (!content.empty() && content[0] == '{' && Value::Parse(content, &v)) {
@@ -94,7 +113,7 @@ std::string IdentityStore::DeviceId(ConsentLevel consent) {
 void IdentityStore::LoadOrGenerate() {
   std::string content;
   std::string anon, device;
-  if (files_.ReadAll(kIdentityFile, &content)) {
+  if (ReadFile(&content)) {
     content = Trim(content);
     Value v;
     if (!content.empty() && content[0] == '{' && Value::Parse(content, &v)) {
@@ -124,13 +143,13 @@ void IdentityStore::RotateAnonymous() {
   if (device_.empty()) {
     std::string content;
     Value v;
-    if (files_.ReadAll(kIdentityFile, &content) && Value::Parse(Trim(content), &v)) {
+    if (ReadFile(&content) && Value::Parse(Trim(content), &v)) {
       if (const Value* d = v.Find("deviceId")) if (const std::string* s = d->AsString()) device_ = *s;
     }
   }
   anon_.clear();
   if (device_.empty()) {
-    files_.Remove(kIdentityFile);  // nothing to preserve; next use regenerates both
+    RemoveFile();  // nothing to preserve; next use regenerates both
     return;
   }
   anon_ = ids_.NewId();
@@ -140,7 +159,7 @@ void IdentityStore::RotateAnonymous() {
 void IdentityStore::Reset() {
   anon_.clear();
   device_.clear();
-  files_.Remove(kIdentityFile);
+  RemoveFile();
 }
 
 void IdentityStore::ClearCache() {

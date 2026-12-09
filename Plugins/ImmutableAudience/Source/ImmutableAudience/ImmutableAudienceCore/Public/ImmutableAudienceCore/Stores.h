@@ -66,6 +66,8 @@ class IdentityStore {
   void ClearCache();
 
  private:
+  bool ReadFile(std::string* content);
+  void RemoveFile();
   void LoadOrGenerate();
   void Persist();
 

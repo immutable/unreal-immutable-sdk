@@ -1,0 +1,5 @@
+---
+# Runner labels of the self-hosted machines that run unreal-desktop.yml.
+self-hosted-runner:
+  labels:
+    - unreal

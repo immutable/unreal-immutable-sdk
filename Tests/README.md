@@ -34,6 +34,7 @@ single byte.
 
 ## In-engine tests
 
-`Plugins/ImmutableAudience/Source/ImmutableAudience/Private/Tests/` holds the Automation tests for the Unreal side (the file store, IDs, the settings defaults and the Blueprint surface). CI runs
-them on Linux (`.github/workflows/unreal-build.yml`). In the editor, open Session Frontend > Automation and filter on
-`Immutable.Audience`.
+`Plugins/ImmutableAudience/Source/ImmutableAudience/Private/Tests/` holds the Automation tests for the Unreal side (the file store, IDs, the settings defaults and the Blueprint surface, and on Windows one more: a failed replace keeps the old value). CI runs
+them on Linux (`.github/workflows/unreal-build.yml`) and, on self-hosted runners once they exist, on Windows and Mac
+(`.github/workflows/unreal-desktop.yml`, driven by `unreal-ci.ps1` and `unreal-ci.sh`). In the editor, open Session
+Frontend > Automation and filter on `Immutable.Audience`.
