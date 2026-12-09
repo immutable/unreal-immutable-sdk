@@ -4,6 +4,8 @@
 # (Git Bash, and not the WSL one) is not guaranteed.
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode check      prints the engine, Visual Studio and disk facts, fails if the machine is not ready
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode audience   builds the sample's editor and Shipping targets, runs the in-engine tests
+#   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode sample     compiles Samples/AudienceSample's editor and Shipping targets, and adds
+#                                                        to the output of the audience run before it
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode v1         builds the v1 Immutable plugin alone, then beside Audience (editor and
 #                                                        Shipping), and runs the in-engine tests in the second
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode cleanup    stops engine processes left in this checkout
@@ -15,7 +17,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPositionalParameters', '', Justification = 'Join-Path with several segments')]
 param(
     [Parameter(Mandatory)] [string]$EngineRoot,
-    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'v1', 'cleanup')] [string]$Mode
+    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'sample', 'v1', 'cleanup')] [string]$Mode
 )
 
 Set-StrictMode -Version Latest
@@ -24,6 +26,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path
 $Out = if ($env:UE_CI_OUT) { $env:UE_CI_OUT } else { Join-Path $Repo 'ue-ci-out' }
 $Sample = Join-Path $Repo 'Samples' 'ImmutableSample'
+$App = Join-Path $Repo 'Samples' 'AudienceSample'
 $Build = [IO.Path]::Combine($EngineRoot, 'Engine', 'Build', 'BatchFiles', 'Build.bat')
 $Editor = [IO.Path]::Combine($EngineRoot, 'Engine', 'Binaries', 'Win64', 'UnrealEditor-Cmd.exe')
 
@@ -101,9 +104,9 @@ function Invoke-Limited([int]$Seconds, [string]$Name, [string]$File, [string]$Ar
     Write-Host '::endgroup::'
 }
 
-# Build-Target <project dir> <target> <configuration> <log name>: true when the build succeeded.
-function Build-Target([string]$ProjectDir, [string]$Target, [string]$Configuration, [string]$Name) {
-    $project = Join-Path $ProjectDir 'ImmutableSample.uproject'
+# Build-Target <project dir> <target> <configuration> <log name> [project name]: true when the build succeeded.
+function Build-Target([string]$ProjectDir, [string]$Target, [string]$Configuration, [string]$Name, [string]$ProjectName = 'ImmutableSample') {
+    $project = Join-Path $ProjectDir "$ProjectName.uproject"
     Invoke-Limited $BuildSecs $Name $Build "$Target Win64 $Configuration -Project=`"$project`" -WaitMutex -NoUBA"
     if ($script:LastExit -ne 0) { Write-Host "::warning::$Target ($Configuration) build ended with exit code $($script:LastExit), see $Name.log" }
     return ($script:LastExit -eq 0)
@@ -118,12 +121,12 @@ function Build-Pair([string]$ProjectDir, [string]$Prefix) {
 
 # The checkout's build output from an earlier job must not reach this one. The machine keeps its workspace. Only a CI run
 # deletes build output, so a local run keeps a developer's own; the Plugins copy is this script's and always goes.
-function Clear-Outputs {
+function Clear-Outputs([string]$ProjectDir = $Sample) {
     $names = if ($env:GITHUB_ACTIONS) { 'Intermediate', 'Binaries', 'Saved', 'DerivedDataCache', 'Plugins' } else { @('Plugins') }
     foreach ($name in $names) {
-        Remove-Item -LiteralPath (Join-Path $Sample $name) -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $ProjectDir $name) -Recurse -Force -ErrorAction SilentlyContinue
     }
-    $copy = Join-Path $Sample 'Plugins'
+    $copy = Join-Path $ProjectDir 'Plugins'
     if (Test-Path -LiteralPath $copy) { throw "could not remove $copy (a file in it is probably still open); copying into it would nest a second copy" }
     if (-not $env:GITHUB_ACTIONS) { return }
     foreach ($plugin in Get-ChildItem -LiteralPath (Join-Path $Repo 'Plugins') -Directory) {
@@ -171,6 +174,24 @@ function Invoke-Audience {
     if (-not (Build-Pair $Sample 'sample')) { throw 'the build failed (see the sample-editor and sample-shipping logs)' }
     Invoke-Tests $Sample
     Assert-TestReport
+}
+
+# Samples/AudienceSample, the game that has a button for every Audience call. Compile only: nothing runs it here.
+function Invoke-Sample {
+    Stop-Leftovers
+    Clear-Outputs $App
+    # A copy of the plugin in the project's own Plugins folder, as the audience mode does.
+    Copy-Item -LiteralPath (Join-Path $Repo 'Plugins') -Destination (Join-Path $App 'Plugins') -Recurse
+
+    $editor = Build-Target $App 'AudienceSampleEditor' 'Development' 'sample-editor' 'AudienceSample'
+    if (-not $editor) { throw 'the sample editor build failed (see sample-editor.log)' }
+    if (-not (Test-Built $App 'AudienceSample')) { throw "the sample's editor build made no AudienceSample library" }
+    Write-Result 'sample: AudienceSampleEditor built'
+
+    # Shipping, as for the host project: the strictest configuration, with engine logging compiled out.
+    $shipping = Build-Target $App 'AudienceSample' 'Shipping' 'sample-shipping' 'AudienceSample'
+    if (-not $shipping) { throw 'the sample Shipping build failed (see sample-shipping.log)' }
+    Write-Result 'sample: AudienceSample game target (Shipping) built'
 }
 
 # New-Host <name> <plugin entries for the .uproject> <module names for Build.cs>: a copy of the sample with its own
@@ -346,7 +367,7 @@ function Invoke-Check {
 if ($MyInvocation.InvocationName -ne '.') {
     $code = 0
     try {
-        if ($Mode -in 'check', 'cleanup') {
+        if ($Mode -in 'check', 'cleanup', 'sample') {
             New-Item -ItemType Directory -Force -Path $Out | Out-Null
         }
         else {
@@ -356,6 +377,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         switch ($Mode) {
             'check' { Invoke-Check }
             'audience' { Invoke-Audience }
+            'sample' { Invoke-Sample }
             'v1' { Invoke-V1 }
             'cleanup' { Stop-Leftovers }
         }
@@ -365,7 +387,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         $code = 1
     }
     finally {
-        if ($Mode -in 'audience', 'v1') { Stop-Leftovers }
+        if ($Mode -in 'audience', 'sample', 'v1') { Stop-Leftovers }
     }
     exit $code
 }

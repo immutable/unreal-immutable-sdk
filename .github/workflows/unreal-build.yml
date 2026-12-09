@@ -42,7 +42,7 @@ jobs:
     name: Unreal / Linux ${{ matrix.ue }} (build and tests)
     if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 45  # a healthy run takes about 10 minutes; 5.8 once hung in the build accelerator for over an hour
+    timeout-minutes: 45  # a healthy run takes about 20 minutes; 5.8 once hung in the build accelerator for over an hour
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +69,22 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
             bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine audience'"
+      # Compile only: nothing here runs the sample.
+      - name: Build the Audience sample
+        if: ${{ !cancelled() }}
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          GHCR_USER: ${{ secrets.EPIC_GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.EPIC_GHCR_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine sample'"
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Linux ${{ matrix.ue }}"; echo; sed 's/^RESULT /- /' ue-ci-out/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

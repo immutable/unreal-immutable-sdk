@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Compiles ImmutableAudience against a real engine on Linux and Mac. Windows has its own script, unreal-ci.ps1.
 #   unreal-ci.sh <UE_ROOT> audience [Linux|Mac]  builds the sample's editor and Shipping targets, runs the in-engine tests
+#   unreal-ci.sh <UE_ROOT> sample [Linux|Mac]    compiles Samples/AudienceSample's editor and Shipping targets, and adds
+#                                                to the output of the audience run before it
 #   unreal-ci.sh <UE_ROOT> layouts                (Linux only) builds host projects from the release zip, from a clone of
 #                                                 this repository, and with the v1 Immutable plugin beside Audience
 #                                                 (expects dist/ImmutableAudience-*.zip)
@@ -13,13 +15,14 @@
 # limits), UE_CI_DEVELOPER_DIR (the Xcode to build with).
 set -euo pipefail
 
-UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts|check|cleanup> [Linux|Mac]}
-MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|layouts|check|cleanup> [Linux|Mac]}
+UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|check|cleanup> [Linux|Mac]}
+MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|check|cleanup> [Linux|Mac]}
 PLATFORM=${3:-$(uname -s)}
 [[ $PLATFORM != Darwin ]] || PLATFORM=Mac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${UE_CI_OUT:-$REPO/ue-ci-out}
 SAMPLE=$REPO/Samples/ImmutableSample
+APP=$REPO/Samples/AudienceSample
 
 # Fewer than this many tests means the plugin did not load or a test file dropped out of the build.
 MIN_TESTS=7
@@ -51,7 +54,7 @@ esac
 [[ -z ${UE_CI_DEVELOPER_DIR:-} ]] || export DEVELOPER_DIR=$UE_CI_DEVELOPER_DIR
 
 case $MODE in
-  check | cleanup) mkdir -p "$OUT" ;;
+  check | cleanup | sample) mkdir -p "$OUT" ;;
   *) rm -rf "$OUT"; mkdir -p "$OUT" ;;
 esac
 
@@ -166,7 +169,8 @@ build() {
 # The checkout's build output from an earlier job must not reach this one. Desktop machines keep their workspace.
 clean_outputs() {
   [[ $PLATFORM == Linux || -z ${GITHUB_ACTIONS:-} ]] && return 0
-  rm -rf "$SAMPLE"/{Intermediate,Binaries,Saved,DerivedDataCache} "$REPO"/Plugins/*/{Intermediate,Binaries}
+  rm -rf "$SAMPLE"/{Intermediate,Binaries,Saved,DerivedDataCache} "$APP"/{Intermediate,Binaries,Saved,DerivedDataCache} \
+    "$REPO"/Plugins/*/{Intermediate,Binaries}
 }
 
 audience() {
@@ -363,11 +367,40 @@ layouts() {
   return "$failed"
 }
 
+# sample: Samples/AudienceSample, the game that has a button for every Audience call. Compile only: nothing runs it here.
+# It adds to the output folder of the audience run before it in the same job.
+build_sample() {
+  run "$BUILD_SECS" "$OUT/$3.log" "$BUILD" "$1" "$PLATFORM" "$2" -Project="$APP/AudienceSample.uproject" -WaitMutex -NoUBA
+}
+
+sample() {
+  if [[ $PLATFORM == Mac ]]; then
+    trap stop_watched EXIT
+    trap 'exit 143' INT TERM
+    sweep
+  fi
+  clean_outputs
+  ln -sfn "$REPO/Plugins" "$APP/Plugins"
+
+  echo "::group::Build AudienceSampleEditor"
+  build_sample AudienceSampleEditor Development sample-editor
+  echo "::endgroup::"
+  built "$APP" AudienceSample || { echo "::error::the sample's editor build made no AudienceSample library"; return 1; }
+  result "sample: AudienceSampleEditor built"
+
+  # Shipping, as for the host project above: the strictest configuration, with engine logging compiled out.
+  echo "::group::Build AudienceSample (game, Shipping)"
+  build_sample AudienceSample Shipping sample-shipping
+  echo "::endgroup::"
+  result "sample: AudienceSample game target (Shipping) built"
+}
+
 case "$MODE" in
   audience) audience ;;
   layouts)
     [[ $PLATFORM == Linux ]] || { echo "layouts runs on Linux only" >&2; exit 2; }
     layouts ;;
+  sample) sample ;;
   check) check ;;
   cleanup) sweep ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;

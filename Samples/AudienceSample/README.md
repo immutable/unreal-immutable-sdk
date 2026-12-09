@@ -1,0 +1,83 @@
+# Audience sample game
+
+A small Unreal project with a button for every public Immutable Audience action and a log pane that shows what the SDK did. It is the Unreal counterpart of the Unity sample in `examples/audience`, and the screen that automated tests will drive.
+
+It is C++ only: no `.uasset` or `.umap` files. A C++ game instance builds the screen from UMG widgets when the game starts, so it can be built and read without the editor.
+
+`Samples/ImmutableSample` is a different project. It stays the empty host that CI uses for the plugin build, the in-engine tests and the install-layout checks.
+
+> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux with UE 5.5 and 5.8, on Mac with 5.5 and on Windows with 5.5. Nothing has run it yet, so how the screen looks and behaves has not been checked.
+
+## Open it
+
+The project finds the plugin through a link to the repository's `Plugins/` folder, the way `.github/scripts/unreal-ci.sh` does. Make the link once, from this folder:
+
+```bash
+# Mac and Linux
+ln -s ../../Plugins Plugins
+```
+
+```bat
+:: Windows (Command Prompt)
+mklink /J Plugins ..\..\Plugins
+```
+
+Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target with your usual tools. The link is ignored by git. Link `Plugins/`, not the repository root: the root holds the v1 `Immutable.uplugin`.
+
+## Run it
+
+Run it as a `-game` launch. The Audience subsystem is not created in the editor or in Play In Editor unless **Enable In Editor** is on, and never in commandlets, so the buttons would fail there. A `-game` launch is neither, so it works.
+
+```bash
+UnrealEditor AudienceSample.uproject -game -windowed -ResX=1400 -ResY=900 -AudienceKey=pk_imapik-test-yourkey
+```
+
+Use `UnrealEditor.exe` on Windows and the `UnrealEditor` inside the `.app` bundle on Mac. The Development Editor target must be built first.
+
+## Set the key, URL and test mode without editing code
+
+Later sources win.
+
+| Source | Key | Base URL | Test mode | Consent | Press Init at start |
+| --- | --- | --- | --- | --- | --- |
+| `[AudienceSample]` in `Config/DefaultGame.ini` or `Saved/Config/<Platform>/Game.ini` | `PublishableKey` | `BaseUrl` | `bTestMode` | `Consent` | `bAutoInit` |
+| Environment | `AUDIENCE_TEST_PUBLISHABLE_KEY` | | | | |
+| Command-line | `-AudienceKey=` | `-AudienceBaseUrl=` | `-AudienceTestMode=true` | `-AudienceConsent=none\|anonymous\|full` | `-AudienceAutoInit` |
+
+Test mode starts on (only an explicit `false` turns it off) and consent starts at anonymous. The Setup tab shows the values and changes them. An empty base URL means production. Never commit a real key: put it in `Saved/` (ignored by git), the environment or the command-line.
+
+For each Init the sample overwrites the plugin's settings in memory and puts them back when the game ends, so a play-in-editor run should not leave your key in the editor's settings.
+
+## Use it
+
+- **Setup**: key, initial consent, base URL, test mode, the automatic-event switches, then Init, Flush, Reset and Shutdown.
+- **Consent**: None, Anonymous, Full.
+- **Events**: the seven preset events (`sign_up`, `sign_in`, `email_acquired`, `wishlist_add`, `wishlist_remove`, `game_page_viewed`, `link_clicked`), the typed events (purchase, progression, resource, achievement unlocked with its type, milestone reached) and a custom event with JSON properties. Fields start filled in, so one click sends a valid event.
+- **Identity**: Identify with traits, update traits, Alias. Identify and Alias need Full consent.
+- **Unreal**: Init from Project Settings, Flush without a result, GetStatus, EraseAndStop, HandleDeepLink and the offline test below.
+- **Top bar**: the status (initialised, endpoint, consent, user ID, session ID, queue) and the **Blueprint path** box. Tick it and every button finds the SDK function by name and calls it the way a Blueprint node does (reflection). Untick it for direct C++ calls. The log says which path each call took.
+- **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines, its HTTP lines when Debug is on, and its error callback. A Shipping build compiles engine logging out, so the SDK and HTTP lines are empty there; the call rows still show. Copy puts it on the clipboard.
+
+### Test offline queueing, retry and the consent resend
+
+1. Init with a key, at Anonymous or Full.
+2. Unreal tab, **Point at a bad URL**. This shuts the SDK down and starts it against an address that never resolves.
+3. Send events and change consent. Press Flush (Setup tab) and read the errors. The queue count in the top bar grows.
+4. **Point back at the real URL**. The queued events and the consent change are sent at this Init.
+
+The SDK reads its address when it starts, which is why each button does Shutdown then Init.
+
+## Button names
+
+Every control has a fixed name, listed as constants in one header, `Source/AudienceSample/AudienceSampleNames.h`. Most follow the Unity sample, for example `btn-init`, `btn-consent-full` and `btn-typed-purchase`. A test finds one in the panel's widget tree and fires it in-process:
+
+```cpp
+UAudienceSamplePanel* Panel = Cast<UAudienceSampleGameInstance>(World->GetGameInstance())->GetPanel();
+Panel->FindNamed<UButton>(AudienceSampleNames::BtnInit)->OnClicked.Broadcast();
+```
+
+## Not covered
+
+- The iOS ATT prompt and `UpdateSkanConversionValue`, which need the mobile build.
+- Unity's Load Scene button, which needs a second map asset.
+- Passport, Auth and Wallet.
