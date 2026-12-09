@@ -260,11 +260,12 @@ void UImmutableAudienceSubsystem::Shutdown()
 	}
 }
 
-void UImmutableAudienceSubsystem::Tick(float)
+void UImmutableAudienceSubsystem::Tick(float DeltaTime)
 {
 	if (Impl.IsValid())
 	{
 		Impl->Client.Tick();
+		Impl->Buttons.Tick(DeltaTime);
 	}
 }
 
@@ -746,7 +747,7 @@ void UImmutableAudienceSubsystem::StartButtonCapture()
 	Impl->Buttons.Start(
 		[Weak](const FString& ElementId, const UWorld* World)
 		{
-			// Every PIE client starts its own capture on the one Slate app: count a click only for the client it happened in.
+			// Every PIE client listens to every button in the process: count a click only for the client it happened in.
 			if (const UImmutableAudienceSubsystem* Self = Weak.Get())
 			{
 				if (Self->Impl.IsValid() && Self->IsOwnWorld(World))

@@ -113,13 +113,21 @@ Plugins > Immutable Audience > Automatic Events. Names and defaults match the Un
   Editor the map you press Play on is not announced by the editor, so it is not reported, and neither are its sublevels.
   Maps you travel to afterwards are. Names are sent as they are: do not put player data in map
   names.
-- **Button clicks.** The SDK watches the mouse, the keyboard (Enter and Space) and the gamepad accept button for a press and
-  release on the same UMG button, and sends the widget name as `element_id`, never the label, with `element_type` `button`
-  and `scene_name` set to the current map (left out when there is none). A double click counts as two clicks, as it does
-  for the button itself, and a disabled button counts none. It works in Shipping builds. For a CommonUI button the name is
-  the one the CommonUI button widget has. Name your buttons: a generic name says nothing, and a name such as
-  `BuyDragonSwordButton` can reveal unreleased content. Buttons written in plain Slate are skipped. Keyboard and gamepad
-  presses on CommonUI buttons, and touch input, have not been tried in a game. With several Play In Editor clients, each client counts only the clicks in its own window.
+- **Button clicks.** The SDK listens to each UMG button's own `OnClicked` event, so a mouse click, a finger tap, Enter or
+  Space and the gamepad accept button all count, once each, and the button's own Click Method, Touch Method and Press
+  Method settings decide when the click happens. It sends the widget name as `element_id`, never the label, with
+  `element_type` `button` and `scene_name` set to the current map (left out when there is none). Each time the button
+  fires `OnClicked` counts as one click, so a double click or a disabled button counts as the button itself treats it. It
+  works in Shipping builds. For a CommonUI button the name is the one the CommonUI button widget has. Name your buttons: a generic name says nothing, and a
+  name such as `BuyDragonSwordButton` can reveal unreleased content.
+  - **Menus made while the game runs** count too. Buttons are found by a scan ten times a second, once their widget is
+    built, so a tap in the first tenth of a second after that is missed.
+  - **Not counted:** buttons written in plain Slate, and other widgets such as checkboxes. A click your own code sends by
+    calling a button's `OnClicked` counts like any other.
+  - **Not tried:** the in-engine tests press a button by calling its widget directly, for the mouse, a finger, Enter and the
+    gamepad. The capture has not been run in a game with a window, on a phone or tablet, on a Windows touchscreen, or on a
+    CommonUI button.
+  - With several Play In Editor clients, each client counts only the clicks in its own window.
 - **Duplicate warning.** If your game calls `Track` with one of these names while its group is on, the SDK logs one warning
   per name in `LogImmutableAudience` and still sends your event, so both arrive. Remove your call or switch the group off.
   The same one-time warning covers the names the SDK always sends and you cannot switch off: `game_launch`,

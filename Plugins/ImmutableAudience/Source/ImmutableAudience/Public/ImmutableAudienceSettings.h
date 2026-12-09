@@ -100,9 +100,9 @@ public:
 	double LevelEventsSampleRate = 1.0;
 
 	/**
-	 * Sends button_clicked when a player clicks a UMG button, with element_id (the widget name), element_type (button) and
-	 * scene_name (the current map). Off by default. Name your buttons: the name is sent, never the label, so a name such as
-	 * BuyDragonSwordButton can reveal unreleased content.
+	 * Sends button_clicked when a player clicks or taps a UMG button, with element_id (the widget name), element_type
+	 * (button) and scene_name (the current map). Off by default. Name your buttons: the name is sent, never the label, so a
+	 * name such as BuyDragonSwordButton can reveal unreleased content.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackButtonClicks = false;
