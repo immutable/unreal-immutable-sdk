@@ -6,23 +6,33 @@ It is C++ only: no `.uasset` or `.umap` files. A C++ game instance builds the sc
 
 `Samples/ImmutableSample` is a different project. It stays the empty host that CI uses for the plugin build, the in-engine tests and the install-layout checks.
 
-> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux with UE 5.5 and 5.8, on Mac with 5.5 and on Windows with 5.5. Nothing has run it yet, so how the screen looks and behaves has not been checked.
+> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux with UE 5.5 and 5.8, on Mac with 5.5 and on Windows with 5.5. No automated test has run it yet.
 
 ## Open it
 
-The project finds the plugin through a link to the repository's `Plugins/` folder, the way `.github/scripts/unreal-ci.sh` does. Make the link once, from this folder:
+The project finds the plugin in its own `Plugins/` folder. Put the repository's `Plugins/` folder there once, from this folder. Use `Plugins/`, not the repository root: the root holds the v1 `Immutable.uplugin`.
+
+Mac and Linux: a link, as `.github/scripts/unreal-ci.sh` does.
 
 ```bash
-# Mac and Linux
 ln -s ../../Plugins Plugins
 ```
 
+Windows: a copy, as `.github/scripts/unreal-ci.ps1` does. A junction (`mklink /J`) has not been tried.
+
 ```bat
-:: Windows (Command Prompt)
-mklink /J Plugins ..\..\Plugins
+:: Command Prompt
+xcopy ..\..\Plugins Plugins /E /I
 ```
 
-Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target with your usual tools. The link is ignored by git. Link `Plugins/`, not the repository root: the root holds the v1 `Immutable.uplugin`.
+```powershell
+# PowerShell
+Copy-Item -Recurse ..\..\Plugins Plugins
+```
+
+Run the copy once. With `Copy-Item`, a second run nests `Plugins\Plugins`, so to refresh a copy delete `Plugins` first, whichever command you used. Git ignores the link and the copy.
+
+Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target with your usual tools. The sample is not built for iOS or Android.
 
 ## Run it
 
@@ -46,17 +56,19 @@ Later sources win.
 
 Test mode starts on (only an explicit `false` turns it off) and consent starts at anonymous. The Setup tab shows the values and changes them. An empty base URL means production. Never commit a real key: put it in `Saved/` (ignored by git), the environment or the command-line.
 
+The key is optional at launch: type it on the Setup tab. `-AudienceKey` only fills the field in. To change the key after Init, press Shutdown, edit the key, then press Init, because Init is ignored while the SDK is running. The base URL is read when Init runs, so it needs the same Shutdown then Init.
+
 For each Init the sample overwrites the plugin's settings in memory and puts them back when the game ends, so a play-in-editor run should not leave your key in the editor's settings.
 
 ## Use it
 
 - **Setup**: key, initial consent, base URL, test mode, the automatic-event switches, then Init, Flush, Reset and Shutdown.
 - **Consent**: None, Anonymous, Full.
-- **Events**: the seven preset events (`sign_up`, `sign_in`, `email_acquired`, `wishlist_add`, `wishlist_remove`, `game_page_viewed`, `link_clicked`), the typed events (purchase, progression, resource, achievement unlocked with its type, milestone reached) and a custom event with JSON properties. Fields start filled in, so one click sends a valid event.
+- **Events**: the seven preset events (`sign_up`, `sign_in`, `email_acquired`, `wishlist_add`, `wishlist_remove`, `game_page_viewed`, `link_clicked`), the typed events (purchase, progression, resource, achievement unlocked with its type, milestone reached) and a custom event with JSON properties, sent with `TrackJson`. Each event is a section that starts collapsed: click its title to open it. Fields start filled in, so one click sends a valid event.
 - **Identity**: Identify with traits, update traits, Alias. Identify and Alias need Full consent.
-- **Unreal**: Init from Project Settings, Flush without a result, GetStatus, EraseAndStop, HandleDeepLink and the offline test below.
+- **Unreal**: Init from Project Settings, Flush without a result, the custom event sent with `Track` and a string map (for Blueprints, where every value is text), GetStatus, EraseAndStop, HandleDeepLink and the offline test below.
 - **Top bar**: the status (initialised, endpoint, consent, user ID, session ID, queue) and the **Blueprint path** box. Tick it and every button finds the SDK function by name and calls it the way a Blueprint node does (reflection). Untick it for direct C++ calls. The log says which path each call took.
-- **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines, its HTTP lines when Debug is on, and its error callback. A Shipping build compiles engine logging out, so the SDK and HTTP lines are empty there; the call rows still show. Copy puts it on the clipboard.
+- **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines and its error callback. With Debug on, the engine's HTTP lines go to the engine log file, not the pane. A Shipping build compiles engine logging out, so the SDK lines are empty there; the call rows still show. Copy puts it on the clipboard.
 
 ### Test offline queueing, retry and the consent resend
 

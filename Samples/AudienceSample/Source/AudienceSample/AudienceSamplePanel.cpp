@@ -4,11 +4,14 @@
 #include "AudienceSampleLogTap.h"
 #include "AudienceSampleNames.h"
 
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
 #include "Components/EditableTextBox.h"
+#include "Components/ExpandableArea.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/PanelSlot.h"
@@ -61,6 +64,56 @@ FSlateChildSize Fill(float Share)
 	FSlateChildSize Size(ESlateSizeRule::Fill);
 	Size.Value = Share;
 	return Size;
+}
+
+constexpr int32 FieldFontSize = 12;
+const FMargin FieldPadding(8.f, 5.f);
+
+FSlateBrush FieldBrush(const FLinearColor& Outline)
+{
+	return FSlateRoundedBoxBrush(CardColor, 4.f, Outline, 1.f);
+}
+
+// The hint is drawn in the text colour at 35% alpha, so it needs no style of its own.
+void ApplyFieldStyle(UEditableTextBox& Box)
+{
+	FEditableTextBoxStyle Style = Box.WidgetStyle;
+	Style.BackgroundImageNormal = FieldBrush(TabColor);
+	Style.BackgroundImageHovered = FieldBrush(DimColor);
+	Style.BackgroundImageFocused = FieldBrush(AccentColor);
+	Style.BackgroundImageReadOnly = FieldBrush(TabColor);
+	Style.BackgroundColor = FSlateColor(FLinearColor::White);
+	Style.ForegroundColor = FSlateColor(InkColor);
+	Style.FocusedForegroundColor = FSlateColor(InkColor);
+	Style.TextStyle.ColorAndOpacity = FSlateColor(InkColor);
+	Style.TextStyle.Font = FCoreStyle::GetDefaultFontStyle("Regular", FieldFontSize);
+	Style.Padding = FieldPadding;
+	Box.WidgetStyle = Style;
+}
+
+void ApplyChoiceStyle(UComboBoxString& Combo)
+{
+	FComboBoxStyle Style = Combo.GetWidgetStyle();
+	FButtonStyle& Button = Style.ComboButtonStyle.ButtonStyle;
+	Button.Normal = FieldBrush(TabColor);
+	Button.Hovered = FieldBrush(DimColor);
+	Button.Pressed = FieldBrush(AccentColor);
+	Style.ComboButtonStyle.MenuBorderBrush = FieldBrush(TabColor);
+	Combo.SetWidgetStyle(Style);
+	Combo.SetContentPadding(FieldPadding);
+
+	FTableRowStyle Rows = Combo.GetItemStyle();
+	const FSlateBrush Selected = FSlateColorBrush(AccentColor);
+	Rows.ActiveBrush = Selected;
+	Rows.ActiveHoveredBrush = Selected;
+	Rows.InactiveBrush = Selected;
+	Rows.InactiveHoveredBrush = Selected;
+	Combo.SetItemStyle(Rows);
+
+	// The arrow takes this colour. The engine only sets it in the constructor and has no setter, but the widget is not built yet.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Combo.ForegroundColor = FSlateColor(InkColor);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 }  // namespace
 
@@ -144,6 +197,7 @@ UEditableTextBox* UAudienceSamplePanel::MakeField(UPanelWidget& Parent, const FS
 {
 	Pad(Parent.AddChild(MakeText(Label, 10, DimColor, nullptr, false)), FMargin(0.f, 8.f, 0.f, 2.f));
 	UEditableTextBox* Box = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), FName(Name));
+	ApplyFieldStyle(*Box);
 	Box->SetHintText(FText::FromString(Hint));
 	Box->SetText(FText::FromString(Initial));
 	Parent.AddChild(Box);
@@ -172,8 +226,34 @@ UComboBoxString* UAudienceSamplePanel::MakeChoice(UPanelWidget& Parent, const FS
 		Combo->AddOption(Choice);
 	}
 	Combo->SetSelectedOption(Selected);
+	ApplyChoiceStyle(*Combo);
+	Combo->OnGenerateWidgetEvent.BindDynamic(this, &UAudienceSamplePanel::GenerateChoiceRow);
 	Parent.AddChild(Combo);
 	return Combo;
+}
+
+UWidget* UAudienceSamplePanel::GenerateChoiceRow(FString Item)
+{
+	return MakeText(Item, FieldFontSize, InkColor, nullptr, false);
+}
+
+UVerticalBox* UAudienceSamplePanel::MakeSection(UPanelWidget& Parent, const FString& Title)
+{
+	UExpandableArea* Area = WidgetTree->ConstructWidget<UExpandableArea>(UExpandableArea::StaticClass(), NAME_None);
+	FExpandableAreaStyle Style = Area->GetStyle();
+	Style.CollapsedImage.TintColor = FSlateColor(DimColor);
+	Style.ExpandedImage.TintColor = FSlateColor(DimColor);
+	Area->SetStyle(Style);
+	Area->SetBorderBrush(FieldBrush(TabColor));
+	Area->SetHeaderPadding(FieldPadding);
+	Area->SetAreaPadding(FMargin(8.f, 0.f, 8.f, 8.f));
+
+	UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), NAME_None);
+	Area->SetContentForSlot(FName(TEXT("Header")), MakeText(Title, 11, InkColor, nullptr, false));
+	Area->SetContentForSlot(FName(TEXT("Body")), Body);
+	Area->SetIsExpanded(false);
+	Pad(Parent.AddChild(Area), FMargin(0.f, 4.f, 0.f, 4.f));
+	return Body;
 }
 
 UVerticalBox* UAudienceSamplePanel::MakeTab(const TCHAR* PanelName)
@@ -301,7 +381,7 @@ void UAudienceSamplePanel::BuildSetupTab(UVerticalBox& Tab)
 	MakeNote(Tab, TEXT("Read when Init runs. A saved consent choice wins over the initial consent."));
 
 	MakeHeading(Tab, TEXT("ADVANCED"));
-	MakeToggle(Tab, TEXT("DEBUG: show the SDK and HTTP log lines in the log pane"), Names::Debug, true);
+	MakeToggle(Tab, TEXT("DEBUG: show the SDK's log lines in the log pane"), Names::Debug, true);
 	MakeToggle(Tab, TEXT("TEST MODE: tag every event as a test event"), Names::TestMode, true);
 	MakeField(Tab, TEXT("FLUSH INTERVAL (SECONDS)"), Names::FlushInterval, TEXT("5"), TEXT(""));
 	MakeField(Tab, TEXT("FLUSH SIZE"), Names::FlushSize, TEXT("20"), TEXT(""));
@@ -337,7 +417,7 @@ void UAudienceSamplePanel::BuildEventsTab(UVerticalBox& Tab)
 	for (int32 SpecIndex = 0; SpecIndex < Catalogue.Num(); ++SpecIndex)
 	{
 		const FAudienceEventSpec& Spec = Catalogue[SpecIndex];
-		MakeHeading(Tab, Spec.Name.ToUpper());
+		UVerticalBox& Section = *MakeSection(Tab, Spec.Name.ToUpper());
 		for (const FAudienceEventField& Field : Spec.Fields)
 		{
 			const FName FieldName = Names::TypedEventField(Spec.Name, Field.Key);
@@ -345,24 +425,22 @@ void UAudienceSamplePanel::BuildEventsTab(UVerticalBox& Tab)
 			const FString NameText = FieldName.ToString();
 			if (Field.Kind == EAudienceFieldKind::Choice)
 			{
-				MakeChoice(Tab, Label, *NameText, Field.Choices, Field.Default);
+				MakeChoice(Section, Label, *NameText, Field.Choices, Field.Default);
 			}
 			else
 			{
-				MakeField(Tab, Label, *NameText, TEXT(""), Field.Default);
+				MakeField(Section, Label, *NameText, TEXT(""), Field.Default);
 			}
 		}
-		UWrapBox* Row = MakeRow(Tab);
+		UWrapBox* Row = MakeRow(Section);
 		MakeButton(*Row, TEXT("Send ") + Spec.Name, Spec.ButtonName, [this, SpecIndex]() { OnSendEvent(SpecIndex); });
 	}
 
-	MakeHeading(Tab, TEXT("CUSTOM EVENT"));
-	MakeField(Tab, TEXT("EVENT NAME"), Names::CustomEventName, TEXT("my_custom_event"), TEXT("my_custom_event"));
-	MakeField(Tab, TEXT("PROPERTIES (JSON OBJECT)"), Names::CustomEventProps, TEXT("{\"level\":3,\"won\":true}"), TEXT("{\"level\":3,\"won\":true}"));
-	UWrapBox* Row = MakeRow(Tab);
-	MakeButton(*Row, TEXT("Send (TrackJson)"), Names::BtnCustomEvent, [this]() { OnCustomEvent(false); });
-	MakeButton(*Row, TEXT("Send (Track, string map)"), Names::BtnCustomEventMap, [this]() { OnCustomEvent(true); });
-	MakeNote(Tab, TEXT("TrackJson keeps numbers and booleans. Track takes strings only, so every value is sent as text."));
+	UVerticalBox& Custom = *MakeSection(Tab, TEXT("CUSTOM EVENT"));
+	MakeField(Custom, TEXT("EVENT NAME"), Names::CustomEventName, TEXT("my_custom_event"), TEXT("my_custom_event"));
+	MakeField(Custom, TEXT("PROPERTIES (JSON OBJECT)"), Names::CustomEventProps, TEXT("{\"level\":3,\"won\":true}"), TEXT("{\"level\":3,\"won\":true}"));
+	MakeButton(*MakeRow(Custom), TEXT("Send custom event"), Names::BtnCustomEvent, [this]() { OnCustomEvent(false); });
+	MakeNote(Custom, TEXT("Sent with TrackJson, so numbers and booleans keep their type."));
 }
 
 void UAudienceSamplePanel::BuildIdentityTab(UVerticalBox& Tab)
@@ -418,6 +496,10 @@ void UAudienceSamplePanel::BuildUnrealTab(UVerticalBox& Tab)
 	MakeButton(*Row, TEXT("Init from Project Settings"), Names::BtnInitSettings, [this]() { OnInit(true); });
 	MakeButton(*Row, TEXT("Flush (no result)"), Names::BtnFlushNoWait, [this]() { OnFlushNoWait(); });
 	MakeNote(Tab, TEXT("Init from Project Settings calls Init() with no arguments. The sample copies the key and consent from the Setup tab into the settings first."));
+
+	MakeHeading(Tab, TEXT("CUSTOM EVENT WITH A STRING MAP"));
+	MakeButton(*MakeRow(Tab), TEXT("Send (Track, string map)"), Names::BtnCustomEventMap, [this]() { OnCustomEvent(true); });
+	MakeNote(Tab, TEXT("Use Track from a Blueprint, where every value is text. It sends the name and properties from the Custom event section of the Events tab."));
 
 	MakeHeading(Tab, TEXT("STATE"));
 	UWrapBox* StateRow = MakeRow(Tab);

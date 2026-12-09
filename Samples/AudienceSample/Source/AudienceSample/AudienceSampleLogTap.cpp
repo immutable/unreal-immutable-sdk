@@ -25,12 +25,6 @@ FAudienceSampleLogTap::~FAudienceSampleLogTap()
 	}
 }
 
-void FAudienceSampleLogTap::SetCaptureHttp(bool bCapture)
-{
-	FScopeLock Lock(&Mutex);
-	bCaptureHttp = bCapture;
-}
-
 void FAudienceSampleLogTap::Drain(TArray<FLine>& Out)
 {
 	FScopeLock Lock(&Mutex);
@@ -41,12 +35,11 @@ void FAudienceSampleLogTap::Drain(TArray<FLine>& Out)
 void FAudienceSampleLogTap::Serialize(const TCHAR* Message, ELogVerbosity::Type Verbosity, const FName& Category)
 {
 	static const FName SdkCategory(TEXT("LogImmutableAudience"));
-	static const FName HttpCategory(TEXT("LogHttp"));
-	FScopeLock Lock(&Mutex);
-	if (Category != SdkCategory && !(bCaptureHttp && Category == HttpCategory))
+	if (Category != SdkCategory)
 	{
 		return;
 	}
+	FScopeLock Lock(&Mutex);
 	if (Lines.Num() >= MaxBufferedLines)
 	{
 		return;
