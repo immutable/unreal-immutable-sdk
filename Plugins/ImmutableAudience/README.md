@@ -230,13 +230,16 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
 
 ## Device data
 
-The SDK adds the same device data as the Unity SDK, under the same names. Message `context` gets `userAgent` (the OS name
-and version), `timezone`, `locale` (for example `en-US`) and `screen` (`1920x1080`, the primary display). `game_launch`
+The SDK adds the same device data as the Unity SDK, under the same names. Message `context` gets `userAgent` (the text
+Unity sends for the OS, such as `Mac OS X 15.7.4`, `Windows 11  (10.0.26200) 64bit` or `iOS 26.6.2`; the backend reads the
+OS family from it), `timezone` (an IANA zone ID such as `Pacific/Auckland`, left out when none is found; Unity on Windows
+sends the Windows zone name instead), `locale` (the OS regional setting, for example `en-NZ`) and `screen` (`1920x1080`,
+the primary display). `game_launch`
 gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `version`, `build_guid`, `os_family`,
 `device_model`, `gpu`, `gpu_vendor`, `cpu`, `cpu_cores`, `ram_mb`, `screen_dpi` and, on iOS, `screen_scale`, plus
 `engine_version` in place of Unity's `unity_version` (the backend reads neither). Unreal reports a DPI scale factor,
 not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
-`None`, and a game_launch built at `None` is not replayed later. CI compiles the Linux path. The Windows, Mac and mobile paths have not been built.
+`None`, and a game_launch built at `None` is not replayed later. CI builds and tests Linux, and Windows and Mac on the self-hosted runners. The iOS and Android paths have not been built.
 
 ## Dependencies
 

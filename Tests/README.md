@@ -28,13 +28,14 @@ single byte.
 | `attribution_test.cpp` | Mobile attribution rules by consent level |
 | `features_test.cpp` | ATT wait, EraseAndStop, deep links (including a percent-encoded `&` and `=` inside one value), distribution platform |
 | `extras_test.cpp` | The setup self-check and the status |
+| `operating_system_test.cpp` | The userAgent text per platform from fixed engine values, and which time zones are sent |
 | `unity_parity_test.cpp` | Shutdown then re-init, the user getters, the flush result, per-group caps and sampling, level events, button clicks, the duplicate warning |
 
 `fakes.h` holds the clock, ID, file and HTTP fakes. Add a golden fixture when you add a message shape.
 
 ## In-engine tests
 
-`Plugins/ImmutableAudience/Source/ImmutableAudience/Private/Tests/` holds the Automation tests for the Unreal side (the file store, IDs, the settings defaults and the Blueprint surface, and on Windows one more: a failed replace keeps the old value). CI runs
-them on Linux (`.github/workflows/unreal-build.yml`) and, on self-hosted runners once they exist, on Windows and Mac
+`Plugins/ImmutableAudience/Source/ImmutableAudience/Private/Tests/` holds the Automation tests for the Unreal side (the file store, IDs, the settings defaults, the Blueprint surface and the device context text, and on Windows one more: a failed replace keeps the old value). CI runs
+them on Linux (`.github/workflows/unreal-build.yml`) and, on self-hosted Windows and Mac runners
 (`.github/workflows/unreal-desktop.yml`, driven by `unreal-ci.ps1` and `unreal-ci.sh`). In the editor, open Session
 Frontend > Automation and filter on `Immutable.Audience`.

@@ -6,12 +6,19 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
+#include "ImmutableAudienceCore/OperatingSystem.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
+#include "Internationalization/Text.h"
 #include "Misc/App.h"
 #include "CoreGlobals.h"
+#include "Misc/DateTime.h"
 #include "Misc/EngineVersion.h"
 #include "UnrealPorts.h"
+
+#if PLATFORM_MAC || PLATFORM_LINUX
+#include <unistd.h>
+#endif
 
 namespace core = imtbl::audience;
 
@@ -58,16 +65,62 @@ const TCHAR* OsFamily()
 	return TEXT("Other");
 #endif
 }
+
+core::OsReport ReadOperatingSystem()
+{
+	core::OsReport Os;
+	FString Label, Unused;
+	FPlatformMisc::GetOSVersions(Label, Unused);
+	Os.label = ToStd(Label);
+	Os.version = ToStd(FPlatformMisc::GetOSVersion());
+#if PLATFORM_WINDOWS
+	Os.kind = core::OsKind::kWindows;
+#elif PLATFORM_MAC
+	Os.kind = core::OsKind::kMac;
+#elif PLATFORM_LINUX
+	Os.kind = core::OsKind::kLinux;
+#elif PLATFORM_IOS
+	Os.kind = core::OsKind::kIos;
+	// The engine's own device mappings key on this id ("iPad13,4").
+	Os.is_ipad = FPlatformMisc::GetCPUBrand().StartsWith(TEXT("iPad"));
+#elif PLATFORM_ANDROID
+	Os.kind = core::OsKind::kAndroid;
+#if USE_ANDROID_JNI
+	Os.android_api_level = FPlatformMisc::GetAndroidBuildVersion();
+#endif
+	Os.android_build = ToStd(FPlatformMisc::GetDeviceBuildNumber());
+#endif
+	return Os;
+}
+
+// GetTimeZoneId is empty on every platform and the engine has no accessor for the zone ICU settled on, but the pattern VV
+// prints its id. On Mac ICU settles on an abbreviation ("AEST"), so there the zone comes from the /etc/localtime link.
+FString LocalTimeZoneId()
+{
+	FString Zone = FText::AsDateTime(FDateTime::UtcNow(), TEXT("VV")).ToString();
+#if PLATFORM_MAC || PLATFORM_LINUX
+	if (core::UsableTimeZone(ToStd(Zone)).empty())
+	{
+		char Link[256] = {};
+		const ssize_t Length = readlink("/etc/localtime", Link, sizeof(Link) - 1);
+		if (Length > 0)
+		{
+			Zone = FromStd(core::TimeZoneFromLocaltimeLink(std::string(Link, static_cast<size_t>(Length))));
+		}
+	}
+#endif
+	return Zone;
+}
 } // namespace
 
 void CollectDeviceContext(core::Value& Context, core::Value& Launch)
 {
 	// ---- context ----
-	FString OsLabel, OsSubVersion;
-	FPlatformMisc::GetOSVersions(OsLabel, OsSubVersion);
-	SetText(Context, "userAgent", FString::Printf(TEXT("%s (%s)"), *OsLabel, *FPlatformMisc::GetOSVersion()));
-	SetText(Context, "timezone", FPlatformMisc::GetTimeZoneId());  // the engine's zone id; empty where unknown
-	SetText(Context, "locale", FInternationalization::Get().GetCurrentCulture()->GetName());  // e.g. en-US
+	SetText(Context, "userAgent", FromStd(core::OperatingSystemText(ReadOperatingSystem())));
+	SetText(Context, "timezone", FromStd(core::UsableTimeZone(ToStd(LocalTimeZoneId()))));
+	// The OS regional setting. GetCurrentCulture is the language ("en"), and the current locale follows the game's own
+	// language choice.
+	SetText(Context, "locale", FInternationalization::Get().GetDefaultLocale()->GetName());
 
 	FDisplayMetrics Display;
 	FDisplayMetrics::RebuildDisplayMetrics(Display);
