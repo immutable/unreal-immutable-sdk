@@ -1,16 +1,17 @@
 ---
 name: Unreal desktop build
 
-# Compiles the Audience plugin with the real Windows and Mac toolchains and runs its in-engine tests on self-hosted
-# runners. Unity's Windows and Mac cells run on the same machines. Repository variables switch the jobs on, so with no
-# engine installed nothing waits for a runner (the hosted script tests always run):
+# Compiles the Audience plugin with the real Windows and Mac toolchains, runs its in-engine tests, and compiles the
+# Audience sample game, on self-hosted runners. Unity's Windows and Mac cells run on the same machines. Repository
+# variables switch the jobs on, so with no engine installed nothing waits for a runner (the hosted script tests always
+# run):
 #   UE_WIN_ROOT_5_5, UE_WIN_ROOT_5_8, UE_MAC_ROOT_5_5, UE_MAC_ROOT_5_8   the folder that holds Engine/
 #   UE_WIN_VERSION_5_5 and so on (optional)   the exact engine version to require, for example 5.5.4
 #   UE_MAC_DEVELOPER_DIR (optional)           the Xcode to build with, for example /Applications/Xcode.app/Contents/Developer
 # Runner labels: [self-hosted, Windows, unreal] and [self-hosted, macOS, unreal]. Pull requests test 5.5 only; the
 # weekly and manual runs test 5.5 and 5.8 and, on Windows 5.5, v1 beside Audience (v1 is slow to compile).
 # Reset on every run, whatever the trigger: the checkout (actions/checkout runs git clean -ffdx) and the build output of
-# the sample and the plugins, so objects from a pull request branch cannot carry in through the checkout. Not reset: the
+# the samples and the plugins, so objects from a pull request branch cannot carry in through the checkout. Not reset: the
 # shared engine install, the user profile (config, logs, derived data, compiler caches), other repositories' runner
 # workspaces and the rest of the host, so a rerun can be faster and a job can leave files outside the checkout.
 # These jobs are not required checks. No secrets: the in-engine tests send nothing.
@@ -110,7 +111,12 @@ jobs:
       - name: Runner check
         run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode check
       - name: Build and test
+        id: audience
         run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode audience
+      # Compile only: nothing here runs the sample. It runs even when a test failed, so one verdict never hides the other.
+      - name: Build the Audience sample
+        if: ${{ !cancelled() && steps.audience.outcome != 'skipped' }}
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode sample
       - name: Summary
         if: always()
         run: |
@@ -156,7 +162,12 @@ jobs:
       - name: Runner check
         run: .github/scripts/unreal-ci.sh "$UE_ROOT" check Mac
       - name: Build and test
+        id: audience
         run: .github/scripts/unreal-ci.sh "$UE_ROOT" audience Mac
+      # Compile only: nothing here runs the sample. It runs even when a test failed, so one verdict never hides the other.
+      - name: Build the Audience sample
+        if: ${{ !cancelled() && steps.audience.outcome != 'skipped' }}
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" sample Mac
       - name: Summary
         if: always()
         run: |
