@@ -264,13 +264,10 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 
 	// The SDK writes most of what it does at Verbose, and the engine hides that until the category is raised.
 	const bool bDebug = IsChecked(Names::Debug);
-	if (LogTap.IsValid())
-	{
-		LogTap->SetCaptureHttp(bDebug);
-	}
 	if (GEngine)
 	{
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogImmutableAudience Verbose") : TEXT("Log LogImmutableAudience Log"));
+		// Only the engine log file gets the HTTP detail: the pane shows the SDK's lines, as the Unity sample does.
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogHttp Verbose") : TEXT("Log LogHttp Log"));
 	}
 }

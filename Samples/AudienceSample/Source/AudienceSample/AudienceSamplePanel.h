@@ -107,6 +107,10 @@ public:
 	UFUNCTION()
 	void HandleSdkError(EImmutableAudienceErrorCode Code, const FString& Message);
 
+	/** Bound to every combo box, so its closed and open rows use the sample's font and colour. */
+	UFUNCTION()
+	UWidget* GenerateChoiceRow(FString Item);
+
 private:
 	// Building the screen (AudienceSamplePanel.cpp)
 	void BuildUi();
@@ -126,6 +130,8 @@ private:
 	UEditableTextBox* MakeField(UPanelWidget& Parent, const FString& Label, const TCHAR* Name, const FString& Hint, const FString& Initial);
 	UCheckBox* MakeToggle(UPanelWidget& Parent, const FString& Label, const TCHAR* Name, bool bChecked);
 	UComboBoxString* MakeChoice(UPanelWidget& Parent, const FString& Label, const TCHAR* Name, const TArray<FString>& Choices, const FString& Selected);
+	// A collapsed-by-default section. Returns its body, which keeps its children in the widget tree while collapsed.
+	UVerticalBox* MakeSection(UPanelWidget& Parent, const FString& Title);
 	UVerticalBox* MakeTab(const TCHAR* PanelName);
 	void ShowTab(int32 Index);
 
