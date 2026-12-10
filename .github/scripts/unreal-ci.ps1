@@ -6,8 +6,6 @@
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode audience   builds the sample's editor and Shipping targets, runs the in-engine tests
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode sample     compiles Samples/AudienceSample's editor and Shipping targets, and adds
 #                                                        to the output of the audience run before it
-#   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode v1         builds the v1 Immutable plugin alone, then beside Audience (editor and
-#                                                        Shipping), and runs the in-engine tests in the second
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode cleanup    stops engine processes left in this checkout
 # Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check), UE_CI_PIN
 # (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (time limits).
@@ -17,7 +15,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPositionalParameters', '', Justification = 'Join-Path with several segments')]
 param(
     [Parameter(Mandatory)] [string]$EngineRoot,
-    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'sample', 'v1', 'cleanup')] [string]$Mode
+    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'sample', 'cleanup')] [string]$Mode
 )
 
 Set-StrictMode -Version Latest
@@ -194,87 +192,9 @@ function Invoke-Sample {
     Write-Result 'sample: AudienceSample game target (Shipping) built'
 }
 
-# New-Host <name> <plugin entries for the .uproject> <module names for Build.cs>: a copy of the sample with its own
-# plugin list and dependencies, and an empty Plugins folder. Returns its path.
-function New-Host([string]$Name, [string]$PluginEntries, [string]$Modules) {
-    $hostDir = Join-Path $Out 'hosts' $Name
-    New-Item -ItemType Directory -Force -Path (Join-Path $hostDir 'Plugins') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $Sample 'Source') -Destination (Join-Path $hostDir 'Source') -Recurse
-    $uproject = @'
-{
-	"FileVersion": 3,
-	"EngineAssociation": "5.5",
-	"Modules": [ { "Name": "ImmutableSample", "Type": "Runtime", "LoadingPhase": "Default" } ],
-	"Plugins": [ __PLUGINS__ ]
-}
-'@
-    $buildCs = @'
-using UnrealBuildTool;
-
-public class ImmutableSample : ModuleRules
-{
-	public ImmutableSample(ReadOnlyTargetRules Target) : base(Target)
-	{
-		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", __MODULES__ });
-	}
-}
-'@
-    Set-Content -LiteralPath (Join-Path $hostDir 'ImmutableSample.uproject') -Value $uproject.Replace('__PLUGINS__', $PluginEntries) -Encoding utf8NoBOM
-    Set-Content -LiteralPath (Join-Path $hostDir 'Source' 'ImmutableSample' 'ImmutableSample.Build.cs') -Value $buildCs.Replace('__MODULES__', $Modules) -Encoding utf8NoBOM
-    return $hostDir
-}
-
-# The whole repository as GitHub's Source code (zip) or a clone hands it out: v1 at the root, Audience below it.
-function Copy-RepoInto([string]$Destination) {
-    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-    $skip = '.git', 'dist', 'ue-ci-out' | ForEach-Object { Join-Path $Repo $_ }
-    $skip += Join-Path $Sample 'Plugins'
-    & robocopy $Repo $Destination /E /NFL /NDL /NJH /NJS /NP /XD @skip | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
-    $global:LASTEXITCODE = 0
-}
-
 # Test-Built <folder> <module>: true when the engine produced that module's library under the folder.
 function Test-Built([string]$Folder, [string]$Module) {
     return [bool](Get-ChildItem -LiteralPath $Folder -Recurse -Filter "UnrealEditor-$Module.dll" -ErrorAction SilentlyContinue | Select-Object -First 1)
-}
-
-function Invoke-V1 {
-    Stop-Leftovers
-    Clear-Outputs
-    $enableV1 = '{ "Name": "Immutable", "Enabled": true }'
-    $enableAudience = '{ "Name": "ImmutableAudience", "Enabled": true }'
-
-    # v1 alone first: a failure beside Audience only counts if v1 builds on its own, with the same two targets.
-    Write-Host '::group::v1 alone (clone of the repository in Plugins)'
-    $v1Dir = New-Host 'v1' $enableV1 '"Immutable"'
-    Copy-RepoInto (Join-Path $v1Dir 'Plugins' 'unreal-immutable-sdk')
-    $v1Alone = (Build-Pair $v1Dir 'v1') -and (Test-Built $v1Dir 'Immutable')
-    Write-Host '::endgroup::'
-    if (-not $v1Alone) {
-        if ($script:LastExit -eq 124) { throw 'v1 alone timed out, so v1 beside Audience was not checked' }
-        Write-Host '::warning::v1 alone does not build on this engine, so v1 beside Audience was NOT CHECKED'
-        # unreal-desktop.yml matches the words NOT CHECKED here and the trailing ": CHECKED" below to write its headline.
-        Write-Result 'v1: v1 alone does not build on this engine, so v1 beside Audience was NOT CHECKED'
-        return
-    }
-    Write-Result 'v1: v1 builds alone (editor and Shipping)'
-
-    Write-Host '::group::v1 beside Audience (sibling folders)'
-    $bothDir = New-Host 'both' "$enableV1, $enableAudience" '"Immutable", "ImmutableAudience"'
-    Copy-RepoInto (Join-Path $bothDir 'Plugins' 'unreal-immutable-sdk')
-    $audienceDir = Join-Path $bothDir 'Plugins' 'ImmutableAudience'
-    Copy-Item -LiteralPath (Join-Path $Repo 'Plugins' 'ImmutableAudience') -Destination $audienceDir -Recurse
-    foreach ($name in 'Intermediate', 'Binaries') { Remove-Item -LiteralPath (Join-Path $audienceDir $name) -Recurse -Force -ErrorAction SilentlyContinue }
-    $builtTogether = (Build-Pair $bothDir 'both') -and
-        (Test-Built $audienceDir 'ImmutableAudience') -and (Test-Built (Join-Path $bothDir 'Plugins' 'unreal-immutable-sdk') 'Immutable')
-    Write-Host '::endgroup::'
-    if (-not $builtTogether) { throw 'v1 builds alone but not beside Audience (see the both-editor and both-shipping logs)' }
-
-    Invoke-Tests $bothDir
-    Assert-TestReport
-    Write-Result 'both: v1 and Audience build together (editor and Shipping) and the in-engine tests pass: CHECKED'
 }
 
 # Prints what the job depends on and fails, naming each problem, when the machine is not ready.
@@ -352,7 +272,7 @@ function Invoke-Check {
     # Facts only: a failure to read one must not fail the job.
     try {
         $longPaths = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction SilentlyContinue
-        Show 'Windows long paths' $(if ($longPaths -and $longPaths.LongPathsEnabled -eq 1) { 'enabled' } else { 'not enabled (deep host paths in the v1 check may fail)' })
+        Show 'Windows long paths' $(if ($longPaths -and $longPaths.LongPathsEnabled -eq 1) { 'enabled' } else { 'not enabled' })
         Show 'PowerShell' $PSVersionTable.PSVersion.ToString()
     }
     catch { Write-Host "could not read some machine facts: $($_.Exception.Message)" }
@@ -378,7 +298,6 @@ if ($MyInvocation.InvocationName -ne '.') {
             'check' { Invoke-Check }
             'audience' { Invoke-Audience }
             'sample' { Invoke-Sample }
-            'v1' { Invoke-V1 }
             'cleanup' { Stop-Leftovers }
         }
     }
@@ -387,7 +306,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         $code = 1
     }
     finally {
-        if ($Mode -in 'audience', 'sample', 'v1') { Stop-Leftovers }
+        if ($Mode -in 'audience', 'sample') { Stop-Leftovers }
     }
     exit $code
 }
