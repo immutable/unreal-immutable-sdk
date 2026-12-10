@@ -1,4 +1,4 @@
-// The setup self-check and the status.
+// The setup self-check.
 #include "ImmutableAudienceCore/Attribution.h"
 #include "check.h"
 #include "fakes.h"
@@ -29,6 +29,31 @@ TEST(diagnose_flags_settings_that_look_wrong) {
   Config bad;
   bad.publishable_key = "pk";
   bad.consent = ConsentLevel::kFull;
+  int setup_lines = 0;
+  bad.on_log = [&](const std::string& line) { if (line.rfind("setup: ", 0) == 0) ++setup_lines; };
   CHECK_TRUE(r.client.Init(bad).ok);
-  CHECK_EQ(r.client.GetStatus().warnings.size(), std::size_t(1));
+  CHECK_EQ(setup_lines, 1);  // with no warning callback the line falls back to the log
+}
+
+TEST(init_sends_each_setup_warning_to_the_warning_callback) {
+  Rig r;
+  Config bad;
+  bad.publishable_key = "pk";
+  bad.base_url = "http://localhost";
+  bad.consent = ConsentLevel::kFull;
+  bad.flush_size = kMaxBatchSize + 1;
+  bad.enable_mobile_attribution = true;
+  std::vector<std::string> warnings;
+  int logged = 0;
+  bad.on_warning = [&](const std::string& line) { warnings.push_back(line); };
+  bad.on_log = [&](const std::string& line) { if (line.rfind("setup: ", 0) == 0) ++logged; };
+  CHECK_TRUE(r.client.Init(bad).ok);
+  CHECK_EQ(warnings.size(), Client::Diagnose(bad).size());
+  CHECK_EQ(warnings.size(), std::size_t(4));
+  const char* expected[] = {"https", "Full", "flush size", "no provider"};
+  for (std::size_t i = 0; i < warnings.size(); ++i) {
+    CHECK_TRUE(warnings[i].rfind("setup: ", 0) == 0);
+    CHECK_TRUE(warnings[i].find(expected[i]) != std::string::npos);
+  }
+  CHECK_EQ(logged, 0);  // a warning callback receives them instead of the log
 }

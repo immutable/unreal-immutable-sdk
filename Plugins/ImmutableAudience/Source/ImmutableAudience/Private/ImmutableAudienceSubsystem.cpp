@@ -70,17 +70,6 @@ EImmutableConsentLevel FromCore(core::ConsentLevel L)
 	}
 }
 
-core::SkanCoarse ToCore(EImmutableSkanCoarseValue C)
-{
-	switch (C)
-	{
-	case EImmutableSkanCoarseValue::Low: return core::SkanCoarse::kLow;
-	case EImmutableSkanCoarseValue::Medium: return core::SkanCoarse::kMedium;
-	case EImmutableSkanCoarseValue::High: return core::SkanCoarse::kHigh;
-	default: return core::SkanCoarse::kNone;
-	}
-}
-
 core::IdentityType ToCore(EImmutableIdentityType T)
 {
 	switch (T)
@@ -378,6 +367,11 @@ FString UImmutableAudienceSubsystem::GetSessionId() const
 	return Impl.IsValid() ? FromStd(Impl->Client.SessionId()) : FString();
 }
 
+int32 UImmutableAudienceSubsystem::GetQueueSize() const
+{
+	return Impl.IsValid() ? static_cast<int32>(Impl->Client.QueueSize()) : 0;
+}
+
 FString UImmutableAudienceSubsystem::GetUserId() const
 {
 	return Impl.IsValid() ? FromStd(Impl->Client.UserId()) : FString();
@@ -555,34 +549,6 @@ void UImmutableAudienceSubsystem::EraseAndStop()
 	{
 		Impl->Client.EraseAndStop();
 	}
-}
-
-bool UImmutableAudienceSubsystem::HandleDeepLink(const FString& Url)
-{
-	return Impl.IsValid() && Report(Impl->Client.TrackDeepLink(ToStd(Url)), TEXT("HandleDeepLink"));
-}
-
-bool UImmutableAudienceSubsystem::UpdateSkanConversionValue(int32 FineValue, EImmutableSkanCoarseValue CoarseValue, bool bLockWindow)
-{
-	return Impl.IsValid() && Report(Impl->Client.UpdateSkanConversionValue(FineValue, ToCore(CoarseValue), bLockWindow), TEXT("UpdateSkanConversionValue"));
-}
-
-FImmutableAudienceStatus UImmutableAudienceSubsystem::GetStatus() const
-{
-	FImmutableAudienceStatus Out;
-	if (Impl.IsValid())
-	{
-		const core::Client::Status S = Impl->Client.GetStatus();
-		Out.bInitialized = S.initialized;
-		Out.Consent = FromCore(S.consent);
-		Out.QueuedOnDisk = static_cast<int32>(S.queued_on_disk);
-		Out.ConsentSyncsPending = static_cast<int32>(S.consent_syncs_pending);
-		for (const std::string& W : S.warnings)
-		{
-			Out.Warnings.Add(FromStd(W));
-		}
-	}
-	return Out;
 }
 
 void UImmutableAudienceSubsystem::NotifyTrackingAuthorizationChanged()

@@ -348,10 +348,6 @@ void UAudienceSamplePanel::OnInit(bool bFromSettings)
 			return EAudienceLogKind::Warn;
 		}
 		ActiveBaseUrl = BaseUrl;
-		for (const FString& Warning : GetSdk()->GetStatus().Warnings)
-		{
-			AppendLog(Labels::Init, TEXT("setup: ") + Warning, EAudienceLogKind::Warn);
-		}
 		return EAudienceLogKind::Ok;
 	});
 }
@@ -687,40 +683,6 @@ void UAudienceSamplePanel::OnEraseAndStop()
 	});
 }
 
-void UAudienceSamplePanel::OnGetStatus()
-{
-	Act(Labels::GetStatus, [&](FAudienceSdkCalls& Calls, FString& Detail)
-	{
-		FImmutableAudienceStatus Status;
-		if (!Calls.GetStatus(Status))
-		{
-			return EAudienceLogKind::Err;
-		}
-		Detail = FString::Printf(TEXT("GetStatus(): initialized=%s consent=%s queuedOnDisk=%d consentSyncsPending=%d warnings=%d"), Status.bInitialized ? TEXT("true") : TEXT("false"),
-			*ConsentName(Status.Consent), Status.QueuedOnDisk, Status.ConsentSyncsPending, Status.Warnings.Num());
-		for (const FString& Warning : Status.Warnings)
-		{
-			Detail += TEXT("\n  warning: ") + Warning;
-		}
-		return EAudienceLogKind::Ok;
-	});
-}
-
-void UAudienceSamplePanel::OnDeepLink()
-{
-	const FString Url = TextOf(Names::DeepLinkUrl);
-	Act(Labels::DeepLink, [&](FAudienceSdkCalls& Calls, FString& Detail)
-	{
-		const bool bOk = Calls.HandleDeepLink(Url);
-		Detail = FString::Printf(TEXT("HandleDeepLink(): %s. Sends deep_link_opened with the allow-listed campaign parameters, or nothing when there are none."), *Url);
-		if (!bOk && Calls.GetRouteError().IsEmpty())
-		{
-			Detail += TEXT(" The SDK returned false: it rejected the URL. See the sdk lines.");
-		}
-		return bOk ? EAudienceLogKind::Ok : EAudienceLogKind::Err;
-	});
-}
-
 void UAudienceSamplePanel::OnPointAtUrl(bool bBad)
 {
 	const TCHAR* Label = bBad ? Labels::BadUrl : Labels::RestoreUrl;
@@ -887,7 +849,6 @@ void UAudienceSamplePanel::UpdateStatus()
 	}
 	else
 	{
-		const FImmutableAudienceStatus Status = Sdk->GetStatus();
 		const FString UserId = Sdk->GetUserId();
 		const FString SessionId = Sdk->GetSessionId();
 		EImmutableIdentityType Type = EImmutableIdentityType::Custom;
@@ -896,7 +857,7 @@ void UAudienceSamplePanel::UpdateStatus()
 		SetStatusText(Names::StatusConsent, ConsentName(Sdk->GetConsent()));
 		SetStatusText(Names::StatusUser, UserId.IsEmpty() ? Empty : UserId);
 		SetStatusText(Names::StatusSession, SessionId.IsEmpty() ? Empty : SessionId);
-		SetStatusText(Names::StatusQueue, FString::Printf(TEXT("%d on disk, %d consent syncs pending"), Status.QueuedOnDisk, Status.ConsentSyncsPending));
+		SetStatusText(Names::StatusQueue, FString::FromInt(Sdk->GetQueueSize()));
 		SetStatusText(Names::IdentityUserId, UserId.IsEmpty() ? Empty : UserId);
 		SetStatusText(Names::IdentityIdentityType, TypeName);
 	}

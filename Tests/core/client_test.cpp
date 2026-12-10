@@ -655,6 +655,34 @@ TEST(session_pause_timeout_is_configurable_and_defaults_to_unitys_thirty_seconds
   CHECK_EQ(Labels(r.Sent()), std::string("session_start,game_launch,first_launch,session_end,session_start"));
 }
 
+TEST(queue_size_counts_unsent_events_in_memory_and_on_disk) {
+  Rig r;
+  CHECK_EQ(r.client.QueueSize(), std::size_t(0));  // before Init
+  r.Init(ConsentLevel::kAnonymous);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::NetworkError("offline"); };
+  CHECK_EQ(r.client.QueueSize(), std::size_t(3));  // session_start, game_launch, first_launch: all in memory
+  r.client.Track("late_event");
+  CHECK_EQ(r.client.QueueSize(), std::size_t(4));
+  r.client.OnBackground();  // writes them to disk; the offline send keeps them there
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(4));
+  CHECK_EQ(r.client.QueueSize(), std::size_t(4));  // moved, not counted twice
+  r.client.Track("newer_event");
+  CHECK_EQ(r.client.QueueSize(), std::size_t(5));  // 4 on disk plus 1 in memory
+  r.client.Shutdown();
+  CHECK_EQ(r.client.QueueSize(), std::size_t(0));  // after Shutdown
+}
+
+TEST(queue_size_is_zero_when_consent_is_none_and_after_the_queue_is_sent) {
+  Rig r;
+  r.Init(ConsentLevel::kNone);
+  r.client.Track("ignored");
+  CHECK_EQ(r.client.QueueSize(), std::size_t(0));
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(r.client.QueueSize() > std::size_t(0));
+  r.client.Flush();
+  CHECK_EQ(r.client.QueueSize(), std::size_t(0));
+}
+
 TEST(on_background_writes_buffered_events_to_disk_and_pauses_the_session) {
   Rig r;
   r.Init(ConsentLevel::kAnonymous);
