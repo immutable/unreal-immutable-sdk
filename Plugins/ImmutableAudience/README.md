@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Written for Unreal Engine 5.5 to 5.8. CI builds the plugin on Linux with 5.5 and 5.8 and runs its tests there. Windows, Mac, iOS, Android and consoles are not built by CI yet.
+Written for Unreal Engine 5.5 to 5.8. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). iOS, Android and consoles are not built by CI.
 
 > **Status:** alpha. APIs and behaviour may change between releases.
 
@@ -20,14 +20,6 @@ Audience is one plugin in one folder. Install it from the release ZIP:
 
 The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain
 (Visual Studio on Windows, Xcode on Mac), even for a Blueprint project. The first Audience release is not published yet.
-
-### Beside the v1 Immutable plugin
-
-Unzip Audience as a sibling of the v1 folder, at `Plugins/ImmutableAudience`, never inside the v1 folder. Enable both
-plugins in Edit > Plugins and add both names, `"Immutable"` and `"ImmutableAudience"`, to your `Build.cs`.
-
-CI has not built the two together: v1 alone did not compile on Linux, the only platform CI builds. Build the pair in
-your own project before relying on it.
 
 ### Cloning is not supported
 
@@ -236,7 +228,7 @@ gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `v
 `device_model`, `gpu`, `gpu_vendor`, `cpu`, `cpu_cores`, `ram_mb`, `screen_dpi` and, on iOS, `screen_scale`, plus
 `engine_version` in place of Unity's `unity_version` (the backend reads neither). Unreal reports a DPI scale factor,
 not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
-`None`, and a game_launch built at `None` is not replayed later. CI builds and tests Linux, and Windows and Mac on the self-hosted runners. The iOS and Android paths have not been built.
+`None`, and a game_launch built at `None` is not replayed later. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). The iOS and Android paths have not been built.
 
 ## Dependencies
 

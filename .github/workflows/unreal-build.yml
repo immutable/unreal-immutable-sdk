@@ -2,7 +2,7 @@
 name: Unreal engine build
 
 # Compiles the Audience plugin against a real engine on Linux, runs its in-engine tests, and checks how it installs
-# (from the release zip and from a clone of this repository, and beside the v1 Immutable plugin when v1 itself builds).
+# (from the release zip and from a clone of this repository).
 #
 # Epic's engine image is big, so the jobs are switched on by repository variables and secrets:
 #   UE_CI_ENABLED = true   master switch
@@ -110,8 +110,6 @@ jobs:
         run: |
           (sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift &)
           df -h /
-      # v1 lists only 5.3 to 5.5, so this runs on 5.5 only. v1 does not compile on Linux (its deep link code has no Linux
-      # branch), so the build beside Audience is skipped here and the results show that it was not checked.
       - name: Build the host projects
         env:
           UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}

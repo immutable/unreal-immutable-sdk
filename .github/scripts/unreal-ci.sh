@@ -3,9 +3,8 @@
 #   unreal-ci.sh <UE_ROOT> audience [Linux|Mac]  builds the sample's editor and Shipping targets, runs the in-engine tests
 #   unreal-ci.sh <UE_ROOT> sample [Linux|Mac]    compiles Samples/AudienceSample's editor and Shipping targets, and adds
 #                                                to the output of the audience run before it
-#   unreal-ci.sh <UE_ROOT> layouts                (Linux only) builds host projects from the release zip, from a clone of
-#                                                 this repository, and with the v1 Immutable plugin beside Audience
-#                                                 (expects dist/ImmutableAudience-*.zip)
+#   unreal-ci.sh <UE_ROOT> layouts                (Linux only) builds host projects from the release zip and from a clone of
+#                                                 this repository (expects dist/ImmutableAudience-*.zip)
 #   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
@@ -304,8 +303,8 @@ unzip_audience_into() {
 }
 
 layouts() {
-  local failed=0 v1_ok=0 enable_audience='{ "Name": "ImmutableAudience", "Enabled": true }'
-  local enable_v1='{ "Name": "Immutable", "Enabled": true }' disable_v1='{ "Name": "Immutable", "Enabled": false }'
+  local failed=0 enable_audience='{ "Name": "ImmutableAudience", "Enabled": true }'
+  local disable_v1='{ "Name": "Immutable", "Enabled": false }'
 
   echo "::group::Audience from the release zip"
   new_host zip "$enable_audience" '"ImmutableAudience"'
@@ -330,40 +329,6 @@ layouts() {
     echo "::error::the clone build failed, but not because Audience was missing"; failed=1
   fi
   echo "::endgroup::"
-
-  # v1 alone first: a failure beside Audience only counts if v1 builds on its own.
-  echo "::group::v1 alone (clone of the repository in Plugins/)"
-  new_host v1 "$enable_v1" '"Immutable"'
-  copy_repo_into "$HOST/Plugins/unreal-immutable-sdk"
-  if build "$HOST" ImmutableSampleEditor Development v1; then
-    if ! built "$HOST" Immutable; then
-      echo "::error::v1 alone reported success but built no Immutable library"; failed=1
-    elif built "$HOST" ImmutableAudience; then
-      echo "::error::v1 alone built Audience from the clone"; failed=1
-    else
-      result "v1: v1 builds alone, and the clone loads only v1"
-    fi
-    v1_ok=1
-  else
-    echo "::warning::v1 alone does not build on this engine, so the check beside Audience is skipped"
-    result "v1: v1 alone does not build on this engine, so v1 beside Audience was not checked"
-    v1_ok=0
-  fi
-  echo "::endgroup::"
-
-  if [[ $v1_ok == 1 ]]; then
-    echo "::group::v1 beside Audience (sibling folders)"
-    new_host both "$enable_v1, $enable_audience" '"Immutable", "ImmutableAudience"'
-    copy_repo_into "$HOST/Plugins/unreal-immutable-sdk"
-    unzip_audience_into "$HOST/Plugins"
-    if build "$HOST" ImmutableSampleEditor Development both && built "$HOST/Plugins/ImmutableAudience" ImmutableAudience &&
-      built "$HOST/Plugins/unreal-immutable-sdk" Immutable; then
-      result "both: v1 and Audience build together"
-    else
-      echo "::error::v1 builds alone but not beside Audience"; failed=1
-    fi
-    echo "::endgroup::"
-  fi
   return "$failed"
 }
 
