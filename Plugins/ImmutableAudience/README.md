@@ -70,7 +70,8 @@ All of these are on the subsystem, in C++ and Blueprint.
 | `Shutdown` | Ends the session and saves unsent events to disk. `Init` works again afterwards, in the same run, with a clean state. | Unity's `Shutdown` also does a final blocking send. Unreal cannot block the game thread, so call `FlushAsync` first and `Shutdown` from its callback to send them now. |
 | `Flush` | Sends everything queued, with no result. | Same as before. |
 | `FlushAsync` | Sends everything queued, then calls you back once, on the game thread, with `bSuccess` and an `Error` text. Blueprint gets a **Flush Async** node with an **On Complete** pin. C++ takes the same delegate or a lambda. | Unity's `FlushAsync` returns a task and reports failures only on the error callback. Unreal also gives the result to the caller. |
-| `GetQueueSize` | The number of unsent events, in memory and on disk. 0 before `Init` and after `Shutdown`. | Same as Unity's `QueueSize`. |
+| `GetQueueSize` | The number of unsent events, in memory and on disk. 0 before `Init` and after `Shutdown`. It reads the queue files on each call, so do not call it every frame. | Same as Unity's `QueueSize`. |
+| `GetAnonymousId`, `GetDeviceId` | The anonymous ID and the device ID of this device. Empty at consent `None`, before `Init` and after `Shutdown`. `Reset` replaces the anonymous ID; the device ID survives it. | Same as Unity's `AnonymousId` and `DeviceId`. |
 | `GetUserId`, `GetCurrentIdentityType` | The user from the last `Identify`. Empty, or `false` for the type, after `Reset`, below Full consent and before `Init`. | Same as Unity's `UserId` and `CurrentIdentityType`. |
 | `TrackAchievementUnlocked(Id, Name, Type)` | `Type` is optional: `None` sends only the ID and name. Otherwise `achievement_type` is `onboarding`, `progression`, `mastery`, `social` or `collection`. | Same values as Unity's `AchievementType`. |
 
@@ -138,7 +139,7 @@ The subsystem is not created for dedicated servers or commandlets, and not in th
 Enable In Editor on, every PIE client gets its own queue, identity and consent files under
 `Saved/ImmutableAudiencePIE/<instance>/`, so two PIE clients never share state. A packaged game, `-game` and standalone
 launches are unaffected. When Enable In Editor is on, events from the editor and Play In Editor are marked as test traffic
-automatically. CI compiles this on Linux. Enable In Editor and PIE have not been run in CI.
+automatically. CI compiles this on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). Enable In Editor and PIE have not been run in CI.
 
 ## Session lifecycle
 
@@ -182,7 +183,8 @@ same data as the Unity SDK, with the same consent rules:
 | `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
 
 Below Full the SDK never asks the OS for an advertising ID. The SDK never shows the ATT prompt; call
-`NotifyTrackingAuthorizationChanged` after yours resolves. On Android this adds the `AD_ID` permission and the
+`NotifyTrackingAuthorizationChanged` after yours resolves. iOS studios: there is no call for SKAdNetwork, and the Unity SDK
+has none either. The plugin registers by itself, but that code has never been built or run. On Android this adds the `AD_ID` permission and the
 Play Install Referrer and advertising-ID libraries. The consent logic is tested in the engine-free core;
 the iOS and Android providers have not been compiled in an engine, and the iOS branch has not been compiled at all
 (no iOS SDK on the author's machine). Desktop and console have no advertising ID, install referrer or prompt, so there is nothing to collect there. What exists instead: on PlayStation 5, Xbox and Switch builds the distribution platform defaults to `playstation`, `xbox` or `switch` (new values; the backend reads the platform as a plain string). The console branch relies on the engine's platform macros, needs that platform's private engine support, and has not been compiled by anyone.
@@ -195,7 +197,7 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Distribution platform and Steam
 
-If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux. Neither has been run against the real Epic launcher or Steam.
+If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). Neither has been run against the real Epic launcher or Steam.
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
 
@@ -216,18 +218,24 @@ If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Sto
   fail instead. Unreal removes engine logging from Shipping builds by default, so these show in the editor and
   Development builds.
 - Everything runs on the game thread. Call the subsystem from the game thread.
+- Events sent in test mode get no stored session ID on the server, and the stored session ID is assigned by the server and
+  differs from `GetSessionId`. To check a test run, read `session_id` in the properties of `session_start`,
+  `session_heartbeat` and `session_end`, which carry the SDK's own session ID.
 
 ## Device data
 
 The SDK adds the same device data as the Unity SDK, under the same names. Message `context` gets `userAgent` (the text
 Unity sends for the OS, such as `Mac OS X 15.7.4`, `Windows 11  (10.0.26200) 64bit` or `iOS 26.6.2`; the backend reads the
-OS family from it), `timezone` (an IANA zone ID such as `Pacific/Auckland`, left out when none is found; Unity on Windows
-sends the Windows zone name instead), `locale` (the OS regional setting, for example `en-NZ`) and `screen` (`1920x1080`,
+OS family from it), `timezone` (an IANA zone ID such as `Pacific/Auckland`, left out when none is found; Unity sends .NET's
+`TimeZoneInfo.Local.Id`, which may be a Windows zone name on Windows), `locale` (the OS regional setting, for example `en-NZ`) and `screen` (`1920x1080`,
 the primary display). `game_launch`
 gets `platform` (`Windows`, `macOS`, `Linux`, `iOS`, `Android`), `is_editor`, `version`, `build_guid`, `os_family`,
 `device_model`, `gpu`, `gpu_vendor`, `cpu`, `cpu_cores`, `ram_mb`, `screen_dpi` and, on iOS, `screen_scale`, plus
 `engine_version` in place of Unity's `unity_version` (the backend reads neither). Unreal reports a DPI scale factor,
-not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. Nothing is sent at consent
+not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is approximate. `device_model` is the maker and
+model of the machine, as Unity's `SystemInfo.deviceModel` gives it: `System Product Name (ASUS)` on Windows (the BIOS product
+and maker strings, placeholders included), `Mac14,2` on Mac, `iPhone17,3` on iOS and `samsung SM-S948U` on Android. It is
+left out where no model can be read (Linux), so it never repeats `cpu`. Nothing is sent at consent
 `None`, and a game_launch built at `None` is not replayed later. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). The iOS and Android paths have not been built.
 
 ## Dependencies
