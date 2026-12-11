@@ -360,6 +360,7 @@ void UAudienceSamplePanel::BuildStatusBar(UVerticalBox& Page)
 		{ TEXT("INITIALISED"), Names::StatusInitialized },
 		{ TEXT("ENDPOINT"), Names::StatusEndpoint },
 		{ TEXT("CONSENT"), Names::StatusConsent },
+		{ TEXT("ANONYMOUS ID"), Names::StatusAnonymous },
 		{ TEXT("USER ID"), Names::StatusUser },
 		{ TEXT("SESSION ID"), Names::StatusSession },
 		{ TEXT("QUEUE"), Names::StatusQueue },

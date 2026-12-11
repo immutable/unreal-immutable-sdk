@@ -171,6 +171,8 @@ void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
 
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
 
+std::string Client::DeviceId() { return initialized_ ? identity_->DeviceId(consent_) : std::string(); }
+
 void Client::EnqueueMessage(Value msg) {
   if (config_.context.IsNonEmptyObject()) {
     Value ctx = msg.Find("context") ? *msg.Find("context") : Value::MakeObject();

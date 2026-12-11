@@ -62,12 +62,12 @@ For each Init the sample overwrites the plugin's settings in memory and puts the
 
 ## Use it
 
-- **Setup**: key, initial consent, base URL, test mode, the automatic-event switches, then Init, Flush, Reset and Shutdown.
+- **Setup**: key, initial consent, base URL, test mode, the automatic-event switches, then Init, Flush, Reset and Shutdown. Flush logs how the send ended and the queue size before and after.
 - **Consent**: None, Anonymous, Full.
 - **Events**: the seven preset events (`sign_up`, `sign_in`, `email_acquired`, `wishlist_add`, `wishlist_remove`, `game_page_viewed`, `link_clicked`), the typed events (purchase, progression, resource, achievement unlocked with its type, milestone reached) and a custom event with JSON properties, sent with `TrackJson`. Each event is a section that starts collapsed: click its title to open it. Fields start filled in, so one click sends a valid event.
 - **Identity**: Identify with traits, update traits, Alias. Identify and Alias need Full consent.
 - **Unreal**: Init from Project Settings, Flush without a result, the custom event sent with `Track` and a string map (for Blueprints, where every value is text), EraseAndStop and the offline test below.
-- **Top bar**: the status (initialised, endpoint, consent, user ID, session ID, queue) and the **Blueprint path** box. Tick it and every button finds the SDK function by name and calls it the way a Blueprint node does (reflection). Untick it for direct C++ calls. The log says which path each call took.
+- **Top bar**: the status (initialised, endpoint, consent, anonymous ID, user ID, session ID, queue) and the **Blueprint path** box. Tick it and every button finds the SDK function by name and calls it the way a Blueprint node does (reflection). Untick it for direct C++ calls. The log says which path each call took.
 - **Log pane**: each call with what it passed and how it ended, plus the SDK's own log lines and its error callback. With Debug on, the engine's HTTP lines go to the engine log file, not the pane. A Shipping build compiles engine logging out, so the SDK lines are empty there; the call rows still show. Copy puts it on the clipboard.
 
 ### Test offline queueing, retry and the consent resend

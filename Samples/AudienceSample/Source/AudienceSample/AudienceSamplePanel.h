@@ -188,6 +188,7 @@ private:
 
 	/** What the SDK was last started against, for the status bar. */
 	FString ActiveBaseUrl;
+	int32 QueueBeforeFlush = 0;
 	FString MirrorTraits;
 	TArray<FString> MirrorAliases;
 };

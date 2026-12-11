@@ -106,6 +106,7 @@ inline constexpr const TCHAR* BtnRestoreUrl = TEXT("btn-restore-url");
 inline constexpr const TCHAR* StatusInitialized = TEXT("status-initialized");
 inline constexpr const TCHAR* StatusEndpoint = TEXT("status-endpoint");
 inline constexpr const TCHAR* StatusConsent = TEXT("status-consent");
+inline constexpr const TCHAR* StatusAnonymous = TEXT("status-anon");
 inline constexpr const TCHAR* StatusUser = TEXT("status-user");
 inline constexpr const TCHAR* StatusSession = TEXT("status-session");
 inline constexpr const TCHAR* StatusQueue = TEXT("status-queue");

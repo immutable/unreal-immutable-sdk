@@ -378,6 +378,7 @@ void UAudienceSamplePanel::OnFlush()
 {
 	Act(Labels::Flush, [&](FAudienceSdkCalls& Calls, FString& Detail)
 	{
+		QueueBeforeFlush = GetSdk()->GetQueueSize();
 		Calls.FlushAsync(*this, GET_FUNCTION_NAME_CHECKED(UAudienceSamplePanel, HandleFlushComplete));
 		Detail = TEXT("FlushAsync(): requested. The result is logged when the send ends.");
 		return EAudienceLogKind::Info;
@@ -386,7 +387,13 @@ void UAudienceSamplePanel::OnFlush()
 
 void UAudienceSamplePanel::HandleFlushComplete(bool bSuccess, const FString& Error)
 {
-	AppendLog(Labels::Flush, bSuccess ? FString(TEXT("FlushAsync() finished: everything queued was sent")) : TEXT("FlushAsync() finished: ") + Error,
+	const UImmutableAudienceSubsystem* Sdk = GetSdk();
+	// After Shutdown the queue reads 0 though events stay on disk, so only report a count while running.
+	const FString Queue = Sdk && Sdk->IsInitialized()
+		? FString::Printf(TEXT("queue size: %d before, %d after"), QueueBeforeFlush, Sdk->GetQueueSize())
+		: FString::Printf(TEXT("queue size: %d before"), QueueBeforeFlush);
+	AppendLog(Labels::Flush,
+		FString::Printf(TEXT("FlushAsync() finished: %s (%s)"), bSuccess ? TEXT("queue flushed") : *Error, *Queue),
 		bSuccess ? EAudienceLogKind::Ok : EAudienceLogKind::Err);
 	UpdateStatus();
 }
@@ -842,19 +849,21 @@ void UAudienceSamplePanel::UpdateStatus()
 	SetStatusText(Names::StatusEndpoint, !bRunning ? Empty : ActiveBaseUrl.IsEmpty() ? FString(TEXT("production")) : ActiveBaseUrl);
 	if (!bRunning)
 	{
-		for (const TCHAR* Name : { Names::StatusConsent, Names::StatusUser, Names::StatusSession, Names::StatusQueue, Names::IdentityUserId, Names::IdentityIdentityType })
+		for (const TCHAR* Name : { Names::StatusConsent, Names::StatusAnonymous, Names::StatusUser, Names::StatusSession, Names::StatusQueue, Names::IdentityUserId, Names::IdentityIdentityType })
 		{
 			SetStatusText(Name, Empty);
 		}
 	}
 	else
 	{
+		const FString AnonymousId = Sdk->GetAnonymousId();
 		const FString UserId = Sdk->GetUserId();
 		const FString SessionId = Sdk->GetSessionId();
 		EImmutableIdentityType Type = EImmutableIdentityType::Custom;
 		const FString TypeName = Sdk->GetCurrentIdentityType(Type) ? IdentityName(Type) : Empty;
 
 		SetStatusText(Names::StatusConsent, ConsentName(Sdk->GetConsent()));
+		SetStatusText(Names::StatusAnonymous, AnonymousId.IsEmpty() ? Empty : AnonymousId);
 		SetStatusText(Names::StatusUser, UserId.IsEmpty() ? Empty : UserId);
 		SetStatusText(Names::StatusSession, SessionId.IsEmpty() ? Empty : SessionId);
 		SetStatusText(Names::StatusQueue, FString::FromInt(Sdk->GetQueueSize()));
