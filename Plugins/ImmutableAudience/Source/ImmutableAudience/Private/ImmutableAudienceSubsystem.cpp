@@ -367,6 +367,16 @@ FString UImmutableAudienceSubsystem::GetSessionId() const
 	return Impl.IsValid() ? FromStd(Impl->Client.SessionId()) : FString();
 }
 
+FString UImmutableAudienceSubsystem::GetAnonymousId() const
+{
+	return Impl.IsValid() ? FromStd(Impl->Client.AnonymousId()) : FString();
+}
+
+FString UImmutableAudienceSubsystem::GetDeviceId() const
+{
+	return Impl.IsValid() ? FromStd(Impl->Client.DeviceId()) : FString();
+}
+
 int32 UImmutableAudienceSubsystem::GetQueueSize() const
 {
 	return Impl.IsValid() ? static_cast<int32>(Impl->Client.QueueSize()) : 0;
