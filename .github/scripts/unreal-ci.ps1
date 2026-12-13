@@ -69,6 +69,44 @@ function Stop-Leftovers {
     }
 }
 
+# UnrealBuildTool will not build (exit code 6) while any editor, game or Live Coding helper of the same engine install is
+# open, and people run samples by hand on the runner PC from other folders, which Stop-Leftovers cannot match. Matching by
+# executable path under the engine root leaves other engine versions alone. A null path never matches.
+$EditorNames = 'UnrealEditor.exe', 'UnrealEditor-Cmd.exe', 'LiveCodingConsole.exe'
+
+function Select-EngineEditor($Processes, [string]$Root, [int]$Except) {
+    $prefix = ($Root -replace '/', '\').TrimEnd('\') + '\'
+    $Processes | Where-Object {
+        $path = $_.ExecutablePath
+        $_.ProcessId -ne $Except -and $EditorNames -contains $_.Name -and $path -and
+        ($path -replace '/', '\').StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
+    }
+}
+
+# Only a CI run on Windows may stop processes: a local run never closes an open editor.
+function Test-MayStop([bool]$OnWindows, [string]$InActions) {
+    return ($OnWindows -and [bool]$InActions)
+}
+
+function Stop-EngineEditors {
+    if (-not (Test-MayStop $IsWindows $env:GITHUB_ACTIONS)) { return }
+    $editors = @(Get-CimInstance Win32_Process | Where-Object { $EditorNames -contains $_.Name })
+    $found = @(Select-EngineEditor $editors $EngineRoot $PID)
+    foreach ($proc in @($editors | Where-Object { $found.ProcessId -notcontains $_.ProcessId })) {
+        Write-Host "leaving $($proc.Name) ($($proc.ProcessId)) alone, path: $($proc.ExecutablePath ?? 'unreadable')"
+    }
+    foreach ($proc in $found) {
+        Write-Host "closing $($proc.Name) ($($proc.ProcessId)) from $($proc.ExecutablePath): it blocks the build"
+        Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue -ErrorVariable failed
+        if ($failed) { Write-Host "::warning::could not stop it: $($failed[0].Exception.Message)" }
+    }
+    if ($found.Count -eq 0) { return }
+    Wait-Process -Id $found.ProcessId -Timeout 30 -ErrorAction SilentlyContinue
+    foreach ($left in Get-Process -Id $found.ProcessId -ErrorAction SilentlyContinue) {
+        Write-Host "::warning::$($left.ProcessName) ($($left.Id)) is still running 30 seconds after it was stopped"
+    }
+}
+
 # Invoke-Limited <seconds> <name> <file> <argument line>: 0 seconds means no limit. The output goes to <name>.log and
 # <name>.err.log, then to the screen. Past the limit the process and everything it started are killed. The exit code
 # (124 on a timeout) is left in $script:LastExit, so nothing here pollutes a return value.
@@ -105,6 +143,7 @@ function Invoke-Limited([int]$Seconds, [string]$Name, [string]$File, [string]$Ar
 # Build-Target <project dir> <target> <configuration> <log name> [project name]: true when the build succeeded.
 function Build-Target([string]$ProjectDir, [string]$Target, [string]$Configuration, [string]$Name, [string]$ProjectName = 'ImmutableSample') {
     $project = Join-Path $ProjectDir "$ProjectName.uproject"
+    Stop-EngineEditors
     Invoke-Limited $BuildSecs $Name $Build "$Target Win64 $Configuration -Project=`"$project`" -WaitMutex -NoUBA"
     if ($script:LastExit -ne 0) { Write-Host "::warning::$Target ($Configuration) build ended with exit code $($script:LastExit), see $Name.log" }
     return ($script:LastExit -eq 0)
