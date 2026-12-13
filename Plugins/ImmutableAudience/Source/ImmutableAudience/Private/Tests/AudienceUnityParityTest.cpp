@@ -92,7 +92,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceBlueprintSurfaceTest, "Immutable.Audie
 bool FAudienceBlueprintSurfaceTest::RunTest(const FString&)
 {
 	const UClass* Class = UImmutableAudienceSubsystem::StaticClass();
-	for (const TCHAR* Name : {TEXT("Shutdown"), TEXT("FlushAsync"), TEXT("GetUserId"), TEXT("GetCurrentIdentityType"), TEXT("GetQueueSize"), TEXT("TrackAchievementUnlocked")})
+	for (const TCHAR* Name : {TEXT("Shutdown"), TEXT("FlushAsync"), TEXT("GetAnonymousId"), TEXT("GetDeviceId"), TEXT("GetUserId"), TEXT("GetCurrentIdentityType"), TEXT("GetQueueSize"), TEXT("TrackAchievementUnlocked")})
 	{
 		const UFunction* Function = Class->FindFunctionByName(FName(Name));
 		TestNotNull(FString::Printf(TEXT("%s exists"), Name), Function);

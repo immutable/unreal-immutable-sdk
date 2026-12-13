@@ -245,6 +245,44 @@ TEST(reset_drops_unsent_events_rotates_anonymous_id_and_keeps_device_id) {
   CHECK_TRUE(Str(*after, "sessionId") != Str(*first, "sessionId"));
 }
 
+TEST(anonymous_and_device_ids_are_empty_before_init_at_consent_none_and_after_shutdown) {
+  Rig r;
+  CHECK_TRUE(r.client.AnonymousId().empty());
+  CHECK_TRUE(r.client.DeviceId().empty());
+  r.Init(ConsentLevel::kNone);
+  CHECK_TRUE(r.client.AnonymousId().empty());
+  CHECK_TRUE(r.client.DeviceId().empty());
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  const std::string anon = r.client.AnonymousId();
+  const std::string device = r.client.DeviceId();
+  CHECK_TRUE(!anon.empty());
+  CHECK_TRUE(!device.empty());
+  CHECK_TRUE(anon != device);
+  r.client.Shutdown();
+  CHECK_TRUE(r.client.AnonymousId().empty());
+  CHECK_TRUE(r.client.DeviceId().empty());
+  // Both are persisted: the next run reads the same ids.
+  r.Init(ConsentLevel::kAnonymous);
+  CHECK_EQ(r.client.AnonymousId(), anon);
+  CHECK_EQ(r.client.DeviceId(), device);
+}
+
+TEST(reset_rotates_the_anonymous_id_but_not_the_device_id_and_consent_none_wipes_both) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  const std::string anon = r.client.AnonymousId();
+  const std::string device = r.client.DeviceId();
+  r.client.Reset();
+  CHECK_TRUE(!r.client.AnonymousId().empty());
+  CHECK_TRUE(r.client.AnonymousId() != anon);
+  CHECK_EQ(r.client.DeviceId(), device);
+  r.client.SetConsent(ConsentLevel::kNone);
+  CHECK_TRUE(r.client.AnonymousId().empty());
+  CHECK_TRUE(r.client.DeviceId().empty());
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(r.client.DeviceId() != device);  // a new id after a wipe
+}
+
 TEST(consent_none_stops_collection_wipes_identity_but_keeps_queued_events) {
   Rig r;
   r.Init(ConsentLevel::kFull);

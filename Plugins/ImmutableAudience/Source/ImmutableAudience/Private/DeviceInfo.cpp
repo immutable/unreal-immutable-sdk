@@ -6,6 +6,7 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProperties.h"
+#include "ImmutableAudienceCore/DeviceModel.h"
 #include "ImmutableAudienceCore/OperatingSystem.h"
 #include "Internationalization/Culture.h"
 #include "Internationalization/Internationalization.h"
@@ -18,6 +19,28 @@
 
 #if PLATFORM_MAC || PLATFORM_LINUX
 #include <unistd.h>
+#endif
+#if PLATFORM_MAC
+#include <sys/sysctl.h>
+#endif
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsPlatformMisc.h"
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include "Windows/WindowsHWrapper.h"
+
+namespace
+{
+// The BIOS strings Unity's SystemInfo.deviceModel is made from.
+FString BiosString(const TCHAR* Name)
+{
+	FString Value;
+	FWindowsPlatformMisc::QueryRegKey(HKEY_LOCAL_MACHINE, TEXT("HARDWARE\\DESCRIPTION\\System\\BIOS"), Name, Value);
+	return Value;
+}
+} // namespace
+
+#include "Windows/HideWindowsPlatformTypes.h"
 #endif
 
 namespace core = imtbl::audience;
@@ -93,6 +116,28 @@ core::OsReport ReadOperatingSystem()
 	return Os;
 }
 
+// Unity's SystemInfo.deviceModel. The engine's GetDeviceMakeAndModel is the CPU ("GenuineIntel|Intel(R) Core(TM) i9-14900HX")
+// on Windows, Mac and Linux, and `cpu` already says that.
+FString ReadDeviceModel()
+{
+#if PLATFORM_WINDOWS
+	return FromStd(core::WindowsDeviceModel(ToStd(BiosString(TEXT("SystemProductName"))), ToStd(BiosString(TEXT("SystemManufacturer")))));
+#elif PLATFORM_MAC
+	// The model identifier ("Mac14,2"), the same text Unity sends.
+	char Model[128] = {};
+	size_t Size = sizeof(Model);
+	return sysctlbyname("hw.model", Model, &Size, nullptr, 0) == 0 ? FString(ANSI_TO_TCHAR(Model)) : FString();
+#elif PLATFORM_IOS
+	// The engine's CPU brand on iOS is the device id ("iPhone17,3"), the text Unity sends.
+	return FPlatformMisc::GetCPUBrand();
+#elif PLATFORM_ANDROID
+	return FromStd(core::AndroidDeviceModel(ToStd(FPlatformMisc::GetDeviceMake()), ToStd(FPlatformMisc::GetDeviceModel())));
+#else
+	return FromStd(core::DeviceModelUnlessCpu(
+		ToStd(FPlatformMisc::GetDeviceMakeAndModel()), ToStd(FPlatformMisc::GetCPUVendor()), ToStd(FPlatformMisc::GetCPUBrand())));
+#endif
+}
+
 // GetTimeZoneId is empty on every platform and the engine has no accessor for the zone ICU settled on, but the pattern VV
 // prints its id. On Mac ICU settles on an abbreviation ("AEST"), so there the zone comes from the /etc/localtime link.
 FString LocalTimeZoneId()
@@ -135,7 +180,7 @@ void CollectDeviceContext(core::Value& Context, core::Value& Launch)
 	SetText(Launch, "build_guid", FString(FApp::GetBuildVersion()));
 	Launch.Set("engine_version", ToStd(FEngineVersion::Current().ToString(EVersionComponent::Patch)));
 	Launch.Set("os_family", ToStd(FString(OsFamily())));
-	SetText(Launch, "device_model", FPlatformMisc::GetDeviceMakeAndModel());
+	SetText(Launch, "device_model", ReadDeviceModel());
 
 	const FString GpuBrand = FPlatformMisc::GetPrimaryGPUBrand();
 	SetText(Launch, "gpu", GpuBrand);

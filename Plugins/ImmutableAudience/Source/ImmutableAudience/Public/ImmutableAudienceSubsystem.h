@@ -66,6 +66,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	FString GetSessionId() const;
 
+	/** The anonymous id of this device. Empty at consent None, before Init and after Shutdown. Reset replaces it. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	FString GetAnonymousId() const;
+
+	/** The id of this device. Empty at consent None, before Init and after Shutdown. Unlike the anonymous id it survives Reset. */
+	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
+	FString GetDeviceId() const;
+
 	/** The user id from the last Identify. Empty after Reset, below Full consent, and before Init. */
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	FString GetUserId() const;

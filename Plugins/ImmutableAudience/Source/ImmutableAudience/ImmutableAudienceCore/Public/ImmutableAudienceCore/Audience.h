@@ -42,6 +42,8 @@ class Client {
   bool initialized() const { return initialized_; }
   ConsentLevel consent() const { return consent_; }
   std::string AnonymousId();  // empty at consent None
+  // The per-device id. Reset keeps it, unlike the anonymous id. Empty at consent None and before Init.
+  std::string DeviceId();
   std::string SessionId() const { return session_ ? session_->id() : std::string(); }
   // From the last Identify. Empty or unset after Reset, below Full consent and before Init.
   const std::string& UserId() const { return user_id_; }
