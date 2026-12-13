@@ -10,6 +10,7 @@ name: Unreal desktop build
 #   UE_MAC_DEVELOPER_DIR (optional)           the Xcode to build with, for example /Applications/Xcode.app/Contents/Developer
 # Runner labels: [self-hosted, Windows, unreal] and [self-hosted, macOS, unreal]. Pull requests test 5.5 only; the
 # weekly and manual runs test 5.5 and 5.8.
+# The Windows job closes any UnrealEditor window of that engine install on the runner PC before each build.
 # Reset on every run, whatever the trigger: the checkout (actions/checkout runs git clean -ffdx) and the build output of
 # the samples and the plugins, so objects from a pull request branch cannot carry in through the checkout. Not reset: the
 # shared engine install, the user profile (config, logs, derived data, compiler caches), other repositories' runner
