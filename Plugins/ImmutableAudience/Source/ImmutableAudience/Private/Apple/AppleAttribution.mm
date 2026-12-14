@@ -1,10 +1,11 @@
 // iOS attribution: ATT status, IDFA and SKAdNetwork. Engine-free so it compiles on its own.
 #include "AttributionProviders.h"
 
-#import <Foundation/Foundation.h>
 #include <TargetConditionals.h>
 
 #if TARGET_OS_IOS
+// Not imported on macOS: with UE 5.8 Foundation.h reaches CoreServices.h, whose struct FVector clashes with the engine's.
+#import <Foundation/Foundation.h>
 #import <AdSupport/AdSupport.h>
 #import <AppTrackingTransparency/AppTrackingTransparency.h>
 #import <StoreKit/StoreKit.h>
