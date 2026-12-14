@@ -21,6 +21,9 @@ on:
     paths:
       - "Plugins/**"
       - "Samples/**"
+      # Markdown-only changes (READMEs) must not wake the runners. Negations go after the globs they trim.
+      - "!Plugins/**/*.md"
+      - "!Samples/**/*.md"
       - ".github/scripts/unreal-ci.sh"
       - ".github/scripts/unreal-ci.ps1"
       - ".github/scripts/test-unreal-ci.ps1"
