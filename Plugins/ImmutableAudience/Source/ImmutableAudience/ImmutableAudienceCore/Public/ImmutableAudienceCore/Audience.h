@@ -60,8 +60,9 @@ class Client {
   // anonymous id and starts a new session. The device id is kept.
   void Reset();
   void SetConsent(ConsentLevel level);
-  // "Stop and forget": consent becomes None (the backend is told), identifiers are deleted and every unsent
-  // event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued events.
+  // "Stop and forget": consent becomes None (the backend is told when the level changes), identifiers are deleted
+  // and every unsent event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued
+  // events.
   void EraseAndStop();
   // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
   void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
@@ -130,6 +131,7 @@ class Client {
   Deps d_;
   Config config_;
   bool initialized_ = false;
+  bool erasing_ = false;
   ConsentLevel consent_ = ConsentLevel::kNone;
   std::string user_id_;
   std::optional<IdentityType> identity_type_;

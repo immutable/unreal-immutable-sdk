@@ -430,6 +430,120 @@ TEST(offline_opt_out_survives_restart_and_erase_still_erases_everything_else) {
   CHECK_TRUE(!r.files.Exists(kIdentityFile));  // resuming a sync does not recreate identity
 }
 
+TEST(erase_and_stop_at_none_with_nothing_saved_stays_opted_out_at_the_next_launch) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);  // an earlier launch left an identity on disk and saved no consent
+  const std::string old_anon = r.client.AnonymousId();
+  r.client.Shutdown();
+  r.Init(ConsentLevel::kNone);  // a region default that changed between launches
+  CHECK_TRUE(!r.files.Exists(kConsentFile));
+  CHECK_TRUE(r.files.Exists(kIdentityFile));
+  r.client.EraseAndStop();
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+  CHECK_TRUE(!r.files.Exists(kIdentityFile));
+  CHECK_EQ(r.Puts().size(), std::size_t(0));  // no second consent call when it was already None
+  r.client.Shutdown();
+  for (const ConsentLevel config_default : {ConsentLevel::kFull, ConsentLevel::kAnonymous}) {
+    Client next{Client::Deps{r.clock, r.ids, r.files, r.http}};
+    CHECK_TRUE(next.Init(r.Make(config_default)).ok);
+    CHECK_TRUE(next.consent() == ConsentLevel::kNone);
+    next.Shutdown();
+  }
+  CHECK_TRUE(!r.files.Exists(kIdentityFile));
+  Client later{Client::Deps{r.clock, r.ids, r.files, r.http}};
+  CHECK_TRUE(later.Init(r.Make(ConsentLevel::kFull)).ok);
+  later.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(!later.AnonymousId().empty() && later.AnonymousId() != old_anon);  // the erased id does not come back
+  later.Shutdown();
+}
+
+TEST(erase_and_stop_from_full_ends_with_none_saved) {
+  Rig r;
+  r.Init(ConsentLevel::kFull);
+  r.client.EraseAndStop();
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+  r.client.Shutdown();
+  r.Init(ConsentLevel::kFull);
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+}
+
+TEST(erase_and_stop_at_none_retries_the_save_once_and_reports_a_double_failure_once) {
+  const auto persist_failures = [](const std::vector<AudienceError>& errors) {
+    return std::count_if(errors.begin(), errors.end(),
+                         [](const AudienceError& e) { return e.code == ErrorCode::kConsentPersistFailed; });
+  };
+  Rig r;
+  r.Init(ConsentLevel::kNone);
+  r.files.fail_next_writes = 1;
+  r.client.EraseAndStop();
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+  CHECK_EQ(persist_failures(r.errors), 0);
+  r.files.fail_next_writes = 2;
+  r.client.EraseAndStop();
+  CHECK_EQ(persist_failures(r.errors), 1);
+}
+
+TEST(erase_and_stop_at_none_removes_the_identity_when_the_error_callback_shuts_down) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.Shutdown();
+  Config c = r.Make(ConsentLevel::kNone);
+  c.on_error = [&r](const AudienceError&) { r.client.Shutdown(); };
+  CHECK_TRUE(r.client.Init(c).ok);
+  r.files.fail_writes = true;
+  r.client.EraseAndStop();
+  CHECK_TRUE(!r.client.initialized());
+  CHECK_TRUE(!r.files.Exists(kIdentityFile));
+}
+
+TEST(erase_and_stop_at_none_survives_the_error_callback_destroying_the_client) {
+  FakeFiles files;
+  FakeClock clock;
+  SeqIds ids;
+  FakeHttp http;
+  auto client = std::make_unique<Client>(Client::Deps{clock, ids, files, http});
+  Config c = Cfg(ConsentLevel::kNone);
+  c.on_error = [&client](const AudienceError&) { client.reset(); };
+  CHECK_TRUE(client->Init(c).ok);
+  files.fail_writes = true;
+  client->EraseAndStop();
+  CHECK_TRUE(client == nullptr);
+}
+
+TEST(erase_and_stop_after_a_restart_inside_its_own_error_callback_still_erases) {
+  Rig r;
+  bool restarted = false;
+  Config c = r.Make(ConsentLevel::kNone);
+  c.on_error = [&](const AudienceError&) {
+    if (restarted) return;
+    restarted = true;
+    r.client.Shutdown();
+    r.files.fail_writes = false;
+    CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kFull)).ok);
+    r.client.EraseAndStop();
+  };
+  CHECK_TRUE(r.client.Init(c).ok);
+  r.files.fail_writes = true;
+  r.client.EraseAndStop();
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+}
+
+TEST(erase_and_stop_called_from_its_own_persist_error_does_not_recurse) {
+  for (const ConsentLevel start : {ConsentLevel::kFull, ConsentLevel::kNone}) {
+    Rig r;
+    Config c = r.Make(start);
+    int reentries = 0;
+    c.on_error = [&](const AudienceError& e) {
+      r.errors.push_back(e);
+      if (++reentries <= 3) r.client.EraseAndStop();  // bounded, so a missing guard fails instead of crashing
+    };
+    CHECK_TRUE(r.client.Init(c).ok);
+    r.files.fail_writes = true;
+    r.client.EraseAndStop();
+    CHECK_EQ(r.errors.size(), std::size_t(1));
+  }
+}
+
 TEST(pending_consent_syncs_are_sent_in_order_and_malformed_or_stale_records_are_dropped) {
   Rig r;
   r.Init(ConsentLevel::kNone);

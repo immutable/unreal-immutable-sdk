@@ -33,6 +33,7 @@ class FakeFiles : public IFileStore {
  public:
   std::map<std::string, std::string> files;
   bool fail_writes = false;
+  int fail_next_writes = 0;  // fails this many writes, then succeeds
 
   bool ReadAll(const std::string& p, std::string* out) override {
     auto it = files.find(p);
@@ -42,6 +43,10 @@ class FakeFiles : public IFileStore {
   }
   bool WriteAtomic(const std::string& p, const std::string& d) override {
     if (fail_writes) return false;
+    if (fail_next_writes > 0) {
+      fail_next_writes -= 1;
+      return false;
+    }
     files[p] = d;
     return true;
   }
