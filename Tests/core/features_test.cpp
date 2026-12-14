@@ -9,12 +9,13 @@ namespace {
 
 struct AttProvider : IAttributionProvider {
   int att = 0;
+  int clears = 0;
   int AttStatus() override { return att; }
   std::optional<std::string> Idfa() override { return std::nullopt; }
   std::optional<GaidInfo> CachedGaid() override { return std::nullopt; }
   std::optional<std::string> InstallReferrer() override { return std::nullopt; }
   bool RegisterSkan() override { return true; }
-  void ClearAdIds() override {}
+  void ClearAdIds() override { ++clears; }
 };
 
 struct Rig {
@@ -108,6 +109,20 @@ TEST(erase_and_stop_drops_queued_events_and_identity) {
   r.client.Track("after");
   CHECK_TRUE(r.Labels().find("something") == std::string::npos);
   CHECK_TRUE(r.Labels().find("after") == std::string::npos);
+}
+
+TEST(erase_and_stop_at_none_clears_the_att_file_and_ad_ids_from_an_earlier_launch) {
+  Rig r;
+  const std::string att_file = std::string(imtbl::audience::kRootDir) + "/att_status";
+  CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kAnonymous, 0)).ok);
+  CHECK_TRUE(r.files.Exists(att_file));
+  r.client.Shutdown();
+  CHECK_TRUE(r.client.Init(r.Make(ConsentLevel::kNone, 0)).ok);
+  CHECK_TRUE(r.files.Exists(att_file));
+  const int clears_before = r.att.clears;
+  r.client.EraseAndStop();
+  CHECK_TRUE(!r.files.Exists(att_file));
+  CHECK_EQ(r.att.clears, clears_before + 1);
 }
 
 TEST(distribution_platform_detection) {

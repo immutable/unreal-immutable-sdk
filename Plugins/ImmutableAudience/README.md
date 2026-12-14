@@ -170,7 +170,7 @@ made offline, or just before the app was killed, is still delivered. The file ho
 nothing else; it is deleted on success, and dropped after 30 days. Network errors, 408, 429 and 5xx are retried
 while the app runs (Retry-After if given, else 1 s doubling to 5 min, +-25%) and again at the next launch; other 4xx
 are reported on `OnError` and dropped. `EraseAndStop` still deletes the identifiers and every queued event; the
-pending consent request is the one thing it leaves, on purpose.
+pending consent request and the saved None are what it leaves, on purpose.
 
 Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send the
 same data as the Unity SDK, with the same consent rules:
@@ -192,7 +192,7 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Delete my data, event properties, ATT wait
 
-- `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events.
+- `EraseAndStop` sets consent to None (the backend is told when the level changes), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events. The saved None stays so the player remains opted out at the next launch.
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
 
@@ -285,7 +285,7 @@ with your legal team.
 | App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
 | Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | |
 
-Data is encrypted in transit (HTTPS). The player can ask for deletion with `EraseAndStop`; say how in the form.
+Data is encrypted in transit (HTTPS). `EraseAndStop` stops tracking and deletes this device's copy. Data already sent stays until your own server calls the erase endpoint with your secret key. Read the anonymous ID with `GetAnonymousId` before you call `EraseAndStop`: it deletes the ID, and your server needs it (or the user ID) to ask for the erase.
 
 ## Layout
 

@@ -379,11 +379,22 @@ void Client::SetConsent(ConsentLevel level) {
 }
 
 void Client::EraseAndStop() {
-  if (!initialized_) return;
+  if (!initialized_ || erasing_) return;  // erasing_: an error handler that retries must not recurse while saves fail
+  erasing_ = true;
+  const std::weak_ptr<bool> alive = alive_;
   launch_pending_ = false;
   pending_autocapture_.clear();  // a held first_launch is an unsent event too
   queue_->PurgeAll();  // before SetConsent: its error callback may call Shutdown, which would save these events
-  SetConsent(ConsentLevel::kNone);
+  if (consent_ != ConsentLevel::kNone) {
+    SetConsent(ConsentLevel::kNone);
+  } else {
+    // SetConsent returns early at None, so nothing would be saved and the next launch would use the config default.
+    if (attribution_) attribution_->OnConsentChanged(ConsentLevel::kNone);
+    identity_->Reset();
+    const bool persisted = consent_store_->Save(ConsentLevel::kNone) || consent_store_->Save(ConsentLevel::kNone);
+    if (!persisted) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
+  }
+  if (!alive.expired()) erasing_ = false;  // an error callback may have shut the client down or destroyed it
 }
 
 void Client::StartConsentSync(ConsentLevel level, const std::string& anonymous_id) {
@@ -567,6 +578,7 @@ void Client::Shutdown() {
   scenes_.ForgetAdditive();  // their loads belong to a run that ended
   pending_autocapture_.clear();
   launch_pending_ = false;
+  erasing_ = false;
   user_id_.clear();
   identity_type_.reset();
   in_flight_ = false;
