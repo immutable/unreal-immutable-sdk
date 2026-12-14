@@ -6,7 +6,7 @@ It is C++ only: no `.uasset` or `.umap` files. A C++ game instance builds the sc
 
 `Samples/ImmutableSample` is a different project. It stays the empty host that CI uses for the plugin build, the in-engine tests and the install-layout checks.
 
-> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux with UE 5.5 and 5.8, on Mac with 5.5 and on Windows with 5.5. No automated test has run it yet.
+> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux, Mac and Windows with UE 5.5 and 5.8 (Mac and Windows 5.8 only on the weekly and manual runs). No automated test has run it yet.
 
 ## Open it
 

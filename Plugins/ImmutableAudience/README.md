@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Written for Unreal Engine 5.5 to 5.8. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). iOS, Android and consoles are not built by CI.
+Written for Unreal Engine 5.5 to 5.8. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 and 5.8 (self-hosted runners; pull requests run 5.5, the weekly and manual runs add 5.8). iOS, Android and consoles are not built by CI.
 
 > **Status:** alpha. APIs and behaviour may change between releases.
 
@@ -140,7 +140,7 @@ The subsystem is not created for dedicated servers or commandlets, and not in th
 Enable In Editor on, every PIE client gets its own queue, identity and consent files under
 `Saved/ImmutableAudiencePIE/<instance>/`, so two PIE clients never share state. A packaged game, `-game` and standalone
 launches are unaffected. When Enable In Editor is on, events from the editor and Play In Editor are marked as test traffic
-automatically. CI compiles this on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). Enable In Editor and PIE have not been run in CI.
+automatically. CI compiles this on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 and 5.8 (self-hosted runners; 5.8 only on the weekly and manual runs). Enable In Editor and PIE have not been run in CI.
 
 ## Session lifecycle
 
@@ -198,7 +198,7 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Distribution platform and Steam
 
-If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). Neither has been run against the real Epic launcher or Steam.
+If `DistributionPlatform` is not set, the SDK detects `epic` (the Epic Games Store launcher passes `-EpicPortal`, `-epicapp=` or `-epicenv=`) or `steam` (the Steam online subsystem is running), like the Unity SDK; Epic wins if both are present. At Full consent it also identifies the signed-in Steam user with `Identify`. CI compiles both on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 and 5.8 (self-hosted runners; 5.8 only on the weekly and manual runs). Neither has been run against the real Epic launcher or Steam.
 
 `RequestTrackingAuthorization` (iOS 14+) shows Apple's prompt, reports the answer on `OnTrackingPromptResult` and sends `tracking_authorization_changed`. Your Info.plist needs `NSUserTrackingUsageDescription`. The SDK never shows the prompt itself.
 
@@ -237,7 +237,7 @@ not DPI, so `screen_dpi` is derived from it (96 per 1.0, 163 on iOS) and is appr
 model of the machine, as Unity's `SystemInfo.deviceModel` gives it: `System Product Name (ASUS)` on Windows (the BIOS product
 and maker strings, placeholders included), `Mac14,2` on Mac, `iPhone17,3` on iOS and `samsung SM-S948U` on Android. It is
 left out where no model can be read (Linux) rather than repeating `cpu`; on iOS `cpu` is that same device ID, the only CPU text the engine gives there. Nothing is sent at consent
-`None`, and a game_launch built at `None` is not replayed later. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 (self-hosted runners). The iOS and Android paths have not been built.
+`None`, and a game_launch built at `None` is not replayed later. CI builds the plugin and runs its tests on Linux with 5.5 and 5.8, and on Windows and Mac with 5.5 and 5.8 (self-hosted runners; 5.8 only on the weekly and manual runs). The iOS and Android paths have not been built.
 
 ## Dependencies
 
