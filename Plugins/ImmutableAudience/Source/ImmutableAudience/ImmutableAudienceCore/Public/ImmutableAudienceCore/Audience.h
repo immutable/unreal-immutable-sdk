@@ -123,6 +123,7 @@ class Client {
   void EnqueueGameLaunch();
   void RunFlush();
   void FinishFlush();
+  bool PersistConsent(ConsentLevel level);
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
   void TickConsentSync();
   void SendConsentSync(const std::shared_ptr<ConsentSync>& sync);

@@ -16,6 +16,11 @@ bool ConsentStore::Save(ConsentLevel level) {
   return files_.WriteAtomic(kConsentFile, std::to_string(static_cast<int>(level)));
 }
 
+void ConsentStore::Clear() {
+  files_.Remove(kConsentFile);
+  files_.Remove(std::string(kConsentFile) + ".tmp");  // Load would read it back
+}
+
 std::optional<ConsentLevel> ConsentStore::Load() {
   std::string text;
   // When the main file is gone, a leftover .tmp is the complete latest choice (the replace did not finish), so use it.
@@ -43,10 +48,14 @@ std::vector<ConsentSyncStore::Pending> ConsentSyncStore::Load() {
   std::sort(names.begin(), names.end());
   std::vector<Pending> out;
   for (const auto& n : names) {
-    if (n.size() < 6 || n.compare(n.size() - 5, 5, ".json") != 0) continue;  // also skips leftover .tmp files
+    const std::string path = std::string(kConsentSyncDir) + "/" + n;
+    if (n.size() > 4 && n.compare(n.size() - 4, 4, ".tmp") == 0) {  // an unfinished write still holds the anonymous id
+      files_.Remove(path);
+      continue;
+    }
+    if (n.size() < 6 || n.compare(n.size() - 5, 5, ".json") != 0) continue;
     std::string body;
     Value v;
-    const std::string path = std::string(kConsentSyncDir) + "/" + n;
     const bool ok = files_.ReadAll(path, &body) && Value::Parse(body, &v) && v.IsObject() && v.Find("status") &&
                     std::strtoll(n.c_str(), nullptr, 10) >= oldest;
     if (ok) {
@@ -76,10 +85,12 @@ bool IdentityStore::ReadFile(std::string* content) {
   return true;
 }
 
-void IdentityStore::RemoveFile() {
+bool IdentityStore::RemoveFile() {
   // The .tmp goes too, or an erased id would come back through ReadFile.
+  const std::string tmp = std::string(kIdentityFile) + ".tmp";
   files_.Remove(kIdentityFile);
-  files_.Remove(std::string(kIdentityFile) + ".tmp");
+  files_.Remove(tmp);
+  return !files_.Exists(kIdentityFile) && !files_.Exists(tmp);
 }
 
 std::string IdentityStore::Peek() {
@@ -156,10 +167,10 @@ void IdentityStore::RotateAnonymous() {
   Persist();
 }
 
-void IdentityStore::Reset() {
+bool IdentityStore::Reset() {
   anon_.clear();
   device_.clear();
-  RemoveFile();
+  return RemoveFile();
 }
 
 void IdentityStore::ClearCache() {

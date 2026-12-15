@@ -22,6 +22,8 @@ class ConsentStore {
  public:
   explicit ConsentStore(IFileStore& files) : files_(files) {}
   bool Save(ConsentLevel level);
+  // Deletes the saved level and any unfinished write of it, so the next launch uses the config default.
+  void Clear();
   // Empty on missing, malformed or unreadable file.
   std::optional<ConsentLevel> Load();
 
@@ -31,7 +33,8 @@ class ConsentStore {
 
 // Consent PUTs not yet acknowledged by the backend, one file each, so an offline opt-out still arrives after a
 // restart. A file holds exactly the PUT body (status, source, anonymousId) and nothing else. Erasing local data does
-// not remove these: the backend still has to be told. Files older than kStaleEventDays are dropped.
+// not remove these: the backend still has to be told. Files older than kStaleEventDays and unfinished writes (.tmp) are
+// dropped.
 class ConsentSyncStore {
  public:
   struct Pending {
@@ -62,12 +65,13 @@ class IdentityStore {
   std::string AnonymousId(ConsentLevel consent);
   std::string DeviceId(ConsentLevel consent);
   void RotateAnonymous();
-  void Reset();
+  // False when the identity file or its unfinished write is still on disk afterwards.
+  bool Reset();
   void ClearCache();
 
  private:
   bool ReadFile(std::string* content);
-  void RemoveFile();
+  bool RemoveFile();
   void LoadOrGenerate();
   void Persist();
 

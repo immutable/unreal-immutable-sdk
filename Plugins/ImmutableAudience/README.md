@@ -169,8 +169,8 @@ made offline, or just before the app was killed, is still delivered. The file ho
 (`status`, `source`, and the anonymous ID the change applies to, which the backend needs for its audit trail) and
 nothing else; it is deleted on success, and dropped after 30 days. Network errors, 408, 429 and 5xx are retried
 while the app runs (Retry-After if given, else 1 s doubling to 5 min, +-25%) and again at the next launch; other 4xx
-are reported on `OnError` and dropped. `EraseAndStop` still deletes the identifiers and every queued event; the
-pending consent request and the saved None are what it leaves, on purpose.
+are reported on `OnError` and dropped. `EraseAndStop` still deletes the identifiers and every queued event. What it
+leaves, on purpose or not, is listed under "Delete my data".
 
 Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send the
 same data as the Unity SDK, with the same consent rules:
@@ -192,9 +192,22 @@ the iOS and Android providers have not been compiled in an engine, and the iOS b
 
 ## Delete my data, event properties, ATT wait
 
-- `EraseAndStop` sets consent to None (the backend is told when the level changes), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events. The saved None stays so the player remains opted out at the next launch.
+- `EraseAndStop` sets consent to None (the backend is told when the level changes), deletes the identifiers and drops every unsent event. Call `Flush` first to keep queued events. The saved None stays so the player remains opted out at the next launch. Call it while the SDK is running: before `Init`, and after `Shutdown`, it does nothing and reports nothing (the Unity SDK behaves the same).
 - Event properties: `Track` takes string values only. Use `TrackJson` for numbers and booleans.
 - `AttWaitSeconds` (iOS, with attribution on) holds `game_launch` while the ATT prompt is unanswered so it can carry the answer, up to that many seconds.
+
+What `EraseAndStop` does to each file the SDK keeps under `Saved/imtbl_audience/`:
+
+| File | After `EraseAndStop` |
+| - | - |
+| `identity` | Deleted, with any unfinished `identity.tmp`. If the OS refuses (a locked file, say), a warning is logged and the IDs stay on disk and are used again if consent is raised. |
+| `queue/` | Every event file and unfinished write deleted. A batch already on its way to the server cannot be recalled. |
+| `consent` | Holds None. If the disk refuses that write, the file is deleted instead, so an older and more permissive level cannot come back, and `OnError` reports `ConsentPersistFailed`. The next launch then uses **Default Consent**. |
+| `consent_sync/` | Kept on purpose. The pending None call stays until the backend accepts it, and its file holds the anonymous ID. It is dropped after 30 days or when the backend rejects it for good. An unfinished write left there is deleted at the next `Init`. |
+| `att_status` | Deleted (iOS, with attribution on). |
+| `app_version` | Kept. It is the game's version number and says nothing about the player. |
+| `skan_registered` (iOS), `install_referrer_sent` (Android) | May be left. Each is a flag holding `1`, with no player data, that stops the SKAdNetwork registration or the install referrer event from repeating. |
+| Android `gaid` and `install_referrer` (in the app's `imtbl_audience` folder) | Deleted when Enable Mobile Attribution is on. An app killed while saving one can leave a `gaid.tmp` or `install_referrer.tmp` that `EraseAndStop` does not delete (read from the code, not tested on a device). |
 
 ## Distribution platform and Steam
 
@@ -285,7 +298,7 @@ with your legal team.
 | App info and performance: OS, device model, GPU, CPU, memory, screen, language, time zone | Yes | No | Analytics | |
 | Purchases: purchase events you report | Only if you call `TrackPurchase` | No | Analytics | |
 
-Data is encrypted in transit (HTTPS). `EraseAndStop` stops tracking and deletes this device's copy. Data already sent stays until your own server calls the erase endpoint with your secret key. Read the anonymous ID with `GetAnonymousId` before you call `EraseAndStop`: it deletes the ID, and your server needs it (or the user ID) to ask for the erase.
+Data is encrypted in transit (HTTPS). `EraseAndStop` stops tracking and deletes this device's copy, except the pending consent request (it holds the anonymous ID until the backend accepts it), the saved None and a few flags; "Delete my data" lists them all. Data already sent stays until your own server calls the erase endpoint with your secret key. Read the anonymous ID with `GetAnonymousId` before you call `EraseAndStop`: it deletes the ID, and your server needs it (or the user ID) to ask for the erase.
 
 ## Layout
 
