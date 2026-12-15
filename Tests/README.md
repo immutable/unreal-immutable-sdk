@@ -29,7 +29,7 @@ single byte.
 | `features_test.cpp` | ATT wait, EraseAndStop, distribution platform |
 | `extras_test.cpp` | The setup self-check |
 | `operating_system_test.cpp` | The userAgent text per platform from fixed engine values, and which time zones are sent |
-| `unity_parity_test.cpp` | Shutdown then re-init, the user getters, the flush result, per-group caps and sampling, level events, button clicks, the duplicate warning |
+| `client_behaviour_test.cpp` | Shutdown then re-init, the user getters, the flush result, per-group caps and sampling, level events, button clicks, the duplicate warning |
 
 `fakes.h` holds the clock, ID, file and HTTP fakes. Add a golden fixture when you add a message shape.
 
