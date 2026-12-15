@@ -31,7 +31,8 @@ release" on `main` with `dry_run` off: it tags the tip of `main` `audience/v0.1.
 |---|---|
 | `release` | Passport version pull request. Starts `tag.yml`. |
 | `audience-release` | Audience version pull request. Starts `audience-release.yml` only. |
-| `audience-feature`, `-fix`, `-performance`, `-docs`, `-chore` | Set on merge when a pull request changes `Plugins/ImmutableAudience/`, from its branch prefix. |
+| `audience-feature`, `-fix`, `-performance`, `-docs`, `-chore` | Set on merge when a pull request changes `Plugins/ImmutableAudience/`, from its title prefix (`feat:`, `fix:`, and so on, after any ticket ID), else its branch prefix. |
+| `ignore` | Left out of the notes. Set on merge for `ci:`, `build:`, `test:`, `refactor:` and `style:` titles, unless a v1 file changed or the title has `!` (then `audience-chore`). |
 | `audience-only` | Set too when no v1 file changed. Passport notes skip it. |
 
 A v1 file is anything outside `Plugins/`, `Samples/`, `Tests/`, `.github/` and a few root files (see

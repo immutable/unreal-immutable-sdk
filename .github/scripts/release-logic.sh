@@ -6,7 +6,7 @@
 #   release-logic.sh range-start <audience|passport> <tag>    like previous-tag, but the root commit when there is none
 #   release-logic.sh has-tag <audience|passport> <tag>        tag names on stdin, succeeds when that tag is in the list
 #   release-logic.sh series                                   label names on stdin, prints audience, passport or none
-#   release-logic.sh audience-labels <branch>                 changed paths on stdin, prints the labels a merged PR gets
+#   release-logic.sh audience-labels <branch> [title]         changed paths on stdin, prints the labels a merged PR gets
 #   release-logic.sh notes <X.Y.Z>                            changelog on stdin, prints the Audience release notes
 set -euo pipefail
 
@@ -97,11 +97,13 @@ series() {
   fi
 }
 
-# A pull request that changes Plugins/ImmutableAudience/ gets audience-<kind> from its branch prefix, and audience-only
-# too when it changes no v1 file. v1 notes skip audience-only, Audience notes list every audience-<kind>, so a pull
-# request that changes both plugins is in both. The list below holds what is not v1, so a new root folder counts as v1.
+# A pull request that changes Plugins/ImmutableAudience/ gets audience-<kind> from its title prefix, else its branch
+# prefix (ci, build, test, refactor and style titles get ignore instead), and audience-only too when it changes no v1
+# file. v1 notes skip audience-only, Audience notes list every audience-<kind>, so a pull request that changes both
+# plugins is in both. The list below holds what is not v1, so a new root folder counts as v1.
 audience_labels() {
-  local branch=$1 path audience=false v1=false kind
+  local branch=$1 title=${2:-} path audience=false v1=false kind
+  local title_re='^([A-Z]+-[0-9]+(,[[:space:]]*[A-Z]+-[0-9]+)*:[[:space:]]+)?([a-z]+)(\([^)]*\))?(!?):[[:space:]]'
   while IFS= read -r path || [[ -n $path ]]; do
     case $path in
       '') ;;
@@ -119,8 +121,33 @@ audience_labels() {
     docs/*) kind=docs ;;
     *) kind=chore ;;
   esac
-  echo "audience-$kind"
+  # Branches are all feat/, so a conventional title prefix (after any ticket ID) wins. ci, build, test, refactor and
+  # style stay out of the notes, but not when a v1 file changed (Passport notes would lose the pull request) or the
+  # title marks a breaking change with !.
+  if [[ $title =~ $title_re ]]; then
+    case ${BASH_REMATCH[3]} in
+      feat) kind=feature ;;
+      fix) kind=fix ;;
+      perf) kind=performance ;;
+      docs) kind=docs ;;
+      chore) kind=chore ;;
+      ci|build|test|refactor|style) if [[ $v1 == true || -n ${BASH_REMATCH[5]} ]]; then kind=chore; else kind=ignore; fi ;;
+    esac
+  fi
+  if [[ $kind == ignore ]]; then echo ignore; else echo "audience-$kind"; fi
   [[ $v1 == true ]] || echo audience-only
+}
+
+# The transformers in the notes workflow cannot change case, so a bullet that starts lower case is capitalised here.
+capitalise_bullets() {
+  local line first
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line =~ ^-\ ([a-z]) ]]; then
+      first=$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:lower:]' '[:upper:]')
+      line="- $first${line:3}"
+    fi
+    printf '%s\n' "$line"
+  done
 }
 
 notes() {
@@ -129,7 +156,7 @@ notes() {
   printf 'Install from the attached %sImmutableAudience-%s.zip%s, not from Source code (zip). Steps are in the plugin README.\n\n' "$tick" "$version" "$tick"
   body=$(cat)
   if [[ -n ${body//[[:space:]]/} ]]; then
-    printf '%s\n' "$body"
+    printf '%s\n' "$body" | capitalise_bullets
   else
     echo "No pull requests with an audience-* label in this range."
   fi
@@ -145,7 +172,7 @@ case $cmd in
   range-start) [[ $# -eq 2 ]] || die "usage: range-start <audience|passport> <tag>"; range_start "$@" ;;
   has-tag) [[ $# -eq 2 ]] || die "usage: has-tag <audience|passport> <tag>"; has_tag "$@" ;;
   series) series ;;
-  audience-labels) [[ $# -eq 1 ]] || die "usage: audience-labels <branch>"; audience_labels "$@" ;;
+  audience-labels) [[ $# -ge 1 && $# -le 2 ]] || die "usage: audience-labels <branch> [title]"; audience_labels "$@" ;;
   notes) [[ $# -eq 1 ]] || die "usage: notes <X.Y.Z>"; notes "$@" ;;
   *) die "unknown command '$cmd'" ;;
 esac
