@@ -9,6 +9,8 @@
 #                                                or blueprint), builds its editor and runs the plugin's in-engine tests
 #   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
+#   unreal-ci.sh <UE_ROOT> e2e [Mac]              runs the sample game built by the sample mode, with no window, against a backend
+#                                                 with a test key (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
 # does, and BuildPlugin stumbles on plugins that depend on other plugins.
 # Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check),
@@ -16,8 +18,8 @@
 # limits), UE_CI_DEVELOPER_DIR (the Xcode to build with), UE_CI_HOST (zip mode).
 set -euo pipefail
 
-UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|zip|check|cleanup> [Linux|Mac]}
-MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|zip|check|cleanup> [Linux|Mac]}
+UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|layouts|zip|check|cleanup> [Linux|Mac]}
+MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|layouts|zip|check|cleanup> [Linux|Mac]}
 PLATFORM=${3:-$(uname -s)}
 [[ $PLATFORM != Darwin ]] || PLATFORM=Mac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -56,7 +58,7 @@ esac
 [[ -z ${UE_CI_DEVELOPER_DIR:-} ]] || export DEVELOPER_DIR=$UE_CI_DEVELOPER_DIR
 
 case $MODE in
-  check | cleanup | sample) mkdir -p "$OUT" ;;
+  check | cleanup | sample | e2e) mkdir -p "$OUT" ;;
   *) rm -rf "$OUT"; mkdir -p "$OUT" ;;
 esac
 
@@ -406,7 +408,7 @@ zip_test() {
   run_tests "$HOST/$project.uproject"
 }
 
-# sample: Samples/AudienceSample, the game that has a button for every Audience call. Compile only: nothing runs it here.
+# sample: Samples/AudienceSample, the game that has a button for every Audience call. Compile only: e2e below runs it.
 # It adds to the output folder of the audience run before it in the same job.
 build_sample() {
   run "$BUILD_SECS" "$OUT/$3.log" "$BUILD" "$1" "$PLATFORM" "$2" -Project="$APP/AudienceSample.uproject" -WaitMutex -NoUBA
@@ -434,6 +436,121 @@ sample() {
   result "sample: AudienceSample game target (Shipping) built"
 }
 
+# scrub_key: deletes every file under the output folder that holds the key. The key is read from the environment, never
+# from an argument. Fails closed: a file that cannot be read counts as a leak, because it would be uploaded unchecked.
+scrub_key() {
+  python3 - "$OUT" <<'PY'
+import os, pathlib, sys
+key = os.environ.get("AUDIENCE_TEST_PUBLISHABLE_KEY", "").strip().encode()
+out = pathlib.Path(sys.argv[1])
+if not key or not out.is_dir():
+    sys.exit(0)
+leaked = []
+for p in sorted(out.rglob("*")):
+    try:
+        if not p.is_file() or key not in p.read_bytes():
+            continue
+    except OSError:
+        pass
+    p.unlink()
+    leaked.append(str(p.relative_to(out)))
+if leaked:
+    sys.exit("::error::the publishable key was found in, or could not be checked in, " + ", ".join(leaked) + ": deleted before upload")
+PY
+}
+
+# e2e: runs the game the sample mode built, as a -game launch with no window, against the dev backend with a test key. The
+# game makes every Audience call and ends with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to
+# the output folder of the sample run before it in the same job.
+# AUDIENCE_TEST_PUBLISHABLE_KEY: the key. Only the environment carries it, so it is never on a command line or in a process
+#   list. Empty means the run has no secret (a Dependabot pull request): it is skipped and the step passes, unless
+#   AUDIENCE_E2E_REQUIRE_KEY is true, which the workflow sets for every event but pull_request, where a missing secret
+#   must not look like a pass.
+# AUDIENCE_TEST_BASE_URL: must be exactly the dev backend, the only one this key belongs to. It is checked before the game
+#   starts, so a typo or an empty value can never send the key to production, which is the plugin's default.
+# UE_CI_E2E_MINUTES: the time limit, 5 by default.
+E2E_BASE_URL=https://api.dev.immutable.com
+e2e() {
+  local key=${AUDIENCE_TEST_PUBLISHABLE_KEY:-}
+  if [[ -z ${key//[[:space:]]/} ]]; then
+    if [[ ${AUDIENCE_E2E_REQUIRE_KEY:-} == true ]]; then
+      echo "::error::AUDIENCE_TEST_PUBLISHABLE_KEY is empty: the secret is missing or not shared with this run"
+      return 1
+    fi
+    echo "::notice::AUDIENCE_TEST_PUBLISHABLE_KEY is empty (a Dependabot pull request has no secrets), so the sample's end to end run was skipped"
+    result "e2e: skipped, no key"
+    return 0
+  fi
+  if [[ ${AUDIENCE_TEST_BASE_URL:-} != "$E2E_BASE_URL" ]]; then
+    echo "::error::AUDIENCE_TEST_BASE_URL must be $E2E_BASE_URL (the dev backend this key belongs to), not '${AUDIENCE_TEST_BASE_URL:-}'"
+    return 1
+  fi
+  local minutes=${UE_CI_E2E_MINUTES:-5}
+  if [[ ! $minutes =~ ^[1-9][0-9]*$ ]]; then
+    echo "::error::UE_CI_E2E_MINUTES must be a whole number of minutes, at least 1, not '$minutes'"
+    return 1
+  fi
+  # Also when the job is stopped or the script fails: the upload step still runs, so nothing may be left in the output
+  # folder that holds the key.
+  if [[ $PLATFORM == Mac ]]; then
+    trap 'stop_watched; scrub_key || true' EXIT
+    trap 'exit 143' INT TERM
+    sweep
+  else
+    trap 'scrub_key || true' EXIT
+  fi
+  built "$APP" AudienceSample || { echo "::error::the sample is not built: run the sample mode first"; return 1; }
+
+  local status=0
+  echo "::group::Run AudienceSample (-game, no window)"
+  run $(( minutes * 60 )) "$OUT/e2e.log" "$EDITOR" "$APP/AudienceSample.uproject" -game -AudienceE2E \
+    "-AudienceBaseUrl=$AUDIENCE_TEST_BASE_URL" -AudienceTestMode=true \
+    -nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput || status=$?
+  echo "::endgroup::"
+
+  # Before anything is read out of the log or uploaded.
+  scrub_key
+
+  # The log must hold a summary line that says pass, the number of steps the summary counts and no step line that says
+  # fail, both flushes and the last shutdown must have passed, and the game must have exited with 0.
+  python3 - "$OUT/e2e.log" "$status" <<'PY' | tee -a "$OUT/results.txt"
+import re, sys
+try:
+    text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+except FileNotFoundError:
+    text = ""
+status = int(sys.argv[2])
+steps = re.findall(r"AUDIENCE_E2E step=(\S+) result=(pass|fail) detail=(.*)", text)
+summary = re.findall(r"AUDIENCE_E2E summary result=(pass|fail) steps=(\d+) failed=\d+", text)
+for name, outcome, detail in steps:
+    detail = detail.strip()
+    print(f"RESULT e2e: {name} {'FAIL' if outcome == 'fail' else 'pass'}" + (f" ({detail})" if detail else ""))
+problems = []
+if status == 124:
+    problems.append("the game did not finish within the time limit and was killed")
+elif status != 0:
+    problems.append(f"the game exited with status {status}")
+if not summary:
+    problems.append("the log has no AUDIENCE_E2E summary line: the game crashed, hung or never ran the sequence")
+else:
+    if summary[-1][0] != "pass":
+        problems.append("the summary says fail")
+    if int(summary[-1][1]) != len(steps):
+        problems.append(f"the summary counts {summary[-1][1]} steps but the log shows {len(steps)}")
+    passed = {name for name, outcome, _ in steps if outcome == "pass"}
+    missing = [name for name in ("cpp.flush", "bp.flush", "bp.shutdown") if name not in passed]
+    if missing:
+        problems.append("steps that did not pass or did not run: " + ", ".join(missing))
+failed = [name for name, outcome, _ in steps if outcome == "fail"]
+if failed:
+    problems.append("failed steps: " + ", ".join(failed))
+if problems:
+    print("RESULT e2e: FAIL, " + "; ".join(problems))
+    sys.exit("e2e failed: " + "; ".join(problems))
+print(f"RESULT e2e: {len(steps)} steps passed")
+PY
+}
+
 case "$MODE" in
   audience) audience ;;
   layouts)
@@ -441,6 +558,7 @@ case "$MODE" in
     layouts ;;
   zip) zip_test ;;
   sample) sample ;;
+  e2e) e2e ;;
   check) check ;;
   cleanup) sweep ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;

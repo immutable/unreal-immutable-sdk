@@ -4,6 +4,8 @@
 # (Git Bash, and not the WSL one) is not guaranteed.
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode check      prints the engine, Visual Studio and disk facts, fails if the machine is not ready
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode audience   builds the sample's editor and Shipping targets, runs the in-engine tests
+#   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode e2e        runs the sample game built by the sample mode, with no window, against a backend
+#                                                        with a test key (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode sample     compiles Samples/AudienceSample's editor and Shipping targets, and adds
 #                                                        to the output of the audience run before it
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode zip        unzips dist\ImmutableAudience-*.zip into a fresh host project (UE_CI_HOST is cpp
@@ -21,7 +23,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPositionalParameters', '', Justification = 'Join-Path with several segments')]
 param(
     [Parameter(Mandatory)] [string]$EngineRoot,
-    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'sample', 'zip', 'game', 'cleanup')] [string]$Mode
+    [Parameter(Mandatory)] [ValidateSet('check', 'audience', 'sample', 'zip', 'game', 'e2e', 'cleanup')] [string]$Mode
 )
 
 Set-StrictMode -Version Latest
@@ -566,7 +568,7 @@ function Invoke-Game {
     Write-Result "game: the SDK made its ids, sent its first events to $GameBaseUrl and the server accepted them (nothing left in the queue, no SDK warning); no log or result file holds the test key"
 }
 
-# Samples/AudienceSample, the game that has a button for every Audience call. Compile only: nothing runs it here.
+# Samples/AudienceSample, the game that has a button for every Audience call. Compile only: Invoke-E2e runs it.
 function Invoke-Sample {
     Stop-Leftovers
     Clear-Outputs $App
@@ -582,6 +584,125 @@ function Invoke-Sample {
     $shipping = Build-Target $App 'AudienceSample' 'Shipping' 'sample-shipping' 'AudienceSample'
     if (-not $shipping) { throw 'the sample Shipping build failed (see sample-shipping.log)' }
     Write-Result 'sample: AudienceSample game target (Shipping) built'
+}
+
+# Get-E2eResult <log files>: reads the AUDIENCE_E2E lines the sample game prints. Steps are RESULT lines, one per step.
+# Problems says what is wrong with the log: no summary line (a crash, a hang, or a run that never started), a summary that
+# says fail, a step that failed, a summary that counts other steps than the log shows, or a step that must have run and
+# passed (both flushes and the last shutdown) that did not. It is empty for a good log. The exit code is Get-E2eVerdict's.
+function Get-E2eResult([string[]]$Path) {
+    $steps = [Collections.Generic.List[string]]::new()
+    $failed = [Collections.Generic.List[string]]::new()
+    $passed = [Collections.Generic.HashSet[string]]::new()
+    $summary = ''
+    $counted = -1
+    foreach ($file in $Path | Where-Object { Test-Path -LiteralPath $_ }) {
+        foreach ($hit in Select-String -LiteralPath $file -Pattern 'AUDIENCE_E2E (step|summary)') {
+            if ($hit.Line -match 'AUDIENCE_E2E step=(\S+) result=(pass|fail) detail=(.*)$') {
+                $detail = $Matches[3].Trim()
+                $outcome = if ($Matches[2] -eq 'fail') { 'FAIL' } else { 'pass' }
+                $steps.Add("e2e: $($Matches[1]) $outcome$(if ($detail) { " ($detail)" })")
+                if ($Matches[2] -eq 'fail') { $failed.Add($Matches[1]) } else { $null = $passed.Add($Matches[1]) }
+            }
+            elseif ($hit.Line -match 'AUDIENCE_E2E summary result=(pass|fail) steps=(\d+) failed=\d+') {
+                $summary = $Matches[1]
+                $counted = [int]$Matches[2]
+            }
+        }
+    }
+    $problems = [Collections.Generic.List[string]]::new()
+    if (-not $summary) { $problems.Add('the log has no AUDIENCE_E2E summary line: the game crashed, hung or never ran the sequence') }
+    elseif ($summary -ne 'pass') { $problems.Add('the summary says fail') }
+    if ($failed.Count -gt 0) { $problems.Add("failed steps: $($failed -join ', ')") }
+    if ($summary) {
+        if ($counted -ne $steps.Count) { $problems.Add("the summary counts $counted steps but the log shows $($steps.Count)") }
+        $missing = @('cpp.flush', 'bp.flush', 'bp.shutdown') | Where-Object { -not $passed.Contains($_) }
+        if ($missing) { $problems.Add("steps that did not pass or did not run: $($missing -join ', ')") }
+    }
+    return [pscustomobject]@{ Steps = $steps.ToArray(); Problems = $problems.ToArray() }
+}
+
+# Get-E2eVerdict <exit code> <Get-E2eResult output>: every problem with the run, empty when it was good. 124 is the time
+# limit (Invoke-Limited killed the game).
+function Get-E2eVerdict([int]$ExitCode, $Found) {
+    $problems = @($Found.Problems)
+    if ($ExitCode -eq 124) { $problems += 'the game did not finish within the time limit and was killed' }
+    elseif ($ExitCode -ne 0) { $problems += "the game exited with status $ExitCode" }
+    return $problems
+}
+
+# Remove-KeyLeak <folder> <key>: deletes every file under the folder that contains the key and returns their names. The
+# key is compared inside this process, never passed as an argument. Fails closed: a file that cannot be read counts as a
+# leak, because it would be uploaded unchecked. Files are opened with every share flag because a helper the game started
+# can still hold its redirected output open after the game is gone; if such a file cannot be deleted it is emptied.
+function Remove-KeyLeak([string]$Folder, [string]$Key) {
+    $Key = $Key.Trim()
+    if (-not $Key) { return @() }
+    $leaked = @()
+    foreach ($file in Get-ChildItem -LiteralPath $Folder -Recurse -File -ErrorAction SilentlyContinue) {
+        try {
+            $stream = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $found = [IO.StreamReader]::new($stream).ReadToEnd().Contains($Key) }
+            finally { $stream.Dispose() }
+        }
+        catch { $found = $true }
+        if (-not $found) { continue }
+        try { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop }
+        catch { [IO.File]::Open($file.FullName, 'Truncate', 'Write', 'ReadWrite, Delete').Dispose() }
+        $leaked += $file.Name
+    }
+    return $leaked
+}
+
+# Runs the game the sample mode built, as a -game launch with no window, against the dev backend with a test key. The game
+# makes every Audience call and ends with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to the
+# output folder of the sample run before it in the same job.
+# AUDIENCE_TEST_PUBLISHABLE_KEY: the key. Only the environment carries it, so it is never on a command line or in a process
+#   list. Empty means the run has no secret (a Dependabot pull request): it is skipped and the step passes, unless
+#   AUDIENCE_E2E_REQUIRE_KEY is true, which the workflow sets for every event but pull_request, where a missing secret
+#   must not look like a pass.
+# AUDIENCE_TEST_BASE_URL: must be exactly the dev backend, the only one this key belongs to. It is checked before the game
+#   starts, so a typo or an empty value can never send the key to production, which is the plugin's default.
+# UE_CI_E2E_MINUTES: the time limit, 5 by default.
+function Invoke-E2e {
+    $key = "$env:AUDIENCE_TEST_PUBLISHABLE_KEY".Trim()
+    if (-not $key) {
+        if ($env:AUDIENCE_E2E_REQUIRE_KEY -eq 'true') { throw 'AUDIENCE_TEST_PUBLISHABLE_KEY is empty: the secret is missing or not shared with this run' }
+        Write-Host "::notice::AUDIENCE_TEST_PUBLISHABLE_KEY is empty (a Dependabot pull request has no secrets), so the sample's end to end run was skipped"
+        Write-Result 'e2e: skipped, no key'
+        return
+    }
+    $baseUrl = 'https://api.dev.immutable.com'
+    if ($env:AUDIENCE_TEST_BASE_URL -cne $baseUrl) {
+        throw "AUDIENCE_TEST_BASE_URL must be $baseUrl (the dev backend this key belongs to), not '$($env:AUDIENCE_TEST_BASE_URL)'"
+    }
+    if (-not (Test-Built $App 'AudienceSample')) { throw 'the sample is not built: run the sample mode first' }
+    $minutes = if ($env:UE_CI_E2E_MINUTES) { $env:UE_CI_E2E_MINUTES } else { '5' }
+    if ($minutes -notmatch '^[1-9][0-9]*$') { throw "UE_CI_E2E_MINUTES must be a whole number of minutes, at least 1, not '$minutes'" }
+    $seconds = [int]$minutes * 60
+    $project = Join-Path $App 'AudienceSample.uproject'
+    Stop-Leftovers
+    $leaked = @()
+    try {
+        Invoke-Limited $seconds 'e2e' $Editor ("`"$project`" -game -AudienceE2E -AudienceBaseUrl=$baseUrl -AudienceTestMode=true " +
+            '-nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput')
+        $exitCode = $script:LastExit
+    }
+    finally {
+        Stop-Leftovers
+        # Also when the run threw: the upload step still runs, so nothing may be left in the folder that holds the key.
+        $leaked = @(Remove-KeyLeak $Out $key)
+    }
+    if ($leaked) { throw "the publishable key was found in $($leaked -join ', '): deleted before upload" }
+
+    $found = Get-E2eResult (Join-Path $Out 'e2e.log'), (Join-Path $Out 'e2e.err.log')
+    foreach ($line in $found.Steps) { Write-Result $line }
+    $problems = @(Get-E2eVerdict $exitCode $found)
+    if ($problems.Count -gt 0) {
+        Write-Result "e2e: FAIL, $($problems -join '; ')"
+        throw "e2e failed: $($problems -join '; ')"
+    }
+    Write-Result "e2e: $($found.Steps.Count) steps passed"
 }
 
 # Test-Built <folder> <module>: true when the engine produced that module's library under the folder.
@@ -679,7 +800,7 @@ function Invoke-Check {
 if ($MyInvocation.InvocationName -ne '.') {
     $code = 0
     try {
-        if ($Mode -in 'check', 'cleanup', 'sample', 'game') {
+        if ($Mode -in 'check', 'cleanup', 'sample', 'game', 'e2e') {
             New-Item -ItemType Directory -Force -Path $Out | Out-Null
         }
         else {
@@ -697,6 +818,7 @@ if ($MyInvocation.InvocationName -ne '.') {
                 # A cancelled game run never reached its own cleanup, and that ini holds the test key.
                 Remove-Item -Path (Join-Path $Out 'hosts' '*' 'Config' 'DefaultGame.ini') -Force -ErrorAction SilentlyContinue
             }
+            'e2e' { Invoke-E2e }
         }
     }
     catch {
