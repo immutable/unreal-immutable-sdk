@@ -79,8 +79,8 @@ bool FUnrealFileStore::WriteAtomic(const std::string& Path, const std::string& D
 {
 	const FString Final = Resolve(Path);
 	const FString Tmp = Final + TEXT(".tmp");
-	// IPlatformFile::MoveFile is rename(2) where the platform allows it. IFileManager::Move can be a copy and a
-	// delete, which is neither atomic nor reliable: the first read after the first write failed in the engine.
+	// IPlatformFile::MoveFile is rename(2) where the platform allows it. IFileManager::Move can be a copy and a delete,
+	// which is not atomic.
 	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
 	Files.CreateDirectoryTree(*FPaths::GetPath(Final));
 	if (!FFileHelper::SaveStringToFile(FromStd(Data), *Tmp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))

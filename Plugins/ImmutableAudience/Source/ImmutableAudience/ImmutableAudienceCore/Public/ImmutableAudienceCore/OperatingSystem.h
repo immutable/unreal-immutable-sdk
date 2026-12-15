@@ -1,7 +1,6 @@
 #pragma once
 
-// The text for context.userAgent. The backend reads the operating system family from it, and the Unity SDK puts
-// SystemInfo.operatingSystem there, so this rebuilds that text from what Unreal reports. Nothing here calls the
+// The text for context.userAgent. The backend reads the operating system family from it. Nothing here calls the
 // engine: the caller reads the values and passes them in.
 #include <string>
 
@@ -18,8 +17,8 @@ struct OsReport {
   std::string android_build;       // Build.DISPLAY
 };
 
-// What Unity's SystemInfo.operatingSystem says on the same machine, or empty when there is too little to say it.
-// Other platforms get the engine's own label.
+// The operating system text for this machine ("Mac OS X 15.7.4", "iOS 26.6.2"), or empty when there is too little to
+// build it. Other platforms get the engine's own label.
 std::string OperatingSystemText(const OsReport& os);
 
 // The zone to send, or empty. Only an IANA id, "UTC" or "GMT" passes: when ICU has no id it prints an abbreviation

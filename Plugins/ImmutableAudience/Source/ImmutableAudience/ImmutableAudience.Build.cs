@@ -12,9 +12,8 @@ public class ImmutableAudience : ModuleRules
 		bUseUnity = false;  // anonymous-namespace helpers repeat across files
 		bEnableExceptions = false;  // the core is built with -fno-exceptions everywhere
 
-		// The engine-free core (ImmutableAudienceCore) is compiled into this module, not built as a module of its own: that
-		// would be a separate shared library, and the core has no export macros (CMake builds it as a static library).
-		// Its headers stay private: nothing in the core is exported, so a game module could compile against them but not link.
+		// The engine-free core (ImmutableAudienceCore) is compiled into this module, not built as a module of its own: it has
+		// no export macros (CMake builds it as a static library). Its headers stay private, since nothing in it is exported.
 		PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Public"));
 		PrivateIncludePaths.AddRange(new[]
 		{
@@ -23,10 +22,9 @@ public class ImmutableAudience : ModuleRules
 		});
 
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "DeveloperSettings" });
-		// OnlineSubsystem: Steam detection and ID only. It stays a hard dependency: see "Dependencies" in the README.
-		// ApplicationCore: screen size and DPI for the device context (DeviceInfo.cpp).
-		// UMG: the optional button click capture (ButtonClickCapture.cpp). Slate, SlateCore and InputCore: the in-engine button
-		// click tests, which press the widgets directly. All four are runtime modules.
+		// OnlineSubsystem: Steam detection and ID only (a hard dependency, see "Known limits" in the README).
+		// ApplicationCore: screen size and DPI (DeviceInfo.cpp). UMG: button click capture. Slate, SlateCore and InputCore:
+		// the in-engine button click tests. All four are runtime modules.
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore", "Slate", "SlateCore", "InputCore", "UMG" });
 
 		if (Target.Platform == UnrealTargetPlatform.IOS)
@@ -34,10 +32,8 @@ public class ImmutableAudience : ModuleRules
 			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
 			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
 
-			// Privacy manifest. Two variants, as in the Unity SDK: the attribution one (IDFA, tracking domain) when the
-			// project turns Enable Mobile Attribution on, the base one otherwise. Both files are named
-			// PrivacyInfo.xcprivacy, so each sits in its own folder. NOT VERIFIED on a real iOS build: see "iOS privacy
-			// manifest" in the README for how to check that the file lands in the .app, and the fallback.
+			// Privacy manifest: the attribution variant (IDFA, tracking domain) when Enable Mobile Attribution is on, the base
+			// one otherwise. Both are named PrivacyInfo.xcprivacy, so each sits in its own folder (see "Known limits").
 			bool bAttribution = false;
 			if (Target.ProjectFile != null)
 			{

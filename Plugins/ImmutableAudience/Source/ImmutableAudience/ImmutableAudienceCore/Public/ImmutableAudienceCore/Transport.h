@@ -17,16 +17,15 @@ double RandomUnit();
 // base * (0.75 .. 1.25): unit 0 gives -25%, 0.5 gives base, just under 1 gives +25%.
 std::chrono::milliseconds Jittered(std::chrono::milliseconds base, double unit);
 
-// Sends one batch from the on-disk queue per call. Status handling (Unity's, plus the changes marked +):
+// Sends one batch from the on-disk queue per call. By status:
 //   2xx        delete batch (report rejected messages), reset backoff
-//   408, 429   keep batch, honour Retry-After (seconds), else backoff (+408)
-//   401, 403   keep batch, backoff, report: a bad key or a clock/proxy problem is not the events' fault (+)
-//   413        halve the batch and retry at once; a single event that is still too large is dropped (+)
+//   408, 429   keep batch, honour Retry-After (seconds), else backoff
+//   401, 403   keep batch, backoff, report: a bad key or a clock/proxy problem is not the events' fault
+//   413        halve the batch and retry at once; a single event that is still too large is dropped
 //   other 4xx, 501, 505
 //              delete batch (the payload is bad or the server cannot ever take it), reset backoff, report
-//   other      keep batch, backoff, report
-//   no response: keep batch, backoff, report
-// Backoff is 5/10/20/40/60 s with +-25% jitter (+). Kept batches age out of the queue after 30 days.
+//   other, or no response: keep batch, backoff, report
+// Backoff is 5/10/20/40/60 s with +-25% jitter. Kept batches age out of the queue after 30 days.
 class Transport {
  public:
   using TimePoint = std::chrono::system_clock::time_point;
@@ -65,8 +64,8 @@ class Transport {
   std::optional<TimePoint> next_attempt_;
 };
 
-// Parses the Retry-After header as delta-seconds. HTTP-date values are not supported
-// (Unity does); they fall back to the default backoff. Returns -1 if absent or unusable.
+// Parses the Retry-After header as delta-seconds. HTTP-date values are not supported and fall back to the default
+// backoff. Returns -1 if absent or unusable.
 long long ParseRetryAfterSeconds(const std::string& header);
 
 }  // namespace imtbl::audience

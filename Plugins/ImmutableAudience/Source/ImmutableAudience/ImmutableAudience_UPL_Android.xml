@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Unreal Plugin Language: Android advertising ID and Play Install Referrer for Audience attribution.
      Only active when "Enable Mobile Attribution" is on in Project Settings > Immutable Audience, so a game that
-     does not use it carries neither the dependencies nor the AD_ID permission. Never built in an engine yet. -->
+     does not use it carries neither the dependencies nor the AD_ID permission. -->
 <root xmlns:android="http://schemas.android.com/apk/res/android">
   <init>
     <setBoolFromProperty result="Enabled" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bEnableMobileAttribution" default="false"/>

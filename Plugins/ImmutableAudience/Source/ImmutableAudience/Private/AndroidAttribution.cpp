@@ -10,7 +10,6 @@
 #include "UnrealPorts.h"
 
 // Android advertising ID and install referrer, through com.immutable.audience.AudienceAttribution (see the UPL).
-// Written against the engine's JNI helpers; never compiled in an engine.
 
 namespace ImmutableAudience
 {

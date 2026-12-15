@@ -31,7 +31,7 @@ struct FAudienceEventSpec
 inline constexpr const TCHAR* NotSetChoice = TEXT("(not set)");
 
 /**
- * The events Unity's sample sends from its Events tab, with the same field keys. The seven preset events have no
- * typed function in the SDK, so the panel sends them with Track and a string map.
+ * The events of the Events tab. The seven preset events have no typed function in the SDK, so the panel sends them
+ * with Track and a string map.
  */
 const TArray<FAudienceEventSpec>& GetAudienceEventCatalogue();

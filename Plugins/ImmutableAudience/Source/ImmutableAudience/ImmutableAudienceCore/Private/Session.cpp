@@ -61,7 +61,7 @@ long long Session::EngagedSeconds() const {
   if (live_pause < std::chrono::system_clock::duration::zero()) live_pause = {};
   const double secs = std::chrono::duration<double>((now - start_) - accumulated_pause_ - live_pause).count();
   if (secs < 0) return 0;
-  return std::llround(secs);  // rounds half away from zero, like Unity's MidpointRounding.AwayFromZero
+  return std::llround(secs);
 }
 
 }  // namespace imtbl::audience

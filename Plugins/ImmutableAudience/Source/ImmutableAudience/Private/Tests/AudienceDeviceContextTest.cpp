@@ -1,5 +1,5 @@
-// Prints what the engine returns on this machine for the device context, so a CI log shows the real values, and checks
-// the operating system text, time zone, locale and device model have Unity's shape. Run from Session Frontend > Automation, filter "Immutable.Audience".
+// Prints what the engine returns for the device context, so a CI log shows the real values, and checks the shape of the
+// operating system text, time zone, locale and device model.
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -14,7 +14,7 @@
 
 using namespace ImmutableAudience;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceDeviceContextTest, "Immutable.Audience.DeviceContext.MatchesUnitysShape",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceDeviceContextTest, "Immutable.Audience.DeviceContext.HasTheExpectedShape",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceDeviceContextTest::RunTest(const FString&)
 {

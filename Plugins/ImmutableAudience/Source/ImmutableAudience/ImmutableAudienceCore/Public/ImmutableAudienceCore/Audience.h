@@ -78,7 +78,7 @@ class Client {
   // call Flush first and Shutdown from its callback for a best-effort send. Init works again afterwards.
   void Shutdown();
 
-  // Level hooks (a Unity scene is an Unreal map). A map load is single; a streamed-in sublevel is additive, and
+  // Level hooks. A map load is single; a streamed-in sublevel is additive, and
   // the handle tells two loaded sublevels apart. Loads are remembered before Init and while the group is off, so
   // previous_scene_name stays right. Only an additive level whose load was reported gets an unload event.
   void OnSceneLoaded(const std::string& scene_name, bool additive, long long handle = 0);

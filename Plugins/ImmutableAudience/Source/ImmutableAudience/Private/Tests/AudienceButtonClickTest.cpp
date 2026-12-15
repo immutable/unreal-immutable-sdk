@@ -1,7 +1,6 @@
 // In-engine checks of the button click capture. Each test creates a UMG button and presses it in this process, with no
 // window and no phone, then reads what the core client would have sent. The subsystem is not created in the editor, so
-// the core client is built here with the same capture wiring. Run from Session Frontend > Automation, filter
-// "Immutable.Audience". CI runs them on Linux (unreal-build.yml).
+// the core client is built here with the same capture wiring.
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

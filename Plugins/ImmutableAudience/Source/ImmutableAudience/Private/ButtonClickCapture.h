@@ -25,9 +25,8 @@ public:
 namespace ImmutableAudience
 {
 /**
- * Reports each click on a UMG button by listening to the button's own OnClicked event. Slate decides what a click is for
- * every input (mouse, finger tap, keyboard, gamepad), so one press is one click however it arrived. Menus are created while
- * the game runs, so buttons are found by a periodic scan, not once at start.
+ * Reports each click on a UMG button through the button's own OnClicked event, so one press is one click whatever the
+ * input (mouse, tap, keyboard, gamepad). Menus are created while the game runs, so buttons are found by a periodic scan.
  */
 class FButtonClickCapture final
 {

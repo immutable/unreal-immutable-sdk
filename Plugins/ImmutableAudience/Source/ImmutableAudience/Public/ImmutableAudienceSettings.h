@@ -12,8 +12,6 @@ class IMMUTABLEAUDIENCE_API UImmutableAudienceSettings : public UDeveloperSettin
 	GENERATED_BODY()
 
 public:
-	UImmutableAudienceSettings();
-
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 
 	/** Publishable key from the Immutable Hub. Safe to ship in the game. */
@@ -36,30 +34,23 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience")
 	bool bTestMode = false;
 
+	/** How often queued events are sent, in seconds. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
 	int32 FlushIntervalSeconds = 5;
 
+	/** How many events can wait in memory before they are saved to the queue on disk (they are also saved every Flush Interval Seconds). Fewer events lost if the game crashes, more disk writes. It does not change how many events go in one request: that is up to 20. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced", meta = (ClampMin = "1"))
-	int32 FlushSize = 20;
+	int32 EventsBeforeDiskSave = 20;
 
 	/** Overrides the API host. Leave empty for production. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	FString BaseUrl;
 
-	/**
-	 * Run in the editor and Play In Editor. Off by default so editor sessions never reach your dashboards (the SDK does not
-	 * start at all). Dedicated servers and commandlets never run it. With this on, every PIE client gets its own queue,
-	 * identity and consent files under Saved/ImmutableAudiencePIE/, so two clients never share state.
-	 */
+	/** Run in the editor and Play In Editor. Off by default, so editor sessions never reach your dashboards. Each PIE client then keeps its own queue, identity and consent files under Saved/ImmutableAudiencePIE/. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	bool bEnableInEditor = false;
 
-	/**
-	 * Sends first_launch once per install. Leave the sample rate at 1: a player sampled out never sends it later.
-	 * The limits below apply to each group of automatic events: whether it is on, the most events it sends per session
-	 * (later ones are dropped, 0 sends none), and the share of sessions that send it (0 to 1, decided once per session).
-	 * Each group also needs at least Anonymous consent. Defaults match the Unity SDK.
-	 */
+	/** Sends first_launch once per install. Leave the sample rate at 1: a player sampled out never sends it later. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackFirstLaunch = true;
 
@@ -83,11 +74,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackAppUpdated"))
 	double AppUpdatedSampleRate = 1.0;
 
-	/**
-	 * Sends scene_loaded when a map loads (with scene_name, load_mode and previous_scene_name) and when a streamed-in
-	 * sublevel appears, and scene_unloaded when that sublevel goes away. Map names are sent as they are: do not put player
-	 * data in them.
-	 */
+	/** Sends scene_loaded when a map loads or a sublevel streams in, and scene_unloaded when that sublevel goes away. Map names are sent as they are: do not put player data in them. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackLevelEvents = true;
 
@@ -99,11 +86,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackLevelEvents"))
 	double LevelEventsSampleRate = 1.0;
 
-	/**
-	 * Sends button_clicked when a player clicks or taps a UMG button, with element_id (the widget name), element_type
-	 * (button) and scene_name (the current map). Off by default. Name your buttons: the name is sent, never the label, so a
-	 * name such as BuyDragonSwordButton can reveal unreleased content.
-	 */
+	/** Sends button_clicked when a player clicks or taps a UMG button, with the widget name (never the label) as element_id. Off by default. Name your buttons: a name such as BuyDragonSwordButton can reveal unreleased content. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")
 	bool bTrackButtonClicks = false;
 
@@ -115,11 +98,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackButtonClicks"))
 	double ButtonClicksSampleRate = 1.0;
 
-	/**
-	 * iOS: sends ATT status and SKAdNetwork registration (Anonymous and Full), plus the IDFA when ATT is authorized (Full).
-	 * Android: sends the advertising ID and install referrer (Full), from the launch after they are fetched.
-	 * Never prompts for ATT. Off by default; on Android it also adds the AD_ID permission and two Play dependencies.
-	 */
+	/** Sends iOS ATT status, SKAdNetwork registration and IDFA, and the Android advertising ID and install referrer, each at the consent level it needs. Never prompts for ATT. Off by default; on Android it adds the AD_ID permission and two Play dependencies. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
 	bool bEnableMobileAttribution = false;
 

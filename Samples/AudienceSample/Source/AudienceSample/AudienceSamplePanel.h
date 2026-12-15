@@ -53,7 +53,7 @@ struct FAudienceSettingsSnapshot
 	FString BaseUrl;
 	bool bTestMode = false;
 	int32 FlushIntervalSeconds = 0;
-	int32 FlushSize = 0;
+	int32 EventsBeforeDiskSave = 0;
 	bool bTrackLevelEvents = false;
 	bool bTrackFirstLaunch = false;
 	bool bTrackAppUpdated = false;
@@ -74,8 +74,8 @@ public:
 };
 
 /**
- * The sample's whole screen, built in C++ with no asset: a status bar, four tabs of controls that mirror the Unity
- * sample plus one of Unreal extras, and the log pane. Every control is named in AudienceSampleNames.h.
+ * The sample's whole screen, built in C++ with no asset: a status bar, four tabs of controls plus one of Unreal
+ * extras, and the log pane. Every control is named in AudienceSampleNames.h.
  */
 UCLASS()
 class AUDIENCESAMPLE_API UAudienceSamplePanel : public UUserWidget

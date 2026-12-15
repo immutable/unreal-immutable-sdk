@@ -1,6 +1,5 @@
 // In-engine checks of what the core tests cannot see: the settings defaults and their mapping to the core, the test
-// traffic rule and the Blueprint surface. Run from Session Frontend > Automation, filter "Immutable.Audience". CI runs
-// them on Linux (unreal-build.yml).
+// traffic rule and the Blueprint surface.
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -13,7 +12,7 @@
 
 using namespace ImmutableAudience;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceSettingsDefaultsTest, "Immutable.Audience.Settings.AutomaticEventDefaultsMatchUnity",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceSettingsDefaultsTest, "Immutable.Audience.Settings.AutomaticEventDefaults",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceSettingsDefaultsTest::RunTest(const FString&)
 {
@@ -104,6 +103,27 @@ bool FAudienceBlueprintSurfaceTest::RunTest(const FString&)
 	if (const UFunction* Achievement = Class->FindFunctionByName(FName(TEXT("TrackAchievementUnlocked"))))
 	{
 		TestNotNull(TEXT("achievement type pin"), FindFProperty<FProperty>(Achievement, TEXT("AchievementType")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceBlueprintNumbersTest, "Immutable.Audience.Blueprint.AmountAndDurationAreDoubles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceBlueprintNumbersTest::RunTest(const FString&)
+{
+	// A float parameter would send 9.99 as 9.989999771118164.
+	const UClass* Class = UImmutableAudienceSubsystem::StaticClass();
+	const UFunction* Resource = Class->FindFunctionByName(FName(TEXT("TrackResource")));
+	const UFunction* Progression = Class->FindFunctionByName(FName(TEXT("TrackProgression")));
+	TestNotNull(TEXT("TrackResource exists"), Resource);
+	TestNotNull(TEXT("TrackProgression exists"), Progression);
+	if (Resource)
+	{
+		TestTrue(TEXT("Amount is a double"), CastField<FDoubleProperty>(FindFProperty<FProperty>(Resource, TEXT("Amount"))) != nullptr);
+	}
+	if (Progression)
+	{
+		TestTrue(TEXT("DurationSec is a double"), CastField<FDoubleProperty>(FindFProperty<FProperty>(Progression, TEXT("DurationSec"))) != nullptr);
 	}
 	return true;
 }

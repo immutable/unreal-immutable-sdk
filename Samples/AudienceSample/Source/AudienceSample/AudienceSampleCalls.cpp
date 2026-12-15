@@ -309,7 +309,7 @@ bool FAudienceSdkCalls::TrackPurchase(const FString& Currency, const FString& Va
 	return Finish(Call, true, RouteError);
 }
 
-bool FAudienceSdkCalls::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec)
+bool FAudienceSdkCalls::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, double DurationSec)
 {
 	if (!bBlueprintPath)
 	{
@@ -325,7 +325,7 @@ bool FAudienceSdkCalls::TrackProgression(EImmutableProgressionStatus Status, con
 	return Finish(Call, true, RouteError);
 }
 
-bool FAudienceSdkCalls::TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId)
+bool FAudienceSdkCalls::TrackResource(EImmutableResourceFlow Flow, const FString& Currency, double Amount, const FString& ItemType, const FString& ItemId)
 {
 	if (!bBlueprintPath)
 	{

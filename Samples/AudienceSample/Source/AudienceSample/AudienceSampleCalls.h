@@ -33,8 +33,8 @@ public:
 	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);
 	bool TrackJson(const FString& EventName, const FString& PropertiesJson);
 	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId);
-	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec);
-	bool TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId);
+	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, double DurationSec);
+	bool TrackResource(EImmutableResourceFlow Flow, const FString& Currency, double Amount, const FString& ItemType, const FString& ItemId);
 	bool TrackAchievementUnlocked(const FString& AchievementId, const FString& AchievementName, EImmutableAchievementType AchievementType);
 	bool TrackMilestoneReached(const FString& Name);
 

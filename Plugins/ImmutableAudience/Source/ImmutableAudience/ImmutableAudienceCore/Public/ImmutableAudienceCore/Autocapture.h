@@ -1,8 +1,6 @@
 #pragma once
 
-// Rules for the events the SDK sends on its own (the switches and limits are Config::autocapture). Names, defaults
-// and rules match Unity's AutocaptureConfig and AutocaptureLimiter. An Unreal map is a Unity scene, so the level
-// group sends scene_loaded and scene_unloaded.
+// Rules for the events the SDK sends on its own (the switches and limits are Config::autocapture).
 #include <map>
 #include <set>
 #include <string>
@@ -27,7 +25,7 @@ const char* GroupLabel(AutocaptureGroup group);
 
 // Decides whether an automatic event may be captured: group switch, minimum consent, session sampling, then the
 // per-session cap. Settings are copied at construction. A new session id starts a fresh cap and a fresh sampling
-// decision. Single-threaded, like the rest of the core.
+// decision.
 class AutocaptureLimiter {
  public:
   explicit AutocaptureLimiter(const AutocaptureConfig& config);

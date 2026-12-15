@@ -6,11 +6,6 @@
 #include "ImmutableAudienceTypes.h"
 #include "ImmutableAudienceSubsystem.generated.h"
 
-namespace imtbl::audience
-{
-class Client;
-}
-
 class ULevel;
 class UWorld;
 
@@ -21,11 +16,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableAudienceOnError, EImmutab
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FImmutableAudienceOnFlushComplete, bool, bSuccess, const FString&, Error);
 
 /**
- * Immutable Audience for one game instance. Starts itself from Project Settings when
- * "Auto Init" is on. Everything runs on the game thread; no webview is involved.
- *
- * Blueprint: Get Game Instance Subsystem (Immutable Audience Subsystem), then Track etc.
- * C++:       GetGameInstance()->GetSubsystem<UImmutableAudienceSubsystem>()->Track(...)
+ * Immutable Audience for one game instance. Starts itself from Project Settings when Auto Init is on. Everything runs on
+ * the game thread. In C++: GetGameInstance()->GetSubsystem<UImmutableAudienceSubsystem>().
  */
 UCLASS()
 class IMMUTABLEAUDIENCE_API UImmutableAudienceSubsystem : public UGameInstanceSubsystem, public FTickableGameObject
@@ -53,12 +45,13 @@ public:
 	bool InitWithKey(const FString& PublishableKey, EImmutableConsentLevel Consent);
 
 	/**
-	 * Stops the SDK: ends the session and saves unsent events to disk, where the next Init or launch sends them. Init works
-	 * again afterwards. To send them first, call FlushAsync and call Shutdown from its callback.
+	 * Ends the session and saves unsent events to disk, where the next Init or launch sends them. Init works again
+	 * afterwards. To send them now, call FlushAsync and call Shutdown from its callback.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void Shutdown();
 
+	/** True from a successful Init until Shutdown. */
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	bool IsInitialized() const;
 
@@ -86,22 +79,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	int32 GetQueueSize() const;
 
-	/** Sends a custom event. Values are strings; use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);  // string values only; use TrackJson for numbers and booleans
+	/** Sends a custom event. Properties can be left empty; its values are strings, so use TrackJson for numbers and booleans. Returns false (and logs) if the arguments are invalid. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience", meta = (AutoCreateRefTerm = "Properties"))
+	bool Track(const FString& EventName, const TMap<FString, FString>& Properties);
 
 	/** Sends a custom event with properties given as a JSON object, for example {"level":3,"won":true}. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool TrackJson(const FString& EventName, const FString& PropertiesJson);
 
+	/** Sends a purchase. Currency (for example USD) and Value (a decimal string such as 9.99) are required. A Quantity of 0 is not sent. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
-	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId, const FString& ItemName, int32 Quantity, const FString& TransactionId);
+	bool TrackPurchase(const FString& Currency, const FString& Value, const FString& ItemId = TEXT(""), const FString& ItemName = TEXT(""), int32 Quantity = 0, const FString& TransactionId = TEXT(""));
 
+	/** Sends a progression step. Status is required. A score of 0 is not sent, and neither is a duration of 0 or less. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
-	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec);
+	bool TrackProgression(EImmutableProgressionStatus Status, const FString& World = TEXT(""), const FString& Level = TEXT(""), const FString& Stage = TEXT(""), int32 Score = 0, double DurationSec = 0.0);
 
+	/** Sends a resource gained or spent. Flow, Currency and Amount are required. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
-	bool TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId);
+	bool TrackResource(EImmutableResourceFlow Flow, const FString& Currency, double Amount, const FString& ItemType = TEXT(""), const FString& ItemId = TEXT(""));
 
 	/** AchievementType is optional: leave it at None to send only the id and name. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
@@ -111,8 +107,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience|Events")
 	bool TrackMilestoneReached(const FString& Name);
 
-	/** Attaches a known player id to later events. Needs Full consent; below that the call is ignored. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
+	/** Attaches a known player id to later events. Traits can be left empty. Needs Full consent; below that the call is ignored. */
+	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience", meta = (AutoCreateRefTerm = "Traits"))
 	bool Identify(const FString& UserId, EImmutableIdentityType IdentityType, const TMap<FString, FString>& Traits);
 
 	/** Links two ids for the same player. Needs Full consent. */
@@ -123,6 +119,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void Reset();
 
+	/** Sets the consent level: None sends nothing and deletes the ids, Anonymous sends events with an anonymous id, Full also sends the user id. It is saved for the next launch and reported to the backend. Does nothing before Init or after Shutdown. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void SetConsent(EImmutableConsentLevel Level);
 
@@ -130,10 +127,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void EraseAndStop();
 
-	/** iOS 14+: shows Apple's tracking prompt (your Info.plist needs NSUserTrackingUsageDescription), then reports the answer on OnTrackingPromptResult and sends tracking_authorization_changed. The SDK never shows the prompt by itself. Returns false where there is no prompt. */
+	/** iOS 14+: shows Apple's tracking prompt, then reports the answer on OnTrackingPromptResult and sends tracking_authorization_changed. Info.plist needs NSUserTrackingUsageDescription. Returns false where there is no prompt. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	bool RequestTrackingAuthorization();
 
+	/** Fires when the iOS tracking prompt is answered. */
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
 	FImmutableAudienceOnTrackingPrompt OnTrackingPromptResult;
 
@@ -141,6 +139,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void NotifyTrackingAuthorizationChanged();
 
+	/** The current consent level. None before the first Init. */
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")
 	EImmutableConsentLevel GetConsent() const;
 
@@ -150,8 +149,7 @@ public:
 
 	/**
 	 * Sends everything queued, then calls OnComplete once, on the game thread. bSuccess is false, with the reason in Error,
-	 * when events were left queued (offline, server error, waiting out a retry), a batch was rejected, or the SDK is not
-	 * initialised. Events that did not go out stay queued and are retried.
+	 * when events were left queued or rejected, or the SDK is not running. Events that did not go out stay queued and are retried.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void FlushAsync(const FImmutableAudienceOnFlushComplete& OnComplete);
@@ -165,7 +163,7 @@ public:
 
 private:
 	void TryIdentifySteamUser();
-	bool StartClient(const FString& Key, EImmutableConsentLevel Consent, bool bFromSettings);
+	bool StartClient(const FString& Key, EImmutableConsentLevel Consent);
 	void BindLifecycle();
 	void UnbindLifecycle();
 	void HandlePause();

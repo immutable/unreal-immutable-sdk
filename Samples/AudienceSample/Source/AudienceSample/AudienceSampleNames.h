@@ -7,8 +7,6 @@
  *
  * Find a widget in the panel's tree and press a button in-process:
  *   Panel->WidgetTree->FindWidget<UButton>(FName(AudienceSampleNames::BtnInit))->OnClicked.Broadcast();
- *
- * The names follow the Unity sample (SampleAppUi.cs) wherever the control exists there.
  */
 namespace AudienceSampleNames
 {
@@ -32,7 +30,7 @@ inline constexpr const TCHAR* BaseUrl = TEXT("base-url");
 inline constexpr const TCHAR* Debug = TEXT("debug");
 inline constexpr const TCHAR* TestMode = TEXT("test-mode");
 inline constexpr const TCHAR* FlushInterval = TEXT("flush-interval");
-inline constexpr const TCHAR* FlushSize = TEXT("flush-size");
+inline constexpr const TCHAR* EventsBeforeDiskSave = TEXT("events-before-disk-save");
 inline constexpr const TCHAR* AutocaptureScenes = TEXT("autocapture-scenes");
 inline constexpr const TCHAR* AutocaptureFirstLaunch = TEXT("autocapture-first-launch");
 inline constexpr const TCHAR* AutocaptureAppUpdated = TEXT("autocapture-app-updated");
@@ -119,7 +117,7 @@ inline constexpr const TCHAR* BtnClearLog = TEXT("btn-clear-log");
 inline constexpr const TCHAR* BtnCopyLog = TEXT("btn-copy-log");
 }  // namespace AudienceSampleNames
 
-/** The label of each log row. The shared ones are Unity's, so a test can wait for a row the same way. */
+/** The label of each log row, so a test can wait for a row by name. */
 namespace AudienceSampleLogLabels
 {
 inline constexpr const TCHAR* Init = TEXT("INIT");

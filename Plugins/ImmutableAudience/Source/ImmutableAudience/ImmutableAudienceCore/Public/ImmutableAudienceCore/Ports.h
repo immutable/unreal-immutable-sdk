@@ -55,8 +55,7 @@ struct HttpResponse {
 class IHttpClient {
  public:
   virtual ~IHttpClient() = default;
-  // Starts the request and calls done exactly once, on the core's thread. Must apply a
-  // timeout (Unity uses 30 s).
+  // Starts the request and calls done exactly once, on the core's thread. Must apply a timeout.
   virtual void Send(HttpRequest request, std::function<void(HttpResponse)> done) = 0;
 };
 

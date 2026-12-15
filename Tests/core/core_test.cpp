@@ -375,7 +375,7 @@ TEST(queue_purge_clears_memory_and_disk) {
   CHECK_EQ(q.DiskCount(), std::size_t(0));
 }
 
-TEST(queue_signals_when_the_flush_size_is_reached) {
+TEST(queue_signals_when_the_disk_save_threshold_is_reached) {
   FakeFiles f;
   FakeClock c;
   SeqIds ids;

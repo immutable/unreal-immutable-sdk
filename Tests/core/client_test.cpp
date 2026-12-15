@@ -47,6 +47,19 @@ const Value* Find(const std::vector<Value>& msgs, const std::string& label) {
   return nullptr;
 }
 
+// How many events each POST carried, in order, for example "20,10".
+std::string BatchSizes(const FakeHttp& http) {
+  std::string out;
+  for (const auto& req : http.requests) {
+    if (req.method != "POST") continue;
+    Value body;
+    if (!Value::Parse(req.body, &body)) continue;
+    const Value* m = body.Find("messages");
+    if (m && m->AsArray()) out += (out.empty() ? "" : ",") + std::to_string(m->AsArray()->size());
+  }
+  return out;
+}
+
 }  // namespace
 
 TEST(init_requires_a_publishable_key) {
@@ -145,6 +158,28 @@ TEST(typed_events_build_and_validate) {
   const auto msgs = r.Sent();
   CHECK_EQ(Find(msgs, "purchase")->Find("properties")->ToJson(),
            std::string(R"({"currency":"USD","value":"9.99","quantity":2})"));
+}
+
+TEST(decimal_amounts_and_durations_go_out_exactly_as_given) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  Event e;
+  ResourceEvent resource;
+  resource.flow = ResourceFlow::kSink;
+  resource.currency = "gold";
+  resource.amount = 9.99;
+  CHECK_TRUE(resource.Build(&e).ok);
+  CHECK_TRUE(r.client.Track(e).ok);
+  ProgressionEvent progression;
+  progression.status = ProgressionStatus::kComplete;
+  progression.duration_sec = 9.99;
+  CHECK_TRUE(progression.Build(&e).ok);
+  CHECK_TRUE(r.client.Track(e).ok);
+  const auto msgs = r.Sent();
+  CHECK_EQ(Find(msgs, "resource")->Find("properties")->ToJson(),
+           std::string(R"({"flow":"sink","currency":"gold","amount":9.99})"));
+  CHECK_EQ(Find(msgs, "progression")->Find("properties")->ToJson(),
+           std::string(R"({"status":"complete","duration_sec":9.99})"));
 }
 
 TEST(milestone_reached_sends_milestone_name_not_name) {
@@ -651,6 +686,33 @@ TEST(flush_sends_more_than_one_batch) {
   std::size_t posts = 0;
   for (const auto& q : r.http.requests) posts += q.method == "POST";
   CHECK_EQ(posts, std::size_t(4));  // 20 per batch
+}
+
+TEST(events_stay_in_memory_until_the_disk_save_threshold_is_reached) {
+  Rig r;
+  Config c = r.Make(ConsentLevel::kAnonymous);
+  c.events_before_disk_save = 5;
+  CHECK_TRUE(r.client.Init(c).ok);  // session_start, game_launch and first_launch are waiting
+  r.client.Tick();
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(0));
+  r.client.Track("a");
+  r.client.Track("b");
+  r.client.Tick();
+  CHECK_EQ(r.client.QueuedOnDisk(), std::size_t(5));
+  CHECK_TRUE(r.http.requests.empty());  // saving to disk is not sending
+}
+
+TEST(a_request_carries_at_most_20_events_whatever_the_disk_save_threshold_is) {
+  for (const int threshold : {1, 20, 50}) {
+    Rig r;
+    Config c = r.Make(ConsentLevel::kAnonymous);
+    c.events_before_disk_save = threshold;
+    CHECK_TRUE(r.client.Init(c).ok);
+    for (int i = 0; i < 27; ++i) r.client.Track("e" + std::to_string(i));
+    r.clock.AdvanceSeconds(5);
+    for (int i = 0; i < 4; ++i) r.client.Tick();
+    CHECK_EQ(BatchSizes(r.http), std::string("20,10"));
+  }
 }
 
 TEST(overlapping_flush_calls_share_one_send_and_all_get_called_back) {

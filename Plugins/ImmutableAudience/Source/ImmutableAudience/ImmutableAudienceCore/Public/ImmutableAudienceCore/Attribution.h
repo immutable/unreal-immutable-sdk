@@ -1,11 +1,8 @@
 #pragma once
 
-// Mobile attribution, with the same wire contract as the Unity SDK so the pipeline reads both alike.
-// The platform layer supplies raw values through IAttributionProvider; every consent rule lives here,
-// where it is tested without a device:
-//   - att_status and skan_registered: Anonymous and Full.
-//   - idfa, gaid, install_referrer_received: Full only, and idfa only while ATT is "authorized".
-//   - below Full the provider is never asked for an advertising ID.
+// Mobile attribution. The platform layer supplies raw values through IAttributionProvider; every consent rule lives
+// here, tested without a device: att_status and skan_registered at Anonymous and Full, idfa, gaid and
+// install_referrer_received at Full only (idfa only while ATT is "authorized"). Below Full the provider is never asked.
 #include <optional>
 #include <string>
 

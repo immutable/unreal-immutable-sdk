@@ -32,8 +32,6 @@ class Value {
 
   // Sets an object member, replacing an existing one with the same key. No-op on non-objects.
   Value& Set(const std::string& key, Value value);
-  // Removes an object member if present.
-  void Erase(const std::string& key);
   // Appends to an array. No-op on non-arrays.
   Value& Push(Value value);
 
@@ -54,8 +52,8 @@ class Value {
   const Array* AsArray() const { return std::get_if<Array>(&v_); }
   const Object* AsObject() const { return std::get_if<Object>(&v_); }
 
-  // Copy of an object with top-level string members truncated (nested values untouched,
-  // as in the Unity SDK). Non-objects are returned unchanged.
+  // Copy of an object with top-level string members truncated (nested values are untouched). Non-objects are
+  // returned unchanged.
   Value WithTruncatedStrings(std::size_t max_chars) const;
 
   // Compact JSON (no whitespace), strings escaped per RFC 8259, UTF-8 passed through.
@@ -69,7 +67,6 @@ class Value {
 };
 
 // Truncates to at most max_chars Unicode code points, never splitting a UTF-8 sequence.
-// NOTE: Unity truncates UTF-16 units; the two differ only for astral characters.
 std::string Truncate(const std::string& s, std::size_t max_chars);
 
 }  // namespace imtbl::audience
