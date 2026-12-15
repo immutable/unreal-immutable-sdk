@@ -5,23 +5,26 @@
 #                                                to the output of the audience run before it
 #   unreal-ci.sh <UE_ROOT> layouts                (Linux only) builds host projects from the release zip and from a clone of
 #                                                 this repository (expects dist/ImmutableAudience-*.zip)
+#   unreal-ci.sh <UE_ROOT> zip [Linux|Mac]       unzips dist/ImmutableAudience-*.zip into a fresh host project (UE_CI_HOST is cpp
+#                                                or blueprint), builds its editor and runs the plugin's in-engine tests
 #   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
 # does, and BuildPlugin stumbles on plugins that depend on other plugins.
 # Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check),
 # UE_CI_PIN (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (Mac
-# limits), UE_CI_DEVELOPER_DIR (the Xcode to build with).
+# limits), UE_CI_DEVELOPER_DIR (the Xcode to build with), UE_CI_HOST (zip mode).
 set -euo pipefail
 
-UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|check|cleanup> [Linux|Mac]}
-MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|check|cleanup> [Linux|Mac]}
+UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|zip|check|cleanup> [Linux|Mac]}
+MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|layouts|zip|check|cleanup> [Linux|Mac]}
 PLATFORM=${3:-$(uname -s)}
 [[ $PLATFORM != Darwin ]] || PLATFORM=Mac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${UE_CI_OUT:-$REPO/ue-ci-out}
 SAMPLE=$REPO/Samples/ImmutableSample
 APP=$REPO/Samples/AudienceSample
+BLUEPRINT=$REPO/Samples/ImmutableBlueprintSample
 
 # Fewer than this many tests means the plugin did not load or a test file dropped out of the build.
 MIN_TESTS=7
@@ -160,9 +163,36 @@ run() {
   fi
 }
 
-# build <project dir> <target> <configuration> <log name>
+# build <project dir> <target> <configuration> <log name> [project name]
 build() {
-  run "$BUILD_SECS" "$OUT/$4.log" "$BUILD" "$2" "$PLATFORM" "$3" -Project="$1/ImmutableSample.uproject" -WaitMutex -NoUBA
+  run "$BUILD_SECS" "$OUT/$4.log" "$BUILD" "$2" "$PLATFORM" "$3" -Project="$1/${5:-ImmutableSample}.uproject" -WaitMutex -NoUBA
+}
+
+# run_tests <.uproject>: the editor's exit code is not a reliable pass or fail, so check_report decides.
+run_tests() {
+  echo "::group::Automation tests"
+  run "$TEST_SECS" "$OUT/automation.log" "$EDITOR" "$1" \
+    -ExecCmds="Automation RunTests Immutable.Audience; Quit" \
+    -unattended -nullrhi -nosplash -NoSound -stdout -FullStdOutLogOutput \
+    -ReportExportPath="$OUT/report" || true
+  cp -R "$(dirname "$1")/Saved/Logs" "$OUT/engine-logs" 2>/dev/null || true
+  echo "::endgroup::"
+  check_report
+}
+
+# Every listed test must have passed (5.8 reports them as "succeeded with warnings" because of an engine log line), and
+# fewer than MIN_TESTS means the plugin did not load, a test file dropped out of the build, or the filter matched nothing.
+check_report() {
+  python3 - "$OUT/report/index.json" "$MIN_TESTS" <<'PY' | tee -a "$OUT/results.txt"
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8-sig"))
+minimum = int(sys.argv[2])
+ok = r.get("succeeded", 0) + r.get("succeededWithWarnings", 0)
+bad, not_run, total = r.get("failed", 0), r.get("notRun", 0), len(r.get("tests", []))
+print(f"RESULT Automation: {ok} passed, {bad} failed, {not_run} not run, {total} reported")
+if bad or not_run or ok != total or total < minimum:
+    sys.exit(f"Automation tests failed, did not all run, or fewer than the {minimum} expected ran")
+PY
 }
 
 # The checkout's build output from an earlier job must not reach this one. Desktop machines keep their workspace.
@@ -192,27 +222,7 @@ audience() {
   build "$SAMPLE" ImmutableSample Shipping shipping
   echo "::endgroup::"
 
-  echo "::group::Automation tests"
-  run "$TEST_SECS" "$OUT/automation.log" "$EDITOR" "$SAMPLE/ImmutableSample.uproject" \
-    -ExecCmds="Automation RunTests Immutable.Audience; Quit" \
-    -unattended -nullrhi -nosplash -NoSound -stdout -FullStdOutLogOutput \
-    -ReportExportPath="$OUT/report" || true
-  cp -R "$SAMPLE/Saved/Logs" "$OUT/engine-logs" 2>/dev/null || true
-  echo "::endgroup::"
-
-  # The editor's exit code is not a reliable pass or fail, so read the report. Every listed test must have passed (5.8
-  # reports them as "succeeded with warnings" because of an engine log line), and fewer than MIN_TESTS means the plugin
-  # did not load, a test file dropped out of the build, or the filter matched nothing.
-  python3 - "$OUT/report/index.json" "$MIN_TESTS" <<'PY' | tee -a "$OUT/results.txt"
-import json, sys
-r = json.load(open(sys.argv[1], encoding="utf-8-sig"))
-minimum = int(sys.argv[2])
-ok = r.get("succeeded", 0) + r.get("succeededWithWarnings", 0)
-bad, not_run, total = r.get("failed", 0), r.get("notRun", 0), len(r.get("tests", []))
-print(f"RESULT Automation: {ok} passed, {bad} failed, {not_run} not run, {total} reported")
-if bad or not_run or ok != total or total < minimum:
-    sys.exit(f"Automation tests failed, did not all run, or fewer than the {minimum} expected ran")
-PY
+  run_tests "$SAMPLE/ImmutableSample.uproject"
 }
 
 # Prints what the job depends on and fails, naming each problem, when the machine is not ready.
@@ -295,9 +305,19 @@ copy_repo_into() {
     tar -C "$1" -xf -
 }
 
+# The one release zip in dist/.
+release_zip() {
+  local zips=("$REPO"/dist/ImmutableAudience-*.zip)
+  if (( ${#zips[@]} != 1 )) || [[ ! -f ${zips[0]} ]]; then
+    echo "expected one dist/ImmutableAudience-*.zip, found: ${zips[*]}" >&2
+    return 1
+  fi
+  echo "${zips[0]}"
+}
+
 unzip_audience_into() {
   local zip
-  zip=$(ls "$REPO"/dist/ImmutableAudience-*.zip)
+  zip=$(release_zip)
   python3 -m zipfile -e "$zip" "$1"
   [[ -f $1/ImmutableAudience/ImmutableAudience.uplugin ]] || { echo "the zip did not unpack to ImmutableAudience/"; return 1; }
 }
@@ -330,6 +350,60 @@ layouts() {
   fi
   echo "::endgroup::"
   return "$failed"
+}
+
+# zip_facts <zip>: fails unless the zip has one top folder, ImmutableAudience/, holding the .uplugin. Prints the file
+# count and the start of the SHA-256.
+zip_facts() {
+  python3 - "$1" <<'PY'
+import hashlib, sys, zipfile
+names = [n for n in zipfile.ZipFile(sys.argv[1]).namelist() if not n.endswith("/")]
+tops = sorted({n.split("/")[0] for n in names})
+if tops != ["ImmutableAudience"]:
+    sys.exit(f"the zip must have one top folder, ImmutableAudience/, not {tops}")
+if "ImmutableAudience/ImmutableAudience.uplugin" not in names:
+    sys.exit("ImmutableAudience/ImmutableAudience.uplugin is missing from the zip")
+print(len(names), hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest()[:16])
+PY
+}
+
+# zip: the release zip in dist/ goes into a fresh host project, as a studio unzips it into Plugins/, and that project's
+# editor is built and tested. cpp is Samples/ImmutableSample. blueprint is Samples/ImmutableBlueprintSample, which has no
+# Source folder: UnrealBuildTool sees the enabled code plugin and writes a temporary ImmutableBlueprintSampleEditor target.
+# The engine's own UnrealEditor target is not used: it also tried to build an engine plugin module (CaptureDataUtils) that
+# the Launcher install ships no binary for, and failed to link it inside the engine folder.
+zip_test() {
+  local kind=${UE_CI_HOST:-} src project target zip facts count
+  case $kind in
+    cpp) src=$SAMPLE project=ImmutableSample target=ImmutableSampleEditor ;;
+    blueprint) src=$BLUEPRINT project=ImmutableBlueprintSample target=ImmutableBlueprintSampleEditor ;;
+    *) echo "UE_CI_HOST must be cpp or blueprint, not '$kind'" >&2; return 2 ;;
+  esac
+  if [[ $PLATFORM == Mac ]]; then
+    trap stop_watched EXIT
+    trap 'exit 143' INT TERM
+    sweep
+  fi
+
+  zip=$(release_zip)
+  facts=$(zip_facts "$zip")
+  HOST=$OUT/hosts/$kind
+  mkdir -p "$HOST"
+  tar -C "$src" --exclude=./Plugins --exclude=./Binaries --exclude=./Intermediate --exclude=./Saved \
+    --exclude=./DerivedDataCache -cf - . | tar -C "$HOST" -xf -
+  mkdir -p "$HOST/Plugins"
+  unzip_audience_into "$HOST/Plugins"
+  count=$(find "$HOST/Plugins/ImmutableAudience" -type f | wc -l | tr -d ' ')
+  [[ $count == "${facts%% *}" ]] || { echo "::error::the zip lists ${facts%% *} files but $count were unpacked"; return 1; }
+  result "zip: $(basename "$zip"), $count files in Plugins/ImmutableAudience, sha256 ${facts#* }"
+
+  echo "::group::Build $target ($kind host)"
+  build "$HOST" "$target" Development "$kind-editor" "$project"
+  echo "::endgroup::"
+  built "$HOST/Plugins" ImmutableAudience || { echo "::error::the editor build made no ImmutableAudience library"; return 1; }
+  result "$kind host: editor built with the plugin from the zip"
+
+  run_tests "$HOST/$project.uproject"
 }
 
 # sample: Samples/AudienceSample, the game that has a button for every Audience call. Compile only: nothing runs it here.
@@ -365,6 +439,7 @@ case "$MODE" in
   layouts)
     [[ $PLATFORM == Linux ]] || { echo "layouts runs on Linux only" >&2; exit 2; }
     layouts ;;
+  zip) zip_test ;;
   sample) sample ;;
   check) check ;;
   cleanup) sweep ;;

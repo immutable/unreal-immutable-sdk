@@ -1,0 +1,9 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.5",
+	"Category": "",
+	"Description": "Blueprint-only host project for testing the Immutable Audience plugin. It has no Source folder. Not a game.",
+	"Plugins": [
+		{ "Name": "ImmutableAudience", "Enabled": true }
+	]
+}

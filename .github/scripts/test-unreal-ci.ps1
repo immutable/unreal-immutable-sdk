@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
 # Checks for unreal-ci.ps1 that need no engine and no Windows, so a hosted runner can run them.
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Output goes to the Actions log')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPositionalParameters', '', Justification = 'Join-Path with several segments')]
 param()
 
 Set-StrictMode -Version Latest
@@ -67,6 +68,127 @@ try {
         try { Stop-EngineEditors; $returned = $true } catch { Write-Host $_.Exception.Message } finally { $env:GITHUB_ACTIONS = $previous }
         Assert-That 'off Windows the stop function returns before it reads any process' $returned
     }
+
+    # Test-AudienceZip: a zip built entry by entry, with the layouts a release could get wrong.
+    function Build-TestZip([string]$Name, [string[]]$Entries) {
+        $path = Join-Path $root $Name
+        $archive = [IO.Compression.ZipFile]::Open($path, 'Create')
+        try {
+            foreach ($entry in $Entries) {
+                $stream = $archive.CreateEntry($entry).Open()
+                $stream.Dispose()
+            }
+        }
+        finally { $archive.Dispose() }
+        return $path
+    }
+    $good = Build-TestZip 'good.zip' @('ImmutableAudience/ImmutableAudience.uplugin', 'ImmutableAudience/LICENSE', 'ImmutableAudience/Source/A.cpp', 'ImmutableAudience/Source/')
+    Assert-That 'a zip with one ImmutableAudience folder passes and counts files, not folders' ((Test-AudienceZip $good) -eq 3)
+    $threw = { param($zip) try { $null = Test-AudienceZip $zip; $false } catch { $true } }
+    Assert-That 'a zip with the plugin one folder down is refused' (& $threw (Build-TestZip 'nested.zip' @('Plugins/ImmutableAudience/ImmutableAudience.uplugin')))
+    Assert-That 'a zip with a second top folder is refused' (& $threw (Build-TestZip 'two.zip' @('ImmutableAudience/ImmutableAudience.uplugin', 'Other/file.txt')))
+    Assert-That 'a zip with no .uplugin is refused' (& $threw (Build-TestZip 'nouplugin.zip' @('ImmutableAudience/LICENSE')))
+    Assert-That 'an empty zip is refused' (& $threw (Build-TestZip 'empty.zip' @()))
+
+    # Get-GameProblem and friends: sample game logs, stores and a secret.
+    $problems = { param($lines) @(Get-GameProblem $lines).Count }
+    $zen = 'LogHttp: Verbose: POST http://[::1]:8558//z$/$rpc -> 200 (sent 179 bytes, received 61 bytes, 0.001 seconds)'
+    Assert-That 'a clean log has no problem' ((& $problems @('LogInit: Display: Game Engine Initialized.', $zen)) -eq 0)
+    Assert-That 'a rejected key is refused' ((& $problems @('[2026.12.15-08.31.33:238][  5]LogImmutableAudience: Warning: Unauthorized (check the publishable key), will retry with 401: {}')) -eq 1)
+    Assert-That 'a network failure is refused' ((& $problems @('LogImmutableAudience: Warning: Request failed (offline, timeout or DNS)')) -eq 1)
+    Assert-That 'an Init refusal is refused' ((& $problems @('LogImmutableAudience: Warning: Init: publishable_key is required')) -eq 1)
+    Assert-That 'a missing key is refused' ((& $problems @('LogImmutableAudience: Log: Auto Init is on but no Publishable Key is set')) -eq 1)
+    Assert-That 'a crash is refused' ((& $problems @('LogWindows: Error: appError called: Assertion failed: Ptr != nullptr')) -eq 2)
+    Assert-That 'the message names the warning without its time stamp' ((@(Get-GameProblem @('[2026.12.15-08.31.33:238][  5]LogImmutableAudience: Warning: Unauthorized')) -join '') -eq 'the Audience SDK warned: LogImmutableAudience: Warning: Unauthorized')
+    Assert-That 'an empty log has no log problem' ((& $problems @()) -eq 0)
+    Assert-That 'only the dev API is an allowed base URL' ((Test-DevBaseUrl 'https://api.dev.immutable.com') -and
+        -not (Test-DevBaseUrl 'https://api.immutable.com') -and -not (Test-DevBaseUrl '') -and -not (Test-DevBaseUrl 'http://api.dev.immutable.com') -and
+        -not (Test-DevBaseUrl 'https://api.dev.immutable.com/') -and -not (Test-DevBaseUrl 'https://API.dev.immutable.com') -and -not (Test-DevBaseUrl 'https:'))
+    $store = { param($files, $queued) @(Get-GameStoreProblem $files $queued).Count }
+    Assert-That 'a store with both files and an empty queue has no problem' ((& $store @('identity', 'app_version') @()) -eq 0)
+    Assert-That 'other queued events do not matter' ((& $store @('identity', 'app_version') @('scene_loaded')) -eq 0)
+    Assert-That 'a missing identity file is refused' ((& $store @('app_version') @()) -eq 1)
+    Assert-That 'an empty store is refused' ((& $store @() @()) -eq 2)
+    Assert-That 'game_launch still queued is refused' ((& $store @('identity', 'app_version') @('game_launch')) -eq 1)
+    Assert-That 'both first events still queued are refused' ((& $store @('identity', 'app_version') @('session_start', 'game_launch')) -eq 2)
+    Assert-That 'an unreadable queue file is refused' ((& $store @('identity', 'app_version') @('unreadable c.json')) -eq 1)
+    Assert-That 'only a dev publishable key is accepted' ((Test-DevKey 'pk_imapik-test-abcdefgh1234') -and -not (Test-DevKey '') -and -not (Test-DevKey 'a') -and
+        -not (Test-DevKey 'pk_imapik-test-') -and -not (Test-DevKey 'pk_imapik-abcdefgh12345678') -and -not (Test-DevKey "pk_imapik-test-abcd`nefgh1234"))
+
+    $queue = Join-Path $root 'queue'
+    New-Item -ItemType Directory -Force -Path $queue | Out-Null
+    Set-Content -LiteralPath (Join-Path $queue 'a.json') -Value '{"type":"track","eventName":"game_launch"}'
+    Set-Content -LiteralPath (Join-Path $queue 'b.json') -Value '{"type":"identify"}'
+    Assert-That 'queued event names are read and other messages skipped' ((@(Get-QueuedEventName $queue) -join ',') -eq 'game_launch')
+    Set-Content -LiteralPath (Join-Path $queue 'c.json') -Value 'not json'
+    Set-Content -LiteralPath (Join-Path $queue 'd.json') -Value ''
+    $names = @(Get-QueuedEventName $queue)
+    Assert-That 'a queue file that cannot be parsed is listed as unreadable' (($names -contains 'unreadable c.json') -and ($names -contains 'unreadable d.json') -and ($names -contains 'game_launch'))
+    Assert-That 'a missing queue folder gives nothing' (@(Get-QueuedEventName (Join-Path $root 'no-queue')).Count -eq 0)
+
+    # Get-RequestUrl reads the URL the engine logs for a request. An unquoted ini value was once cut at // so the SDK sent to "http:".
+    $cut = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222300: Verb='POST' URL='http:/v1/audience/messages'"
+    $dev = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222301: Verb='POST' URL='https://api.dev.immutable.com/v1/audience/messages'"
+    $cache = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222302: Verb='POST' URL='http://[::1]:8558/health/ready'"
+    Assert-That 'the cut URL is read as it was logged' ((Get-RequestUrl @($cache, $cut) '/v1/audience/') -eq 'http:/v1/audience/messages')
+    Assert-That 'the dev URL is read, skipping the cache server request' ((Get-RequestUrl @($cache, $dev) '/v1/audience/') -eq 'https://api.dev.immutable.com/v1/audience/messages')
+    Assert-That 'no Audience request gives nothing' ($null -eq (Get-RequestUrl @($cache, 'other') '/v1/audience/'))
+
+    $Out = Join-Path $root 'secret-out'
+    New-Item -ItemType Directory -Force -Path (Join-Path $Out 'hosts' 'cpp' 'Saved'), (Join-Path $Out 'hosts' 'cpp' 'Plugins'), (Join-Path $Out 'report') | Out-Null
+    Set-Content -LiteralPath (Join-Path $Out 'game.log') -Value 'a clean log'
+    Set-Content -LiteralPath (Join-Path $Out 'hosts' 'cpp' 'Plugins' 'big.bin') -Value 'pk-secret-value in a binary the scan never reads'
+    Assert-That 'a tree without the key hides nothing' (@(Hide-Secret 'pk-secret-value' 'cpp').Count -eq 0)
+    $clean = $true
+    try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $clean = $false }
+    Assert-That 'a tree without the key passes the secret scan' $clean
+    Set-Content -LiteralPath (Join-Path $Out 'results.txt') -Value 'RESULT x pk-secret-value y'
+    Set-Content -LiteralPath (Join-Path $Out 'hosts' 'cpp' 'Saved' 'copy.log') -Value "Adding header 'key: pk-secret-value'"
+    Set-Content -LiteralPath (Join-Path $Out 'report' 'index.json') -Value '{}'
+    $before = [IO.File]::ReadAllBytes((Join-Path $Out 'report' 'index.json')).Length
+    $caught = $false
+    try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $caught = $true }
+    Assert-That 'a tree holding the key fails the secret scan' $caught
+    $hidden = @(Hide-Secret 'pk-secret-value' 'cpp')
+    Assert-That 'the key is hidden in the results and the host Saved folder' ($hidden.Count -eq 2)
+    Assert-That 'the hidden files keep their other text' ((Get-Content (Join-Path $Out 'results.txt')) -eq 'RESULT x *** y')
+    $clean = $true
+    try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $clean = $false }
+    Assert-That 'after hiding, the scan passes' $clean
+    Assert-That 'a file without the key is not rewritten' ([IO.File]::ReadAllBytes((Join-Path $Out 'report' 'index.json')).Length -eq $before)
+    # A process that still holds a log open for writing (the Zen cache server inherits the redirected handles) must not block
+    # the scan or the rewrite. A file nobody can read fails clearly instead of being skipped.
+    Set-Content -LiteralPath (Join-Path $Out 'held.log') -Value 'x pk-secret-value y'
+    $holder = [IO.File]::Open((Join-Path $Out 'held.log'), [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    try {
+        $caught = $false
+        try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $caught = $true }
+        Assert-That 'a log held open for writing is still scanned' $caught
+        Assert-That 'a log held open for writing is still hidden' ((@(Hide-Secret 'pk-secret-value' 'cpp') -join ',') -eq 'held.log')
+    }
+    finally { $holder.Dispose() }
+    $locked = [IO.File]::Open((Join-Path $Out 'held.log'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    Set-Variable -Name LockSecs -Value 1  # read by Open-Shared
+    try {
+        $message = ''
+        try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $message = $_.Exception.Message }
+        Assert-That 'a log nobody can read fails the scan and names the file' ($message -like '*held.log is still locked*')
+    }
+    finally { $locked.Dispose(); Set-Variable -Name LockSecs -Value 10 }
+    foreach ($name in 'a.log', 'stuck.log', 'z.log') { Set-Content -LiteralPath (Join-Path $Out $name) -Value 'key pk-secret-value' }
+    $stuck = [IO.File]::Open((Join-Path $Out 'stuck.log'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    Set-Variable -Name LockSecs -Value 1
+    try {
+        $threw = $false
+        try { $null = Hide-Secret 'pk-secret-value' 'cpp' } catch { $threw = $true }
+        Assert-That 'a log that cannot be read does not stop the hiding of the others' (-not $threw)
+        Assert-That 'the logs around it are hidden' (-not ((Get-Content (Join-Path $Out 'a.log')) -like '*pk-secret-value*') -and -not ((Get-Content (Join-Path $Out 'z.log')) -like '*pk-secret-value*'))
+    }
+    finally { $stuck.Dispose(); Set-Variable -Name LockSecs -Value 10 }
+    $stillThere = $false
+    try { Assert-NoSecret 'pk-secret-value' 'cpp' } catch { $stillThere = $true }
+    Assert-That 'a log that could not be hidden is deleted or fails the scan' ((-not (Test-Path (Join-Path $Out 'stuck.log'))) -or $stillThere)
+    Assert-That 'the host binaries are outside the scan' ((Get-Content (Join-Path $Out 'hosts' 'cpp' 'Plugins' 'big.bin')) -like '*pk-secret-value*')
 
     # A one-line tripwire: it does not see aliases or a result held in a variable, so the samples keep it honest.
     $pattern = '(?m)^[^#\n]*\(\s*Get-ChildItem[^\n]*\)\s*\.\w'
