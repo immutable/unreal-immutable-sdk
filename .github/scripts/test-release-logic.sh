@@ -122,6 +122,26 @@ expect "a file moved out of v1 into Audience counts as both" "audience-chore" "$
 for pair in feat/a:feature fix/a:fix perf/a:performance docs/a:docs chore/a:chore refactor/a:chore main:chore; do
   expect "branch ${pair%%:*} gives audience-${pair##*:}" "audience-${pair##*:} audience-only" "$(labels "${pair%%:*}" Plugins/ImmutableAudience/A.h)"
 done
+titled() { local branch=$1 title=$2; shift 2; printf '%s\n' "$@" | "$logic" audience-labels "$branch" "$title" | tr '\n' ' ' | sed 's/ $//'; }
+audience_file=Plugins/ImmutableAudience/A.h
+expect "a fix title on a feat branch is a fix" "audience-fix audience-only" "$(titled feat/x 'fix: stop the crash' $audience_file)"
+expect "a ticket id before the prefix is skipped" "audience-fix audience-only" "$(titled feat/x 'RUNE-123: fix: stop the crash' $audience_file)"
+expect "several ticket ids before the prefix are skipped" "audience-performance audience-only" "$(titled feat/x 'RUNE-1, RUNE-2: perf(core): faster flush' $audience_file)"
+expect "a breaking prefix still counts" "audience-feature audience-only" "$(titled fix/x 'feat!: new call' $audience_file)"
+expect "a docs title is docs" "audience-docs audience-only" "$(titled feat/x 'docs: explain consent' $audience_file)"
+for prefix in ci build test refactor style; do
+  expect "a $prefix title is left out of the notes" "ignore audience-only" "$(titled feat/x "RUNE-9: $prefix: tidy" $audience_file)"
+done
+expect "a ci title that also changes a v1 file stays in Passport notes" "audience-chore" "$(titled feat/x 'ci: tidy' $audience_file Source/Immutable/B.cpp)"
+expect "a breaking ci or refactor title is never ignored" "audience-chore audience-only" "$(titled feat/x 'refactor(api)!: rename SetConsent' $audience_file)"
+expect "a scope and a breaking mark still count" "audience-feature audience-only" "$(titled fix/x 'feat(core)!: new call' $audience_file)"
+expect "an uppercase prefix follows the branch" "audience-fix audience-only" "$(titled fix/x 'Fix: x' $audience_file)"
+expect "a prefix with no space after the colon follows the branch" "audience-fix audience-only" "$(titled fix/x 'fix:x' $audience_file)"
+expect_fail "audience-labels takes at most a branch and a title" "$logic" audience-labels feat/x a b
+expect "a title without a prefix follows the branch" "audience-feature audience-only" "$(titled feat/x 'RUNE-578: Make it safer' $audience_file)"
+expect "an unknown prefix follows the branch" "audience-fix audience-only" "$(titled fix/x 'wip: later' $audience_file)"
+expect "a prefix in the middle of a title is not a prefix" "audience-feature audience-only" "$(titled feat/x 'Make it safer, fix: later' $audience_file)"
+expect "a title changes nothing when no Audience file changed" "" "$(titled feat/x 'fix: x' Source/Immutable/B.cpp)"
 expect "real list: the new plugin pull request (Audience and the shared plugin)" "audience-feature audience-only" "$("$logic" audience-labels feat/unreal-audience-plugin <"$fixtures/new-plugin.paths" | tr '\n' ' ' | sed 's/ $//')"
 expect "real list: Audience with CI, samples and tests" "audience-feature audience-only" "$("$logic" audience-labels feat/audience-fold-ci-release <"$fixtures/audience-ci-tests-samples.paths" | tr '\n' ' ' | sed 's/ $//')"
 expect "real list: the release workflows pull request touches no Audience file" "" "$("$logic" audience-labels feat/release-per-plugin <"$fixtures/release-workflows.paths")"
@@ -231,6 +251,14 @@ body=$(printf '## Features\nAdd the thing\n' | "$logic" notes 0.2.0)
 tick='`'
 expect "notes start with the install line" "Install from the attached ${tick}ImmutableAudience-0.2.0.zip${tick}, not from Source code (zip). Steps are in the plugin README." "$(head -n 1 <<<"$body")"
 expect "notes keep the changelog" "Add the thing" "$(grep -F "Add the" <<<"$body")"
+cased=$(printf '## Features\n\n- add the thing (#1)\n- Already capital (#2)\n- 3D fix (#3)\n- %scode%s first (#4)\n-no space (#5)\n\n## fixes\n\n- stop x: y (#6)\n' "$tick" "$tick" | "$logic" notes 0.2.0 | tail -n +3)
+expect "a lower case bullet starts with a capital, and its suffix is kept" "- Add the thing (#1)" "$(grep -F 'the thing' <<<"$cased")"
+expect "a bullet that starts with a capital is unchanged" "- Already capital (#2)" "$(grep -F 'Already' <<<"$cased")"
+expect "a bullet that starts with a digit is unchanged" "- 3D fix (#3)" "$(grep -F '3D' <<<"$cased")"
+expect "a bullet that starts with a backtick is unchanged" "- ${tick}code${tick} first (#4)" "$(grep -F 'first' <<<"$cased")"
+expect "a line with no bullet space is unchanged" "-no space (#5)" "$(grep -F 'no space' <<<"$cased")"
+expect "headings are unchanged, lower case or not" "## Features ## fixes" "$(grep '^#' <<<"$cased" | tr '\n' ' ' | sed 's/ $//')"
+expect "only the first letter of a bullet changes" "- Stop x: y (#6)" "$(grep -F 'Stop' <<<"$cased")"
 expect "an empty changelog says so" "No pull requests with an audience-* label in this range." "$("$logic" notes 0.2.0 </dev/null | tail -n 1)"
 
 echo "workflow wiring"
@@ -254,6 +282,7 @@ for file_line in "$passport_ignore" "$audience_ignore"; do
   [[ $file_line == *'"audience-release"'* ]] || missing="$missing audience-release(ignore_labels)"
 done
 expect "v1 notes skip audience-only and the version pull request, Audience notes group every kind and skip only the version pull request" "" "${missing# }"
+expect "the labeler passes the title, and Audience notes skip the ignore label it can add" "1 yes" "$(grep -cF "audience-labels \"\$BRANCH\" \"\$TITLE\"" "$workflows/label-pr.yml") $([[ $audience_ignore == *'"ignore"'* ]] && echo yes || echo no)"
 expect "the labeler gets its labels from release-logic.sh" 1 "$(grep -c 'release-logic.sh audience-labels' "$workflows/label-pr.yml")"
 expect "Update SDK version stops an Audience version that was never released from being bumped" 1 "$(grep -cF "release-logic.sh has-tag audience \"audience/v\$CURRENT\"" "$workflows/update-version.yml")"
 expect "Update SDK version checks the team for both packages" 2 "$(grep -c 'check_team_membership.sh' "$workflows/update-version.yml")"

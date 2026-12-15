@@ -31,9 +31,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
-          labels=$(printf '%s\n' "$files" | .github/scripts/release-logic.sh audience-labels "$BRANCH")
+          labels=$(printf '%s\n' "$files" | .github/scripts/release-logic.sh audience-labels "$BRANCH" "$TITLE")
           if [[ -z $labels ]]; then
             echo "No Audience files, nothing to add."
             exit 0

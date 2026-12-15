@@ -19,7 +19,7 @@ Audience is one plugin in one folder. Install it from the release ZIP:
 4. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
 
 The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain
-(Visual Studio on Windows, Xcode on Mac), even for a Blueprint project. The first Audience release is not published yet.
+(Visual Studio on Windows, Xcode on Mac), even for a Blueprint project.
 
 ### Cloning is not supported
 

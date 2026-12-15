@@ -101,6 +101,7 @@ jobs:
           from=$(git tag --list | .github/scripts/release-logic.sh range-start audience "$tag")
           { echo "tag=$tag"; echo "from=$from"; echo "target=$TARGET"; } >> "$GITHUB_OUTPUT"
           echo "Tag $tag is free. It will point at $TARGET. Notes start after: $from"
+      # Transformers rewrite every text field of a pull request, so each pattern starts with ^.
       - id: changelog
         uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6 # v6.6.0
         env:
@@ -113,6 +114,10 @@ jobs:
             {
               "pr_template": "- #{{TITLE}} (##{{NUMBER}})",
               "ignore_labels": ["ignore", "audience-release"],
+              "transformers": [
+                { "pattern": "^[A-Z]+-\\d+(?:,\\s*[A-Z]+-\\d+)*:\\s+", "target": "" },
+                { "pattern": "^(?:feat|fix|perf|docs|chore|ci|build|test|refactor|style)(?:\\([^)]*\\))?!?:\\s+", "target": "" }
+              ],
               "categories": [
                 { "title": "## Features", "labels": ["audience-feature"] },
                 { "title": "## Fixes", "labels": ["audience-fix"] },
