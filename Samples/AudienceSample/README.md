@@ -6,7 +6,7 @@ It is C++ only: no `.uasset` or `.umap` files. A C++ game instance builds the sc
 
 `Samples/ImmutableSample` is a different project. It stays the empty host that CI uses for the plugin build, the in-engine tests and the install-layout checks.
 
-> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux, Mac and Windows with UE 5.5 and 5.8 (Mac and Windows 5.8 only on the weekly and manual runs). No automated test has run it yet.
+> **Status:** CI compiles this project (the editor and the Shipping game targets) on Linux, Mac and Windows with UE 5.5 and 5.8 (Mac and Windows 5.8 only on the weekly and manual runs). On Mac and Windows with UE 5.5 it also runs the game once without a window (see "Run it without a window").
 
 ## Open it
 
@@ -43,6 +43,23 @@ UnrealEditor AudienceSample.uproject -game -windowed -ResX=1400 -ResY=900 -Audie
 ```
 
 Use `UnrealEditor.exe` on Windows and the `UnrealEditor` inside the `.app` bundle on Mac. The Development Editor target must be built first.
+
+## Run it without a window
+
+`-AudienceE2E` skips the panel and runs a fixed sequence: Init, consent, every Track call, Identify, Alias, Flush, Shutdown. It runs once through the C++ calls and once through Blueprint reflection (the same path a Blueprint node takes). It prints one line per step, then a summary, and ends with exit code 0 only if every step passed.
+
+```text
+AUDIENCE_E2E step=cpp.track_purchase result=pass detail=
+AUDIENCE_E2E step=cpp.flush result=pass detail=every queued event was sent
+AUDIENCE_E2E summary result=pass steps=33 failed=0
+```
+
+It needs a test key (`pk_imapik-test-...`) in `AUDIENCE_TEST_PUBLISHABLE_KEY` and refuses to start with anything else or with test mode off. It also needs `-AudienceBaseUrl=https://api.dev.immutable.com` and will not start with any other address, because the SDK's default is production and a test key belongs to dev. The CI scripts refuse any other base URL too. It sends real test events, so the flush needs network access. CI runs it as `.github/scripts/unreal-ci.sh <UE_ROOT> e2e` and `unreal-ci.ps1 -Mode e2e`, which add `-nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput` to the launch.
+
+```bash
+AUDIENCE_TEST_PUBLISHABLE_KEY=pk_imapik-test-yourkey UnrealEditor-Cmd AudienceSample.uproject -game -AudienceE2E \
+  -AudienceBaseUrl=https://api.dev.immutable.com -nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput
+```
 
 ## Set the key, URL and test mode without editing code
 

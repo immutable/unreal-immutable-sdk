@@ -197,6 +197,79 @@ try {
     Assert-That 'the lint passes the helper form' (-not ('Get-ChildItem -LiteralPath $p | ForEach-Object { $_.Name }' -match $pattern))
     $source = Get-Content -LiteralPath $script -Raw
     Assert-That 'no member access on a Get-ChildItem result' ($source -notmatch $pattern)
+
+    # Get-E2eResult: logs as the sample game prints them, with the engine's own prefix in front of each line.
+    $prefix = '[2026.12.15-01.02.03:456][  0]LogAudienceE2E: Display: AUDIENCE_E2E'
+    function Write-GameLog([string]$Name, [string[]]$Lines) {
+        $path = Join-Path $root $Name
+        Set-Content -LiteralPath $path -Value $Lines
+        return $path
+    }
+    $steps = @("$prefix step=config result=pass detail=baseUrl=https://api.dev.immutable.com testMode=true", "$prefix step=cpp.init result=pass detail=",
+        "$prefix step=cpp.flush result=pass detail=every queued event was sent", "$prefix step=bp.flush result=pass detail=every queued event was sent",
+        "$prefix step=bp.shutdown result=pass detail=")
+    $good = Write-GameLog 'good.log' (@('LogInit: Display: noise') + $steps + "$prefix summary result=pass steps=5 failed=0")
+    $found = Get-E2eResult $good
+    Assert-That 'a good log has no problems' (@($found.Problems).Count -eq 0)
+    Assert-That 'a good log gives one line per step, with the detail when there is one' (($found.Steps -join '|') -like 'e2e: config pass (baseUrl=https://api.dev.immutable.com testMode=true)|e2e: cpp.init pass|e2e: cpp.flush pass (every queued event was sent)*')
+    $bad = Write-GameLog 'bad.log' (@($steps[0], $steps[1]) + "$prefix step=cpp.flush result=fail detail=Unauthorized (check the publishable key)" + "$prefix summary result=fail steps=3 failed=1")
+    $found = Get-E2eResult $bad
+    Assert-That 'a failed step is named in the problems' (($found.Problems -join '|') -like '*failed steps: cpp.flush*')
+    Assert-That 'a summary that says fail is a problem' (($found.Problems -join '|') -like '*the summary says fail*')
+    Assert-That 'a failed step shows as FAIL with its detail' ($found.Steps -contains 'e2e: cpp.flush FAIL (Unauthorized (check the publishable key))')
+    $cut = Write-GameLog 'cut.log' $steps
+    Assert-That 'a log with no summary line is a problem' (((Get-E2eResult $cut).Problems -join '|') -like '*no AUDIENCE_E2E summary line*')
+    Assert-That 'a missing log is a problem, not an error' (@((Get-E2eResult (Join-Path $root 'missing.log')).Problems).Count -eq 1)
+    Assert-That 'a missing second file is ignored when the first holds the summary' (@((Get-E2eResult $good, (Join-Path $root 'missing.log')).Problems).Count -eq 0)
+    $short = Write-GameLog 'short.log' ($steps + "$prefix summary result=pass steps=9 failed=0")
+    Assert-That 'a summary that counts other steps than the log shows is a problem' (((Get-E2eResult $short).Problems -join '|') -like '*the summary counts 9 steps but the log shows 5*')
+    $only = Write-GameLog 'only.log' ("$prefix summary result=pass steps=0 failed=0")
+    Assert-That 'a summary with no step lines is a problem' (@((Get-E2eResult $only).Problems).Count -ge 1)
+    $noBp = Write-GameLog 'nobp.log' (@($steps[0], $steps[1], $steps[2]) + "$prefix summary result=pass steps=3 failed=0")
+    Assert-That 'a run that never reached the Blueprint pass is a problem' (((Get-E2eResult $noBp).Problems -join '|') -like '*did not pass or did not run: bp.flush, bp.shutdown*')
+
+    # Get-E2eVerdict: the exit code on top of the log.
+    $clean = Get-E2eResult $good
+    Assert-That 'exit 0 with a good log is no problem' (@(Get-E2eVerdict 0 $clean).Count -eq 0)
+    Assert-That 'exit 1 is a problem even with a good log' ((@(Get-E2eVerdict 1 $clean) -join '|') -like '*exited with status 1*')
+    Assert-That 'exit 124 says the time limit was hit' ((@(Get-E2eVerdict 124 $clean) -join '|') -like '*time limit*')
+    Assert-That 'exit 0 with a bad log keeps the log problems' (@(Get-E2eVerdict 0 (Get-E2eResult $bad)).Count -ge 2)
+
+    # Remove-KeyLeak: only a file that holds the whole key is deleted.
+    $key = 'pk_imapik-test-NOTAREALKEY'
+    $leakDir = Join-Path $root 'leak'
+    New-Item -ItemType Directory -Path (Join-Path $leakDir 'sub') | Out-Null
+    Set-Content -LiteralPath (Join-Path $leakDir 'clean.log') -Value 'nothing here'
+    Set-Content -LiteralPath (Join-Path $leakDir 'half.log') -Value 'pk_imapik-test-NOTAREAL'
+    Set-Content -LiteralPath (Join-Path $leakDir 'leaks.log') -Value "oops $key"
+    Set-Content -LiteralPath (Join-Path (Join-Path $leakDir 'sub') 'deep.log') -Value "deep $key"
+    $removed = @(Remove-KeyLeak $leakDir $key) | Sort-Object
+    Assert-That 'the files that held the key are named' (($removed -join ',') -eq 'deep.log,leaks.log')
+    Assert-That 'those files are deleted and the others kept' ((-not (Test-Path (Join-Path $leakDir 'leaks.log'))) -and (-not (Test-Path (Join-Path (Join-Path $leakDir 'sub') 'deep.log'))) -and
+        (Test-Path (Join-Path $leakDir 'clean.log')) -and (Test-Path (Join-Path $leakDir 'half.log')))
+
+    # A file another process still has open for writing (the game's redirected output) can be read, and is named.
+    $heldPath = Join-Path $leakDir 'held.log'
+    $held = [IO.File]::Open($heldPath, 'Create', 'Write', 'ReadWrite, Delete')
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes("held $key")
+        $held.Write($bytes, 0, $bytes.Length)
+        $held.Flush()
+        $removed = @(Remove-KeyLeak $leakDir $key)
+    }
+    finally { $held.Dispose() }
+    Assert-That 'a file held open for writing is read and named' (($removed -join ',') -eq 'held.log')
+
+    Set-Content -LiteralPath (Join-Path $leakDir 'again.log') -Value "x $key"
+    Assert-That 'a key with surrounding whitespace still matches' (@(Remove-KeyLeak $leakDir "  $key`r`n") -contains 'again.log')
+    Assert-That 'an empty key matches nothing' (@(Remove-KeyLeak $leakDir '  ').Count -eq 0 -and (Test-Path (Join-Path $leakDir 'clean.log')))
+    if (-not $IsWindows -and (id -u) -ne '0') {
+        $locked = Join-Path $leakDir 'locked.log'
+        Set-Content -LiteralPath $locked -Value 'unreadable'
+        chmod 000 $locked
+        $removed = @(Remove-KeyLeak $leakDir $key)
+        Assert-That 'a file that cannot be read counts as a leak and is removed' (($removed -contains 'locked.log') -and -not (Test-Path $locked))
+    }
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

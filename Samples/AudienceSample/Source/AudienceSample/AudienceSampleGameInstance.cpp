@@ -1,14 +1,23 @@
 #include "AudienceSampleGameInstance.h"
 
+#include "AudienceSampleE2E.h"
 #include "AudienceSamplePanel.h"
 
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 void UAudienceSampleGameInstance::Init()
 {
 	// Super first: it creates the subsystems, the Audience one included.
 	Super::Init();
 	Options = FAudienceSampleOptions::Load();
+	if (FParse::Param(FCommandLine::Get(), TEXT("AudienceE2E")))
+	{
+		E2E = NewObject<UAudienceSampleE2E>(this);
+		E2E->Start(*this, Options);
+		return;
+	}
 	// No world or player exists yet, so try again every tenth of a second until one does.
 	OpenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &UAudienceSampleGameInstance::TryOpenPanel), 0.1f);
 }
