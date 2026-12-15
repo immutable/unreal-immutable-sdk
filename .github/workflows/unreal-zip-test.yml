@@ -1,0 +1,252 @@
+---
+name: Unreal Audience zip test
+
+# Started by hand only, before a real Audience release (see .github/RELEASING.md). Unzips an Audience release zip into
+# fresh host projects (C++ and Blueprint-only), builds each editor on the self-hosted Windows and Mac runners and runs
+# the plugin's in-engine tests from the zip. Not a required check. run_game (on by default) also launches each built
+# Windows host as a game for 40 seconds with the test key from the repository secret AUDIENCE_TEST_PUBLISHABLE_KEY, which
+# sends a few automatic start events, flagged as test events, to the dev API.
+# Runners, labels, UE_*_ROOT_* variables and runner rules are those of unreal-desktop.yml, including that the Windows job
+# closes any UnrealEditor window of that engine install. The scripts and sample hosts come from the ref the run starts
+# from; only the zip can come from elsewhere.
+on:
+  workflow_dispatch:
+    inputs:
+      zip_source:
+        description: "Where the zip comes from: ref (built from this ref with package-audience.sh, as the release does), release (a published release asset) or dry-run (the audience-release artifact of an earlier dry run)"
+        type: choice
+        options: [ref, release, dry-run]
+        default: ref
+      release_tag:
+        description: "zip_source release: the tag, for example audience/v0.1.0"
+        type: string
+        required: false
+      dry_run_id:
+        description: "zip_source dry-run: the run id of an Audience release dry run (its artifact expires after 14 days)"
+        type: string
+        required: false
+      engine:
+        description: Engine version
+        type: choice
+        options: ["5.5", "5.8"]
+        default: "5.5"
+      platform:
+        description: Runner platform
+        type: choice
+        options: [windows, mac, both]
+        default: both
+      host:
+        description: Host project
+        type: choice
+        options: [cpp, blueprint, both]
+        default: both
+      run_game:
+        description: "On by default, Windows only: after the tests, run each built host (C++ and Blueprint-only) as a game for 40 seconds (-game -nullrhi) and fail unless the Audience SDK sends its first events to the dev API and they are accepted. Uses the repository secret AUDIENCE_TEST_PUBLISHABLE_KEY and sends a few automatic start events, flagged as test events, to api.dev.immutable.com. Untick to skip."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    name: Get the zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      windows: ${{ steps.cells.outputs.windows }}
+      mac: ${{ steps.cells.outputs.mac }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.zip_source }}
+          TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ inputs.dry_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          case $SOURCE in
+            ref)
+              detail="ref $GITHUB_REF_NAME ($GITHUB_SHA)"
+              .github/scripts/package-audience.sh dist ;;
+            release)
+              [[ $TAG =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || { echo "::error::release_tag is empty or not a tag name"; exit 1; }
+              detail="release $TAG"
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'ImmutableAudience-*.zip' --dir dist ;;
+            dry-run)
+              [[ $RUN_ID =~ ^[0-9]+$ ]] || { echo "::error::dry_run_id must be the numeric run id"; exit 1; }
+              # Any run can upload an artifact with this name, so only a finished manual run of the release workflow here counts.
+              IFS=$'\t' read -r wf_path event head_repo conclusion < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+                --jq '[.path, .event, .head_repository.full_name, .conclusion] | @tsv')
+              [[ $wf_path == .github/workflows/audience-release.yml* && $event == workflow_dispatch &&
+                $head_repo == "$GITHUB_REPOSITORY" && $conclusion == success ]] ||
+                { echo "::error::run $RUN_ID is not a successful manual Audience release run of this repository"; exit 1; }
+              detail="artifact of dry run $RUN_ID"
+              gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name audience-release --dir dist ;;
+            *)
+              echo "::error::unknown zip_source '$SOURCE'"; exit 1 ;;
+          esac
+          shopt -s nullglob
+          zips=(dist/ImmutableAudience-*.zip)
+          (( ${#zips[@]} == 1 )) || { echo "::error::expected one ImmutableAudience-*.zip in dist, found ${#zips[@]}"; exit 1; }
+          {
+            echo "### Zip under test"
+            echo
+            echo "- source: $detail"
+            echo "- file: $(basename "${zips[0]}")"
+            echo "- files: $(unzip -Z1 "${zips[0]}" | grep -vc '/$')"
+            echo "- sha256: $(sha256sum "${zips[0]}" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audience-zip
+          path: dist/ImmutableAudience-*.zip
+          retention-days: 7
+          if-no-files-found: error
+      - id: cells
+        env:
+          ENGINE: ${{ inputs.engine }}
+          PLATFORM: ${{ inputs.platform }}
+          HOST: ${{ inputs.host }}
+          UE_WIN_ROOT_5_5: ${{ vars.UE_WIN_ROOT_5_5 }}
+          UE_WIN_ROOT_5_8: ${{ vars.UE_WIN_ROOT_5_8 }}
+          UE_MAC_ROOT_5_5: ${{ vars.UE_MAC_ROOT_5_5 }}
+          UE_MAC_ROOT_5_8: ${{ vars.UE_MAC_ROOT_5_8 }}
+          UE_WIN_VERSION_5_5: ${{ vars.UE_WIN_VERSION_5_5 }}
+          UE_WIN_VERSION_5_8: ${{ vars.UE_WIN_VERSION_5_8 }}
+          UE_MAC_VERSION_5_5: ${{ vars.UE_MAC_VERSION_5_5 }}
+          UE_MAC_VERSION_5_8: ${{ vars.UE_MAC_VERSION_5_8 }}
+        run: |
+          set -euo pipefail
+          v=${ENGINE/./_}
+          hosts=$HOST
+          [[ $HOST != both ]] || hosts="cpp blueprint"
+          # cells <WIN|MAC>: one JSON object per host. A variable that is not set is an error, not a skipped cell.
+          cells() {
+            local root=UE_${1}_ROOT_$v pin=UE_${1}_VERSION_$v h
+            [[ -n ${!root:-} ]] || { echo "::error::the repository variable $root is not set" >&2; return 1; }
+            for h in $hosts; do
+              jq -cn --arg host "$h" --arg ue "$ENGINE" --arg root "${!root}" --arg pin "${!pin:-}" '{host: $host, ue: $ue, root: $root, pin: $pin}'
+            done | jq -cs '.'
+          }
+          win='[]'
+          mac='[]'
+          [[ $PLATFORM == mac ]] || win=$(cells WIN)
+          [[ $PLATFORM == windows ]] || mac=$(cells MAC)
+          {
+            echo "windows=$win"
+            echo "mac=$mac"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    name: Zip / Windows ${{ matrix.cell.ue }} / ${{ matrix.cell.host }}
+    needs: zip
+    if: needs.zip.outputs.windows != '[]'
+    runs-on: [self-hosted, Windows, unreal]
+    timeout-minutes: 60  # the script also limits each build to 30 minutes and the tests to 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.zip.outputs.windows) }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      UE_ROOT: ${{ matrix.cell.root }}
+      UE_CI_VERSION: ${{ matrix.cell.ue }}
+      UE_CI_PIN: ${{ matrix.cell.pin }}
+      UE_CI_HOST: ${{ matrix.cell.host }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audience-zip
+          path: dist
+      - name: Runner check
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode check
+      - name: Unzip, build and test
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode zip
+      - name: Run as a game
+        if: inputs.run_game
+        env:
+          UE_CI_AUDIENCE_KEY: ${{ secrets.AUDIENCE_TEST_PUBLISHABLE_KEY }}
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode game
+      - name: Summary
+        if: always()
+        run: |
+          $results = 'ue-ci-out/results.txt'
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Windows $($env:UE_CI_VERSION), $($env:UE_CI_HOST) host"
+          if (Test-Path -LiteralPath $results) { Get-Content -LiteralPath $results | ForEach-Object { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value ($_ -replace '^RESULT ', '- ') } }
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.ps1 -EngineRoot $env:UE_ROOT -Mode cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zip-test-windows-${{ matrix.cell.ue }}-${{ matrix.cell.host }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+            ue-ci-out/engine-logs
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+
+  mac:
+    name: Zip / Mac ${{ matrix.cell.ue }} / ${{ matrix.cell.host }}
+    needs: zip
+    if: needs.zip.outputs.mac != '[]'
+    runs-on: [self-hosted, macOS, unreal]
+    timeout-minutes: 60  # the script also limits each build to 30 minutes and the tests to 15
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.zip.outputs.mac) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      UE_ROOT: ${{ matrix.cell.root }}
+      UE_CI_VERSION: ${{ matrix.cell.ue }}
+      UE_CI_PIN: ${{ matrix.cell.pin }}
+      UE_CI_HOST: ${{ matrix.cell.host }}
+      UE_CI_DEVELOPER_DIR: ${{ vars.UE_MAC_DEVELOPER_DIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audience-zip
+          path: dist
+      - name: Runner check
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" check Mac
+      - name: Unzip, build and test
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" zip Mac
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Mac $UE_CI_VERSION, $UE_CI_HOST host"; echo; sed 's/^RESULT /- /' ue-ci-out/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" cleanup Mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zip-test-mac-${{ matrix.cell.ue }}-${{ matrix.cell.host }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/report
+            ue-ci-out/engine-logs
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true

@@ -17,6 +17,8 @@ Dry run: run "Audience release" on any branch with `dry_run` on (the default). I
 the job summary and writes no tag and no release. A label added after the merge starts nothing: run it on `main` with
 `dry_run` off before anything else merges.
 
+Before a real release, run "Unreal Audience zip test" by hand (Actions tab): it tests the zip on Windows and Mac.
+
 ## First Audience release (0.1.0)
 
 `VersionName` is 0.1.0 with no tag, so "Update SDK version" refuses `audience` until one exists. Run "Audience
