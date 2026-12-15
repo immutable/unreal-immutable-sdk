@@ -1,5 +1,5 @@
 // Shutdown and re-init, the user getters, the flush result, per-group limits, level events, button clicks and the
-// duplicate warning. Names and rules follow the Unity SDK.
+// duplicate warning.
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -469,7 +469,7 @@ TEST(limiter_sampling_is_decided_once_per_session_and_follows_the_rate) {
   CHECK_TRUE(AutocaptureLimiter(c).TryAdmit(AutocaptureGroup::kScenes, ConsentLevel::kFull, "any").allowed);
 }
 
-// Expected answers worked out from Unity's sampling hash (FNV-1a over the session id, then the group, then a
+// Expected answers for fixed session ids under the sampling hash (FNV-1a over the session id, then the group, then a
 // finaliser), so a change to the hash or the group order shows up here.
 TEST(sampling_gives_the_same_answers_as_unitys_hash_for_fixed_sessions) {
   AutocaptureConfig c;
@@ -691,7 +691,7 @@ TEST(level_events_after_shutdown_do_nothing_and_open_levels_are_forgotten) {
   r.client.OnSceneUnloaded(4);  // the earlier run's level
   CHECK_EQ(r.Count("scene_unloaded"), std::size_t(0));
   r.client.OnSceneLoaded("Next", false);
-  // "Ignored" was seen while the SDK was off, so it is the previous level, as in Unity.
+  // "Ignored" was seen while the SDK was off, so it is the previous level.
   CHECK_TRUE(Contains(r.Props("scene_loaded", 1), R"("previous_scene_name":"Ignored")"));
 }
 
