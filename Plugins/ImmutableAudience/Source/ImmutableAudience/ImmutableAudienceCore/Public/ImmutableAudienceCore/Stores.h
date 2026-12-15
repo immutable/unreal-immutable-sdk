@@ -1,7 +1,6 @@
 #pragma once
 
-// Small persisted state: consent level, anonymous/device ids, last-seen game version.
-// File names and formats match the Unity SDK (imtbl_audience/...).
+// Small persisted state under imtbl_audience/: consent level, anonymous and device ids, last-seen game version.
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,10 +30,9 @@ class ConsentStore {
   IFileStore& files_;
 };
 
-// Consent PUTs not yet acknowledged by the backend, one file each, so an offline opt-out still arrives after a
-// restart. A file holds exactly the PUT body (status, source, anonymousId) and nothing else. Erasing local data does
-// not remove these: the backend still has to be told. Files older than kStaleEventDays and unfinished writes (.tmp) are
-// dropped.
+// Consent PUTs the backend has not acknowledged yet, one file each, so an offline opt-out still arrives after a restart.
+// A file is exactly the PUT body. Erasing local data keeps them: the backend still has to be told. Files older than
+// kStaleEventDays and unfinished writes (.tmp) are dropped.
 class ConsentSyncStore {
  public:
   struct Pending {

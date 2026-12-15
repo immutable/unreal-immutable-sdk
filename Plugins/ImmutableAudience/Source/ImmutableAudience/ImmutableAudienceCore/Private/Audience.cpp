@@ -9,6 +9,9 @@
 namespace imtbl::audience {
 namespace {
 
+// User callbacks (on_error, on_log, on_warning, flush waiters) may call Shutdown or Init. After one runs, code that
+// carries on re-checks initialized_, or the alive_ token inside a response callback.
+
 // connection|id  (exactly one '|', both sides non-empty)  or a UUID.
 bool IsValidPassportId(const std::string& id) {
   const std::size_t bar = id.find('|');
@@ -98,7 +101,7 @@ Result Client::Init(const Config& config) {
   if (consent_ < MinimumConsent(AutocaptureGroup::kScenes)) scenes_.Reset();
 
   identity_ = std::make_unique<IdentityStore>(d_.files, d_.ids);
-  queue_ = std::make_unique<EventQueue>(d_.files, d_.clock, d_.ids, config_.flush_size, config_.max_queued_events);
+  queue_ = std::make_unique<EventQueue>(d_.files, d_.clock, d_.ids, config_.events_before_disk_save, config_.max_queued_events);
   jitter_ = config_.jitter ? config_.jitter : std::function<double()>(RandomUnit);
   transport_ = std::make_unique<Transport>(*queue_, d_.http, d_.clock, BaseUrl(config_) + kMessagesPath,
                                            config_.publishable_key,
@@ -118,7 +121,7 @@ Result Client::Init(const Config& config) {
     attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
   }
   for (const std::string& w : Diagnose(config_)) Warn("setup: " + w);
-  if (!initialized_) return Result::Ok();  // a log callback may have shut the SDK down
+  if (!initialized_) return Result::Ok();
 
   if (CanTrack(consent_)) {
     if (attribution_ && config_.att_wait_seconds > 0 && config_.attribution->AttStatus() == 0) {
@@ -283,7 +286,7 @@ Result Client::Track(const std::string& event_name, const Value& properties) {
   }
   if (!CanTrack(consent_)) return Result::Ok();
   WarnIfNameClashes(event_name);
-  if (!initialized_) return Result::Ok();  // the warning callback may have shut the SDK down
+  if (!initialized_) return Result::Ok();
   EnqueueTrack(event_name, properties, SessionId(), std::nullopt);
   return Result::Ok();
 }
@@ -335,8 +338,8 @@ void Client::Reset() {
   if (!initialized_) return;
   user_id_.clear();
   identity_type_.reset();
-  // The old session's session_end is enqueued and then purged with everything else,
-  // as in Unity: a logout drops the previous player's unsent events.
+  // The old session's session_end is enqueued and then purged with everything else:
+  // a logout drops the previous player's unsent events.
   if (session_) session_->End();
   queue_->PurgeAll();
   identity_->RotateAnonymous();
@@ -527,8 +530,8 @@ void Client::SendNext() {
   last_send_error_.clear();
   in_flight_ = true;
   std::weak_ptr<bool> alive = alive_;
-  transport_->SendBatch(kDefaultFlushSize, [this, alive](bool consumed) {
-    if (alive.expired()) return;  // the error callback shut the SDK down
+  transport_->SendBatch(kDefaultBatchSize, [this, alive](bool consumed) {
+    if (alive.expired()) return;
     in_flight_ = false;
     more_pending_ = consumed && queue_->DiskCount() > 0;
     if (!flushing_) return;
@@ -545,7 +548,7 @@ void Client::Tick() {
   if (launch_pending_ && (d_.clock.NowUtc() >= launch_deadline_ || config_.attribution->AttStatus() != 0)) EnqueueGameLaunch();
   if (session_) session_->Tick();
   TickConsentSync();
-  if (!initialized_) return;  // the error callback of a failed consent send may have shut the SDK down
+  if (!initialized_) return;
   const auto now = d_.clock.NowUtc();
   const auto interval = std::chrono::seconds(config_.flush_interval_seconds);
   if (queue_->ShouldDrain() || now - last_drain_ >= interval) {

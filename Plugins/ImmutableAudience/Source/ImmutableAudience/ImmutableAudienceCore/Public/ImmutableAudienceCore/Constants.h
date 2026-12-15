@@ -1,6 +1,6 @@
 #pragma once
 
-// Wire-format constants. Mirrors unity-immutable-sdk Audience/Runtime/Core/Constants.cs.
+// Wire-format constants.
 #include <cstddef>
 
 namespace imtbl::audience {
@@ -10,8 +10,7 @@ inline constexpr const char* kMessagesPath = "/v1/audience/messages";
 inline constexpr const char* kConsentPath = "/v1/audience/tracking-consent";
 inline constexpr const char* kPublishableKeyHeader = "x-immutable-publishable-key";
 
-inline constexpr int kDefaultFlushIntervalSeconds = 5;
-inline constexpr int kDefaultFlushSize = 20;
+inline constexpr int kDefaultBatchSize = 20;  // events in one request
 inline constexpr int kMaxBatchSize = 100;
 inline constexpr int kStaleEventDays = 30;
 inline constexpr int kDefaultPauseTimeoutSeconds = 30;
@@ -21,9 +20,8 @@ inline constexpr std::size_t kDefaultMaxQueuedEvents = 10000;
 inline constexpr std::size_t kMaxFieldLength = 256;  // Backend schema limit, in characters.
 inline constexpr int kDefaultAutocapturePerSession = 50;
 
-// The event gateway accepts surface unreal (the allowed values are web, pixel, unity, unreal), any library
-// name up to 256 characters, and any consent source up to 128 characters. Unity sends "unity", the same
-// library name and "UnitySDK".
+// The event gateway accepts surface unreal, any library name up to 256 characters and any consent source up to
+// 128 characters.
 inline constexpr const char* kLibraryName = "com.immutable.audience";
 inline constexpr const char* kSurface = "unreal";
 inline constexpr const char* kConsentSource = "UnrealSDK";

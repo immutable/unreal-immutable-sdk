@@ -34,7 +34,7 @@ struct AudienceError {
   std::vector<MessageRejection> rejections;
 };
 
-// Outcome of an API call that validates its arguments. Unity throws; the core reports.
+// Outcome of an API call that validates its arguments.
 struct Result {
   bool ok = true;
   std::string message;
@@ -57,9 +57,9 @@ struct AutocaptureGroupConfig {
   double session_sample_rate = 1.0;
 };
 
-// Switches and limits for the events the SDK sends on its own. Defaults match Unity's AutocaptureConfig.
+// Switches and limits for the events the SDK sends on its own.
 struct AutocaptureConfig {
-  AutocaptureGroupConfig scenes;  // scene_loaded and scene_unloaded: an Unreal map load is the equivalent
+  AutocaptureGroupConfig scenes;  // scene_loaded and scene_unloaded: map loads and streamed-in sublevels
   AutocaptureGroupConfig first_launch;
   AutocaptureGroupConfig app_updated;
   AutocaptureGroupConfig button_clicks;
@@ -77,9 +77,9 @@ struct Config {
   std::string distribution_platform;  // lower-cased on Init
   bool test_mode = false;
   int flush_interval_seconds = 5;
-  int flush_size = 20;
+  int events_before_disk_save = 20;  // events held in memory before they are written to the disk queue
   std::size_t max_queued_events = 10000;  // disk queue cap; oldest dropped first
-  // A pause longer than this rolls the session on resume. 30 matches the Unity SDK, where it is fixed.
+  // A pause longer than this rolls the session on resume.
   int session_pause_timeout_seconds = kDefaultPauseTimeoutSeconds;
   // Uniform [0, 1) source for retry jitter. Empty = a real random generator; tests pass a fixed value.
   std::function<double()> jitter;

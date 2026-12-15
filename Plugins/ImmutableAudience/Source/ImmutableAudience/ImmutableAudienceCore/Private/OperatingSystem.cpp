@@ -26,7 +26,7 @@ bool IsNumber(const std::string& s) {
   return true;
 }
 
-// The engine's label is "Windows 11 (25H2) [10.0.26200.6899]"; Unity's text starts with "Windows 11".
+// The engine's label is "Windows 11 (25H2) [10.0.26200.6899]"; the text sent starts with "Windows 11".
 // The version is "10.0.26200.1.768.64bit": major, minor, build, product type, suite mask, architecture.
 std::string Windows(const OsReport& os) {
   const std::string name = Trim(os.label.substr(0, os.label.find_first_of("([")));

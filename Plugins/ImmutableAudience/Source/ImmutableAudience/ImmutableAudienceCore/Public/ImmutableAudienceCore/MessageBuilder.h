@@ -16,7 +16,7 @@ struct BuilderEnv {
   bool test_mode = false;
 };
 
-// Empty string means "absent", matching the Unity SDK's IsNullOrEmpty checks.
+// Empty string means "absent".
 struct Identity {
   std::string anonymous_id;
   std::string user_id;

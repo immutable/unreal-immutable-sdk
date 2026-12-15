@@ -31,7 +31,6 @@
 
 namespace
 {
-// The BIOS strings Unity's SystemInfo.deviceModel is made from.
 FString BiosString(const TCHAR* Name)
 {
 	FString Value;
@@ -57,7 +56,6 @@ void SetText(core::Value& Object, const char* Key, const FString& Text)
 	}
 }
 
-// Unity's PlatformName.
 FString PlatformName()
 {
 #if PLATFORM_WINDOWS
@@ -75,7 +73,7 @@ FString PlatformName()
 #endif
 }
 
-// Unity's SystemInfo.operatingSystemFamily: iOS reports MacOSX and Android reports Linux there.
+// os_family takes only Windows, MacOSX, Linux or Other, so iOS reports MacOSX and Android reports Linux.
 const TCHAR* OsFamily()
 {
 #if PLATFORM_WINDOWS
@@ -116,19 +114,19 @@ core::OsReport ReadOperatingSystem()
 	return Os;
 }
 
-// Unity's SystemInfo.deviceModel. The engine's GetDeviceMakeAndModel is the CPU ("GenuineIntel|Intel(R) Core(TM) i9-14900HX")
-// on Windows, Mac and Linux, and `cpu` already says that.
+// The engine's GetDeviceMakeAndModel is the CPU ("GenuineIntel|Intel(R) Core(TM) i9-14900HX") on Windows, Mac and Linux,
+// and `cpu` already says that.
 FString ReadDeviceModel()
 {
 #if PLATFORM_WINDOWS
 	return FromStd(core::WindowsDeviceModel(ToStd(BiosString(TEXT("SystemProductName"))), ToStd(BiosString(TEXT("SystemManufacturer")))));
 #elif PLATFORM_MAC
-	// The model identifier ("Mac14,2"), the same text Unity sends.
+	// The model identifier ("Mac14,2").
 	char Model[128] = {};
 	size_t Size = sizeof(Model);
 	return sysctlbyname("hw.model", Model, &Size, nullptr, 0) == 0 ? FString(ANSI_TO_TCHAR(Model)) : FString();
 #elif PLATFORM_IOS
-	// The engine's CPU brand on iOS is the device id ("iPhone17,3"), the text Unity sends.
+	// The engine's CPU brand on iOS is the device id ("iPhone17,3").
 	return FPlatformMisc::GetCPUBrand();
 #elif PLATFORM_ANDROID
 	return FromStd(core::AndroidDeviceModel(ToStd(FPlatformMisc::GetDeviceMake()), ToStd(FPlatformMisc::GetDeviceModel())));
@@ -160,7 +158,6 @@ FString LocalTimeZoneId()
 
 void CollectDeviceContext(core::Value& Context, core::Value& Launch)
 {
-	// ---- context ----
 	SetText(Context, "userAgent", FromStd(core::OperatingSystemText(ReadOperatingSystem())));
 	SetText(Context, "timezone", FromStd(core::UsableTimeZone(ToStd(LocalTimeZoneId()))));
 	// The OS regional setting. GetCurrentCulture is the language ("en"), and the current locale follows the game's own
@@ -174,7 +171,6 @@ void CollectDeviceContext(core::Value& Context, core::Value& Launch)
 		SetText(Context, "screen", FString::Printf(TEXT("%dx%d"), Display.PrimaryDisplayWidth, Display.PrimaryDisplayHeight));
 	}
 
-	// ---- game_launch ----
 	Launch.Set("platform", ToStd(PlatformName()));
 	Launch.Set("is_editor", GIsEditor);
 	SetText(Launch, "build_guid", FString(FApp::GetBuildVersion()));
@@ -189,8 +185,8 @@ void CollectDeviceContext(core::Value& Context, core::Value& Launch)
 	Launch.Set("cpu_cores", static_cast<int>(FPlatformMisc::NumberOfCoresIncludingHyperthreads()));
 	Launch.Set("ram_mb", static_cast<std::int64_t>(FPlatformMemory::GetConstants().TotalPhysical / (1024 * 1024)));
 
-	// Unreal exposes a DPI scale factor, not DPI. Unity's baseline is 96 (163 on iOS, where screen_scale is 1x/2x/3x),
-	// so both are derived from the scale. Approximate, and left out when the engine reports nothing.
+	// Unreal exposes a DPI scale factor, not DPI, so screen_dpi is derived from it: 96 per 1.0, or 163 on iOS (where
+	// screen_scale is 1x, 2x or 3x). Approximate, and left out when the engine reports nothing.
 	const float DpiScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(0.f, 0.f);
 	if (DpiScale > 0.f)
 	{

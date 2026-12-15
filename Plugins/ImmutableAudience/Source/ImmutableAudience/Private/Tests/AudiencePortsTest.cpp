@@ -1,5 +1,4 @@
-// In-engine checks of the Audience platform seams: file store and id generator. Run from Session Frontend >
-// Automation, filter "Immutable.Audience". CI runs them on Linux (unreal-build.yml), Windows and Mac (unreal-desktop.yml).
+// In-engine checks of the Audience platform seams: file store and id generator.
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -106,7 +105,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceStringConvTest, "Immutable.Audience.Po
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceStringConvTest::RunTest(const FString&)
 {
-	// FromStd once appended unterminated garbage to every string. Check the length, not just the prefix.
+	// Check the length, not just the prefix.
 	for (const char* Text : {"a", "file", "imtbl_audience_test/nested/file", "https://api.immutable.com/v1/x?y=1", "h\xc3\xa9llo"})
 	{
 		const std::string In(Text);

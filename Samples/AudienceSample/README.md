@@ -1,6 +1,6 @@
 # Audience sample game
 
-A small Unreal project with a button for every public Immutable Audience action and a log pane that shows what the SDK did. It is the Unreal counterpart of the Unity sample in `examples/audience`, and the screen that automated tests will drive.
+A small Unreal project with a button for every public Immutable Audience action and a log pane that shows what the SDK did. It is also the screen that automated tests drive.
 
 It is C++ only: no `.uasset` or `.umap` files. A C++ game instance builds the screen from UMG widgets when the game starts, so it can be built and read without the editor.
 
@@ -98,7 +98,7 @@ The SDK reads its address when it starts, which is why each button does Shutdown
 
 ## Button names
 
-Every control has a fixed name, listed as constants in one header, `Source/AudienceSample/AudienceSampleNames.h`. Most follow the Unity sample, for example `btn-init`, `btn-consent-full` and `btn-typed-purchase`. A test finds one in the panel's widget tree and fires it in-process:
+Every control has a fixed name, listed as constants in one header, `Source/AudienceSample/AudienceSampleNames.h`, for example `btn-init`, `btn-consent-full` and `btn-typed-purchase`. A test finds one in the panel's widget tree and fires it in-process:
 
 ```cpp
 UAudienceSamplePanel* Panel = Cast<UAudienceSampleGameInstance>(World->GetGameInstance())->GetPanel();
@@ -108,5 +108,5 @@ Panel->FindNamed<UButton>(AudienceSampleNames::BtnInit)->OnClicked.Broadcast();
 ## Not covered
 
 - The iOS ATT prompt, which needs the mobile build.
-- Unity's Load Scene button, which needs a second map asset.
+- A Load Scene button, which needs a second map asset.
 - Passport, Auth and Wallet.

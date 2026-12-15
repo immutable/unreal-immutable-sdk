@@ -29,7 +29,7 @@ bool OwnsName(AutocaptureGroup group, const std::string& name) {
 }
 
 // Stable position in [0, 1) for a session and group. std::hash differs between platforms, so the characters are
-// hashed here (FNV-1a, then a finaliser), the same way Unity does it.
+// hashed here (FNV-1a, then a finaliser).
 double Bucket(const std::string& session_id, AutocaptureGroup group) {
   std::uint32_t h = 2166136261u;
   for (unsigned char c : session_id) {

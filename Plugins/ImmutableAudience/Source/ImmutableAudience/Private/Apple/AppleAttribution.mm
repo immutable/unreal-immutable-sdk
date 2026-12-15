@@ -84,7 +84,7 @@ bool RequestTrackingPrompt(std::function<void(int)> Done)
 	return false;
 }
 #else
-// macOS has no ATT or SKAdNetwork flow worth reporting; the desktop story is separate.
+// macOS has no ATT or SKAdNetwork flow worth reporting.
 std::unique_ptr<IAttributionProvider> MakePlatformAttribution() { return nullptr; }
 bool RequestTrackingPrompt(std::function<void(int)>) { return false; }
 #endif

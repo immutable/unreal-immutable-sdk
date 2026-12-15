@@ -8,9 +8,6 @@
 #include "Strings.h"
 
 namespace imtbl::audience {
-namespace {
-
-}  // namespace
 
 bool ConsentStore::Save(ConsentLevel level) {
   return files_.WriteAtomic(kConsentFile, std::to_string(static_cast<int>(level)));

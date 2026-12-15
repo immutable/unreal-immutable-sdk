@@ -1,7 +1,6 @@
 #pragma once
 
-// Predefined events with required-field validation. Names and property keys match the
-// Unity SDK's TypedEvents.cs.
+// Predefined events with required-field validation.
 #include <optional>
 #include <string>
 

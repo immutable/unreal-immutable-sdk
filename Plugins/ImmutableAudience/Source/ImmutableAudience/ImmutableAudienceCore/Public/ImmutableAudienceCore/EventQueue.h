@@ -14,17 +14,17 @@ namespace imtbl::audience {
 
 class EventQueue {
  public:
-  EventQueue(IFileStore& files, IClock& clock, IIdGenerator& ids, int flush_size,
+  EventQueue(IFileStore& files, IClock& clock, IIdGenerator& ids, int events_before_disk_save,
              std::size_t max_disk_events = kDefaultMaxQueuedEvents)
       : files_(files),
         clock_(clock),
         ids_(ids),
-        flush_size_(flush_size < 1 ? 1 : flush_size),
+        events_before_disk_save_(events_before_disk_save < 1 ? 1 : events_before_disk_save),
         max_disk_events_(max_disk_events < 1 ? 1 : max_disk_events) {}
 
   void Enqueue(Value message) { memory_.push_back(std::move(message)); }
   std::size_t InMemoryCount() const { return memory_.size(); }
-  bool ShouldDrain() const { return memory_.size() >= static_cast<std::size_t>(flush_size_); }
+  bool ShouldDrain() const { return memory_.size() >= static_cast<std::size_t>(events_before_disk_save_); }
 
   // Writes every buffered event to disk. A failed write drops that event (best effort).
   // The disk queue is capped: past max_disk_events the oldest files are deleted.
@@ -43,7 +43,7 @@ class EventQueue {
   IFileStore& files_;
   IClock& clock_;
   IIdGenerator& ids_;
-  int flush_size_;
+  int events_before_disk_save_;
   std::deque<Value> memory_;
   std::size_t max_disk_events_;
   long long disk_count_ = -1;  // -1 = unknown, recounted lazily

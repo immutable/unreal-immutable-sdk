@@ -1,3 +1,3 @@
-#include "ImmutableAudienceModule.h"
+#include "Modules/ModuleManager.h"
 
-IMPLEMENT_MODULE(FImmutableAudienceModule, ImmutableAudience)
+IMPLEMENT_MODULE(FDefaultModuleImpl, ImmutableAudience)

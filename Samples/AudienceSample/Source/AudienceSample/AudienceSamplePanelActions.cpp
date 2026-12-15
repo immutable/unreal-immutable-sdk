@@ -245,7 +245,7 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 		SavedSettings->BaseUrl = Settings->BaseUrl;
 		SavedSettings->bTestMode = Settings->bTestMode;
 		SavedSettings->FlushIntervalSeconds = Settings->FlushIntervalSeconds;
-		SavedSettings->FlushSize = Settings->FlushSize;
+		SavedSettings->EventsBeforeDiskSave = Settings->EventsBeforeDiskSave;
 		SavedSettings->bTrackLevelEvents = Settings->bTrackLevelEvents;
 		SavedSettings->bTrackFirstLaunch = Settings->bTrackFirstLaunch;
 		SavedSettings->bTrackAppUpdated = Settings->bTrackAppUpdated;
@@ -256,7 +256,7 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 	Settings->BaseUrl = BaseUrl;
 	Settings->bTestMode = IsChecked(Names::TestMode);
 	Settings->FlushIntervalSeconds = PositiveOr(TextOf(Names::FlushInterval), 5);
-	Settings->FlushSize = PositiveOr(TextOf(Names::FlushSize), 20);
+	Settings->EventsBeforeDiskSave = PositiveOr(TextOf(Names::EventsBeforeDiskSave), 20);
 	Settings->bTrackLevelEvents = IsChecked(Names::AutocaptureScenes);
 	Settings->bTrackFirstLaunch = IsChecked(Names::AutocaptureFirstLaunch);
 	Settings->bTrackAppUpdated = IsChecked(Names::AutocaptureAppUpdated);
@@ -267,7 +267,7 @@ void UAudienceSamplePanel::ApplySettings(const FString& BaseUrl)
 	if (GEngine)
 	{
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogImmutableAudience Verbose") : TEXT("Log LogImmutableAudience Log"));
-		// Only the engine log file gets the HTTP detail: the pane shows the SDK's lines, as the Unity sample does.
+		// Only the engine log file gets the HTTP detail: the pane shows the SDK's lines.
 		GEngine->Exec(nullptr, bDebug ? TEXT("Log LogHttp Verbose") : TEXT("Log LogHttp Log"));
 	}
 }
@@ -285,7 +285,7 @@ void UAudienceSamplePanel::RestoreSettings()
 	Settings->BaseUrl = SavedSettings->BaseUrl;
 	Settings->bTestMode = SavedSettings->bTestMode;
 	Settings->FlushIntervalSeconds = SavedSettings->FlushIntervalSeconds;
-	Settings->FlushSize = SavedSettings->FlushSize;
+	Settings->EventsBeforeDiskSave = SavedSettings->EventsBeforeDiskSave;
 	Settings->bTrackLevelEvents = SavedSettings->bTrackLevelEvents;
 	Settings->bTrackFirstLaunch = SavedSettings->bTrackFirstLaunch;
 	Settings->bTrackAppUpdated = SavedSettings->bTrackAppUpdated;
@@ -332,10 +332,10 @@ void UAudienceSamplePanel::OnInit(bool bFromSettings)
 	Act(bFromSettings ? Labels::InitSettings : Labels::Init, [&](FAudienceSdkCalls& Calls, FString& Detail)
 	{
 		const bool bWasRunning = GetSdk()->IsInitialized();
-		Detail = FString::Printf(TEXT("%s key=%s consent=%s baseUrl=%s testMode=%s flush=%ss/%s"), bFromSettings ? TEXT("Init()") : TEXT("InitWithKey()"),
+		Detail = FString::Printf(TEXT("%s key=%s consent=%s baseUrl=%s testMode=%s send every %ss, save to disk after %s events"), bFromSettings ? TEXT("Init()") : TEXT("InitWithKey()"),
 			*RedactKey(Key), *ConsentName(Consent), BaseUrl.IsEmpty() ? TEXT("(production)") : *BaseUrl,
 			IsChecked(Names::TestMode) ? TEXT("true") : TEXT("false"), *FString::FromInt(GetDefault<UImmutableAudienceSettings>()->FlushIntervalSeconds),
-			*FString::FromInt(GetDefault<UImmutableAudienceSettings>()->FlushSize));
+			*FString::FromInt(GetDefault<UImmutableAudienceSettings>()->EventsBeforeDiskSave));
 		const bool bOk = bFromSettings ? Calls.Init() : Calls.InitWithKey(Key, Consent);
 		if (!bOk)
 		{
@@ -500,13 +500,13 @@ void UAudienceSamplePanel::OnSendEvent(int32 SpecIndex)
 				: Status == TEXT("fail") ? EImmutableProgressionStatus::Fail
 				: EImmutableProgressionStatus::Start;
 			Detail = TEXT("progression via TrackProgression ") + Fields;
-			bOk = Calls.TrackProgression(Parsed, Get(TEXT("world")), Get(TEXT("level")), Get(TEXT("stage")), FCString::Atoi(*Get(TEXT("score"))), FCString::Atof(*Get(TEXT("durationSec"))));
+			bOk = Calls.TrackProgression(Parsed, Get(TEXT("world")), Get(TEXT("level")), Get(TEXT("stage")), FCString::Atoi(*Get(TEXT("score"))), FCString::Atod(*Get(TEXT("durationSec"))));
 		}
 		else if (Spec.Name == TEXT("resource"))
 		{
 			const EImmutableResourceFlow Flow = Get(TEXT("flow")) == TEXT("source") ? EImmutableResourceFlow::Source : EImmutableResourceFlow::Sink;
 			Detail = TEXT("resource via TrackResource ") + Fields;
-			bOk = Calls.TrackResource(Flow, Get(TEXT("currency")), FCString::Atof(*Get(TEXT("amount"))), Get(TEXT("itemType")), Get(TEXT("itemId")));
+			bOk = Calls.TrackResource(Flow, Get(TEXT("currency")), FCString::Atod(*Get(TEXT("amount"))), Get(TEXT("itemType")), Get(TEXT("itemId")));
 		}
 		else if (Spec.Name == TEXT("achievement_unlocked"))
 		{

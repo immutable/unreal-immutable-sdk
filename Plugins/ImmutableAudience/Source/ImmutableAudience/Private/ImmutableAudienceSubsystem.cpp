@@ -2,9 +2,7 @@
 
 #include "Engine/GameInstance.h"
 #include "GeneralProjectSettings.h"
-#include "HAL/PlatformMisc.h"
 #include "Misc/CommandLine.h"
-#include "HAL/PlatformProperties.h"
 #include "ImmutableAudienceCore/Audience.h"
 #include "AttributionProviders.h"
 #include "AudienceSettingsMapping.h"
@@ -22,9 +20,7 @@
 #include "ImmutableAudienceSettings.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/EngineVersion.h"
 #include "Misc/PackageName.h"
-#include "Misc/Paths.h"
 #include "Stats/Stats.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -271,15 +267,15 @@ TStatId UImmutableAudienceSubsystem::GetStatId() const
 bool UImmutableAudienceSubsystem::Init()
 {
 	const UImmutableAudienceSettings* Settings = GetDefault<UImmutableAudienceSettings>();
-	return StartClient(Settings->PublishableKey, Settings->DefaultConsent, /*bFromSettings*/ true);
+	return StartClient(Settings->PublishableKey, Settings->DefaultConsent);
 }
 
 bool UImmutableAudienceSubsystem::InitWithKey(const FString& PublishableKey, EImmutableConsentLevel Consent)
 {
-	return StartClient(PublishableKey, Consent, /*bFromSettings*/ false);
+	return StartClient(PublishableKey, Consent);
 }
 
-bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableConsentLevel Consent, bool bFromSettings)
+bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableConsentLevel Consent)
 {
 	if (!Impl.IsValid())
 	{
@@ -300,7 +296,7 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.distribution_platform = ToStd(Settings->DistributionPlatform);
 	if (Config.distribution_platform.empty())
 	{
-		// Not set explicitly: detect Steam or the Epic launcher, as the Unity SDK does.
+		// Not set explicitly: detect Steam or the Epic launcher.
 		std::vector<std::string> Args;
 		TArray<FString> Parts;
 		FString(FCommandLine::Get()).ParseIntoArray(Parts, TEXT(" "), true);
@@ -320,7 +316,7 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	}
 	Config.test_mode = IsTestTraffic(Settings->bTestMode, GIsEditor);
 	Config.flush_interval_seconds = Settings->FlushIntervalSeconds;
-	Config.flush_size = Settings->FlushSize;
+	Config.events_before_disk_save = Settings->EventsBeforeDiskSave;
 	Config.base_url = ToStd(Settings->BaseUrl);
 	Config.autocapture = AutocaptureFromSettings(*Settings);
 	if (Settings->bEnableMobileAttribution)
@@ -331,7 +327,6 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 		Config.att_wait_seconds = Settings->AttWaitSeconds;
 	}
 
-	// Mirrors the Unity SDK's launch properties and message context.
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
 	CollectDeviceContext(Config.context, Config.launch_properties);
 
@@ -347,7 +342,6 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.on_log = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Verbose, TEXT("%s"), *FromStd(Line)); };
 	Config.on_warning = [](const std::string& Line) { UE_LOG(LogImmutableAudience, Warning, TEXT("%s"), *FromStd(Line)); };
 
-	(void)bFromSettings;
 	const bool bOk = Report(Impl->Client.Init(Config), TEXT("Init"));
 	if (bOk)
 	{
@@ -439,7 +433,7 @@ bool UImmutableAudienceSubsystem::TrackPurchase(const FString& Currency, const F
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackPurchase")) && Report(Impl->Client.Track(Event), TEXT("TrackPurchase"));
 }
 
-bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, float DurationSec)
+bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus Status, const FString& World, const FString& Level, const FString& Stage, int32 Score, double DurationSec)
 {
 	core::ProgressionEvent E;
 	E.status = Status == EImmutableProgressionStatus::Start ? core::ProgressionStatus::kStart
@@ -448,12 +442,12 @@ bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus S
 	E.world = ToStd(World);
 	E.level = ToStd(Level);
 	E.stage = ToStd(Stage);
-	// Blueprint has no "unset" for numbers: a score of 0 or a non-positive duration is omitted.
+	// Blueprint has no unset number, so 0 stands for "left out".
 	if (Score != 0)
 	{
 		E.score = Score;
 	}
-	if (DurationSec > 0.f)
+	if (DurationSec > 0.0)
 	{
 		E.duration_sec = DurationSec;
 	}
@@ -461,7 +455,7 @@ bool UImmutableAudienceSubsystem::TrackProgression(EImmutableProgressionStatus S
 	return Impl.IsValid() && Report(E.Build(&Event), TEXT("TrackProgression")) && Report(Impl->Client.Track(Event), TEXT("TrackProgression"));
 }
 
-bool UImmutableAudienceSubsystem::TrackResource(EImmutableResourceFlow Flow, const FString& Currency, float Amount, const FString& ItemType, const FString& ItemId)
+bool UImmutableAudienceSubsystem::TrackResource(EImmutableResourceFlow Flow, const FString& Currency, double Amount, const FString& ItemType, const FString& ItemId)
 {
 	core::ResourceEvent E;
 	E.flow = Flow == EImmutableResourceFlow::Source ? core::ResourceFlow::kSource : core::ResourceFlow::kSink;
@@ -515,7 +509,7 @@ void UImmutableAudienceSubsystem::Reset()
 
 void UImmutableAudienceSubsystem::TryIdentifySteamUser()
 {
-	// Same as the Unity SDK: at Full consent, identify the signed-in Steam user. The core ignores it below Full.
+	// At Full consent, identify the signed-in Steam user. The core ignores it below Full.
 	if (Impl->Client.consent() != core::ConsentLevel::kFull || !IOnlineSubsystem::DoesInstanceExist(FName(TEXT("STEAM"))))
 	{
 		return;
@@ -617,8 +611,8 @@ void UImmutableAudienceSubsystem::FlushAsync(TFunction<void(bool bSuccess, const
 
 void UImmutableAudienceSubsystem::BindLifecycle()
 {
-	// Like Unity: desktop pauses on focus loss only (an alt-tab must not roll the session on mobile, where focus
-	// events also fire for the keyboard and notifications); mobile pauses on background only.
+	// Desktop pauses on focus loss. Mobile pauses on going to the background instead: its focus events also fire for
+	// the keyboard and notifications.
 #if PLATFORM_IOS || PLATFORM_ANDROID
 	// The OS may kill a backgrounded app without any further callback, so write the queue to disk and start a send now.
 	BackgroundHandle = FCoreDelegates::ApplicationWillEnterBackgroundDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleBackground);
@@ -627,7 +621,7 @@ void UImmutableAudienceSubsystem::BindLifecycle()
 	PauseHandle = FCoreDelegates::ApplicationWillDeactivateDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandlePause);
 	ResumeHandle = FCoreDelegates::ApplicationHasReactivatedDelegate.AddUObject(this, &UImmutableAudienceSubsystem::HandleResume);
 #endif
-	// Kept for the subsystem's whole life, like Unity's scene hooks, so a map seen before Init still sets previous_scene_name.
+	// Kept for the subsystem's whole life, so a map seen before Init still sets previous_scene_name.
 	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandlePostLoadMap);
 	LevelAddedHandle = FWorldDelegates::LevelAddedToWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandleLevelAdded);
 	LevelRemovedHandle = FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &UImmutableAudienceSubsystem::HandleLevelRemoved);

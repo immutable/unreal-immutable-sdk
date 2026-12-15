@@ -184,7 +184,7 @@ void UAudienceSampleE2E::RunPass(bool bBlueprint)
 	// The second pass starts from the consent the first one saved, so this states the level the next steps expect.
 	Consent(TEXT("consent_anonymous"), EImmutableConsentLevel::Anonymous);
 
-	// Ties this run's events to its CI cell, as the Unity sample's marker event does.
+	// Ties this run's events to its CI cell.
 	TMap<FString, FString> Marker;
 	Marker.Add(TEXT("source"), TEXT("ci"));
 	const auto AddFromEnvironment = [&Marker](const TCHAR* Key, const TCHAR* Variable)
@@ -200,8 +200,8 @@ void UAudienceSampleE2E::RunPass(bool bBlueprint)
 	Check(TEXT("track"), Calls.Track(TEXT("audience_ci_test_marker"), Marker), TEXT("the SDK rejected the arguments"));
 	Check(TEXT("track_json"), Calls.TrackJson(TEXT("e2e_custom"), TEXT("{\"count\":42,\"won\":true,\"label\":\"hello\"}")), TEXT("the SDK rejected the arguments"));
 	Check(TEXT("track_purchase"), Calls.TrackPurchase(TEXT("USD"), TEXT("9.99"), TEXT("sword_01"), TEXT("Sword"), 1, TEXT("e2e-") + RunStamp), TEXT("the SDK rejected the arguments"));
-	Check(TEXT("track_progression"), Calls.TrackProgression(EImmutableProgressionStatus::Complete, TEXT("world_1"), TEXT("level_3"), TEXT(""), 1200, 42.5f), TEXT("the SDK rejected the arguments"));
-	Check(TEXT("track_resource"), Calls.TrackResource(EImmutableResourceFlow::Sink, TEXT("gold"), 10.f, TEXT("consumable"), TEXT("potion_small")), TEXT("the SDK rejected the arguments"));
+	Check(TEXT("track_progression"), Calls.TrackProgression(EImmutableProgressionStatus::Complete, TEXT("world_1"), TEXT("level_3"), TEXT(""), 1200, 42.5), TEXT("the SDK rejected the arguments"));
+	Check(TEXT("track_resource"), Calls.TrackResource(EImmutableResourceFlow::Sink, TEXT("gold"), 10.0, TEXT("consumable"), TEXT("potion_small")), TEXT("the SDK rejected the arguments"));
 	Check(TEXT("track_achievement_unlocked"), Calls.TrackAchievementUnlocked(TEXT("first_win"), TEXT("First Win"), EImmutableAchievementType::Progression), TEXT("the SDK rejected the arguments"));
 	Check(TEXT("track_milestone_reached"), Calls.TrackMilestoneReached(TEXT("level_10")), TEXT("the SDK rejected the arguments"));
 

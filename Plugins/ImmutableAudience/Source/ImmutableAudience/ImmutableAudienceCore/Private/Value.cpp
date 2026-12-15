@@ -260,17 +260,6 @@ Value& Value::Set(const std::string& key, Value value) {
   return *this;
 }
 
-void Value::Erase(const std::string& key) {
-  if (auto* o = std::get_if<Object>(&v_)) {
-    for (auto it = o->begin(); it != o->end(); ++it) {
-      if (it->first == key) {
-        o->erase(it);
-        return;
-      }
-    }
-  }
-}
-
 Value& Value::Push(Value value) {
   if (auto* a = std::get_if<Array>(&v_)) a->push_back(std::move(value));
   return *this;

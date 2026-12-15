@@ -385,7 +385,7 @@ void UAudienceSamplePanel::BuildSetupTab(UVerticalBox& Tab)
 	MakeToggle(Tab, TEXT("DEBUG: show the SDK's log lines in the log pane"), Names::Debug, true);
 	MakeToggle(Tab, TEXT("TEST MODE: tag every event as a test event"), Names::TestMode, true);
 	MakeField(Tab, TEXT("FLUSH INTERVAL (SECONDS)"), Names::FlushInterval, TEXT("5"), TEXT(""));
-	MakeField(Tab, TEXT("FLUSH SIZE"), Names::FlushSize, TEXT("20"), TEXT(""));
+	MakeField(Tab, TEXT("EVENTS BEFORE DISK SAVE"), Names::EventsBeforeDiskSave, TEXT("20"), TEXT(""));
 
 	MakeHeading(Tab, TEXT("AUTOCAPTURE"));
 	MakeToggle(Tab, TEXT("Level events: scene_loaded and scene_unloaded"), Names::AutocaptureScenes, true);
