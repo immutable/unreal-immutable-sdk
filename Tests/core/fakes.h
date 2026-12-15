@@ -34,6 +34,7 @@ class FakeFiles : public IFileStore {
   std::map<std::string, std::string> files;
   bool fail_writes = false;
   int fail_next_writes = 0;  // fails this many writes, then succeeds
+  bool fail_removes = false;  // Remove leaves the file in place
 
   bool ReadAll(const std::string& p, std::string* out) override {
     auto it = files.find(p);
@@ -50,7 +51,7 @@ class FakeFiles : public IFileStore {
     files[p] = d;
     return true;
   }
-  bool Remove(const std::string& p) override { return files.erase(p) > 0; }
+  bool Remove(const std::string& p) override { return !fail_removes && files.erase(p) > 0; }
   bool Exists(const std::string& p) override {
     if (files.count(p)) return true;
     const std::string prefix = p + "/";

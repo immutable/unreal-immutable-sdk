@@ -483,6 +483,52 @@ TEST(erase_and_stop_at_none_retries_the_save_once_and_reports_a_double_failure_o
   CHECK_EQ(persist_failures(r.errors), 1);
 }
 
+TEST(erase_and_stop_before_init_and_after_shutdown_does_nothing) {
+  Rig r;
+  r.client.EraseAndStop();
+  CHECK_TRUE(r.files.files.empty());
+  CHECK_EQ(r.http.requests.size(), std::size_t(0));
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.Shutdown();
+  r.files.files.clear();
+  r.client.EraseAndStop();
+  CHECK_TRUE(r.files.files.empty());
+  CHECK_EQ(r.Puts().size(), std::size_t(0));
+}
+
+TEST(a_failed_save_of_none_removes_the_older_level_so_the_next_launch_is_not_more_permissive) {
+  for (const bool through_erase : {true, false}) {
+    Rig r;
+    r.Init(ConsentLevel::kFull);
+    r.client.SetConsent(ConsentLevel::kAnonymous);
+    CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kAnonymous);
+    r.files.files[std::string(kConsentFile) + ".tmp"] = "2";  // an earlier save that did not finish
+    r.files.fail_writes = true;
+    if (through_erase) {
+      r.client.EraseAndStop();
+    } else {
+      r.client.SetConsent(ConsentLevel::kNone);
+    }
+    CHECK_TRUE(!r.files.Exists(kConsentFile));
+    CHECK_TRUE(!r.files.Exists(std::string(kConsentFile) + ".tmp"));
+    CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+    r.files.fail_writes = false;
+    r.client.Shutdown();
+    r.Init(ConsentLevel::kNone);
+    CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+  }
+}
+
+TEST(a_failed_save_of_a_level_above_none_keeps_the_saved_none) {
+  Rig r;
+  r.Init(ConsentLevel::kFull);
+  r.client.EraseAndStop();
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+  r.files.fail_writes = true;
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+}
+
 TEST(erase_and_stop_at_none_removes_the_identity_when_the_error_callback_shuts_down) {
   Rig r;
   r.Init(ConsentLevel::kAnonymous);

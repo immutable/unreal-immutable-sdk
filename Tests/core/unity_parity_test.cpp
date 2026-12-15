@@ -1,5 +1,6 @@
 // Shutdown and re-init, the user getters, the flush result, per-group limits, level events, button clicks and the
 // duplicate warning. Names and rules follow the Unity SDK.
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -1166,6 +1167,64 @@ TEST(erase_and_stop_leaves_nothing_on_disk_when_the_error_callback_shuts_down) {
   r.client.EraseAndStop();
   CHECK_TRUE(!r.client.initialized());
   CHECK_TRUE(r.files.List(kQueueDir).empty());
+}
+
+TEST(erase_and_stop_warns_when_the_identity_cannot_be_deleted) {
+  const auto identity_warnings = [](const Rig& r) {
+    return std::count_if(r.warnings.begin(), r.warnings.end(),
+                         [](const std::string& w) { return w.find("anonymous and device IDs") != std::string::npos; });
+  };
+  for (const ConsentLevel start : {ConsentLevel::kAnonymous, ConsentLevel::kNone}) {
+    Rig r;
+    r.Init(ConsentLevel::kAnonymous);
+    r.client.AnonymousId();
+    if (start == ConsentLevel::kNone) {
+      r.client.Shutdown();
+      r.Init(ConsentLevel::kNone);
+    }
+    r.files.fail_removes = true;
+    r.client.EraseAndStop();
+    CHECK_EQ(identity_warnings(r), 1);
+    CHECK_TRUE(r.files.Exists(kIdentityFile));
+    CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+    r.files.fail_removes = false;
+    r.warnings.clear();
+    r.client.EraseAndStop();
+    CHECK_EQ(identity_warnings(r), 0);
+    CHECK_TRUE(!r.files.Exists(kIdentityFile));
+  }
+}
+
+TEST(set_consent_none_warns_once_when_the_identity_cannot_be_deleted) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.AnonymousId();
+  r.files.fail_removes = true;
+  r.client.SetConsent(ConsentLevel::kNone);
+  CHECK_EQ(std::count_if(r.warnings.begin(), r.warnings.end(),
+                         [](const std::string& w) { return w.find("anonymous and device IDs") != std::string::npos; }),
+           1);
+}
+
+TEST(erase_and_stop_is_safe_when_the_warning_about_an_undeletable_identity_shuts_the_client_down) {
+  for (const ConsentLevel start : {ConsentLevel::kAnonymous, ConsentLevel::kNone}) {
+    Rig r;
+    r.tweak = [&r](Config& c) {
+      c.on_warning = [&r](const std::string& w) {
+        if (w.find("anonymous and device IDs") != std::string::npos) r.client.Shutdown();
+      };
+    };
+    r.Init(ConsentLevel::kAnonymous);
+    r.client.AnonymousId();
+    if (start == ConsentLevel::kNone) {
+      r.client.Shutdown();
+      r.Init(ConsentLevel::kNone);
+    }
+    r.files.fail_removes = true;
+    r.client.EraseAndStop();
+    CHECK_TRUE(!r.client.initialized());
+    CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+  }
 }
 
 TEST(shutdown_from_the_error_callback_of_a_consent_sync_started_by_tick_is_safe) {

@@ -148,6 +148,43 @@ TEST(identity_reset_also_removes_a_leftover_tmp_file) {
   CHECK_TRUE(after.AnonymousId(ConsentLevel::kAnonymous) != "anon-tmp");
 }
 
+TEST(identity_reset_reports_whether_the_files_are_gone) {
+  FakeFiles f;
+  SeqIds ids;
+  IdentityStore s(f, ids);
+  s.AnonymousId(ConsentLevel::kFull);
+  f.files[std::string(kIdentityFile) + ".tmp"] = "{}";
+  f.fail_removes = true;
+  CHECK_TRUE(!s.Reset());
+  f.fail_removes = false;
+  CHECK_TRUE(s.Reset());
+  CHECK_TRUE(f.files.empty());
+  CHECK_TRUE(s.Reset());  // nothing left is a success
+}
+
+TEST(consent_clear_removes_the_saved_level_and_its_unfinished_write) {
+  FakeFiles f;
+  f.files[kConsentFile] = "2";
+  f.files[std::string(kConsentFile) + ".tmp"] = "1";
+  ConsentStore s(f);
+  s.Clear();
+  CHECK_TRUE(f.files.empty());
+  CHECK_TRUE(!s.Load().has_value());
+}
+
+TEST(consent_sync_load_deletes_unfinished_writes_and_keeps_good_records) {
+  FakeFiles f;
+  FakeClock clock;
+  ConsentSyncStore s(f, clock);
+  const std::string good = s.Add(R"({"status":"none","anonymousId":"a"})");
+  const std::string dir = std::string(kConsentSyncDir) + "/";
+  f.files[dir + "00000000000000000001_000000.json.tmp"] = R"({"status":"none","anonymousId":"a"})";
+  const auto pending = s.Load();
+  CHECK_EQ(pending.size(), std::size_t(1));
+  CHECK_EQ(pending[0].name, good);
+  CHECK_EQ(f.List(kConsentSyncDir).size(), std::size_t(1));
+}
+
 TEST(rotating_without_a_device_id_removes_a_leftover_tmp_file) {
   FakeFiles f;
   SeqIds ids;

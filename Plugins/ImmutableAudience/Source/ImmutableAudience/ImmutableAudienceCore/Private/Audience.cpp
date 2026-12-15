@@ -23,6 +23,9 @@ bool IsValidPassportId(const std::string& id) {
   return true;
 }
 
+constexpr const char* kIdentityNotErased =
+    "Could not delete the saved anonymous and device IDs. They stay on disk and are used again if consent is raised.";
+
 std::string BaseUrl(const Config& c) { return c.base_url.empty() ? kProductionBaseUrl : c.base_url; }
 
 }  // namespace
@@ -362,18 +365,20 @@ void Client::SetConsent(ConsentLevel level) {
     session_ = MakeSession();
   }
 
-  const bool persisted = consent_store_->Save(level) || consent_store_->Save(level);
+  const bool persisted = PersistConsent(level);
 
+  bool identity_erased = true;
   if (level == ConsentLevel::kNone) {
     // Gated out: consent is already None, so session_end is not recorded. Events already
     // queued keep the level they were captured at; they are not purged.
     if (old_session) old_session->End();
-    identity_->Reset();
+    identity_erased = identity_->Reset();
   }
   if (session_ && previous == ConsentLevel::kNone) session_->Start();
   if (level != ConsentLevel::kNone) SendPending();
 
   if (initialized_) StartConsentSync(level, anonymous_id);
+  if (!identity_erased) Warn(kIdentityNotErased);
   // Last, because the error callback may call Shutdown.
   if (!persisted) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
 }
@@ -390,11 +395,19 @@ void Client::EraseAndStop() {
   } else {
     // SetConsent returns early at None, so nothing would be saved and the next launch would use the config default.
     if (attribution_) attribution_->OnConsentChanged(ConsentLevel::kNone);
-    identity_->Reset();
-    const bool persisted = consent_store_->Save(ConsentLevel::kNone) || consent_store_->Save(ConsentLevel::kNone);
+    const bool identity_erased = identity_->Reset();
+    const bool persisted = PersistConsent(ConsentLevel::kNone);
+    if (!identity_erased) Warn(kIdentityNotErased);
     if (!persisted) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
   }
   if (!alive.expired()) erasing_ = false;  // an error callback may have shut the client down or destroyed it
+}
+
+// A None that cannot be saved must not leave an older, more permissive level for the next launch.
+bool Client::PersistConsent(ConsentLevel level) {
+  if (consent_store_->Save(level) || consent_store_->Save(level)) return true;
+  if (level == ConsentLevel::kNone) consent_store_->Clear();
+  return false;
 }
 
 void Client::StartConsentSync(ConsentLevel level, const std::string& anonymous_id) {
