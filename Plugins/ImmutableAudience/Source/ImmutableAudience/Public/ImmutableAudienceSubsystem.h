@@ -9,8 +9,6 @@
 class ULevel;
 class UWorld;
 
-/** Result of the iOS tracking prompt: notDetermined, restricted, denied or authorized. */
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FImmutableAudienceOnTrackingPrompt, const FString&, Status);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FImmutableAudienceOnError, EImmutableAudienceErrorCode, Code, const FString&, Message);
 /** Result of FlushAsync: bSuccess is true when every queued event was sent, otherwise Error says what stopped it. */
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FImmutableAudienceOnFlushComplete, bool, bSuccess, const FString&, Error);
@@ -126,18 +124,6 @@ public:
 	/** Delete my data: consent becomes None, identifiers are deleted and every unsent event is dropped. Call Flush first to keep queued events. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void EraseAndStop();
-
-	/** iOS 14+: shows Apple's tracking prompt, then reports the answer on OnTrackingPromptResult and sends tracking_authorization_changed. Info.plist needs NSUserTrackingUsageDescription. Returns false where there is no prompt. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	bool RequestTrackingAuthorization();
-
-	/** Fires when the iOS tracking prompt is answered. */
-	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
-	FImmutableAudienceOnTrackingPrompt OnTrackingPromptResult;
-
-	/** iOS: call after the ATT prompt resolves so tracking_authorization_changed can be sent. No effect elsewhere or with attribution off. */
-	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
-	void NotifyTrackingAuthorizationChanged();
 
 	/** The current consent level. None before the first Init. */
 	UFUNCTION(BlueprintPure, Category = "Immutable|Audience")

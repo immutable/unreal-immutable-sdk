@@ -1,4 +1,3 @@
-using EpicGames.Core;
 using System.IO;
 using UnrealBuildTool;
 
@@ -26,28 +25,5 @@ public class ImmutableAudience : ModuleRules
 		// ApplicationCore: screen size and DPI (DeviceInfo.cpp). UMG: button click capture. Slate, SlateCore and InputCore:
 		// the in-engine button click tests. All four are runtime modules.
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore", "Slate", "SlateCore", "InputCore", "UMG" });
-
-		if (Target.Platform == UnrealTargetPlatform.IOS)
-		{
-			// ATT status, IDFA and SKAdNetwork (AppleAttribution.mm). Only read when attribution is switched on.
-			PublicFrameworks.AddRange(new[] { "AdSupport", "AppTrackingTransparency", "StoreKit" });
-
-			// Privacy manifest: the attribution variant (IDFA, tracking domain) when Enable Mobile Attribution is on, the base
-			// one otherwise. Both are named PrivacyInfo.xcprivacy, so each sits in its own folder (see "Known limits").
-			bool bAttribution = false;
-			if (Target.ProjectFile != null)
-			{
-				ConfigHierarchy GameConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Game, DirectoryReference.FromFile(Target.ProjectFile), Target.Platform);
-				GameConfig.GetBool("/Script/ImmutableAudience.ImmutableAudienceSettings", "bEnableMobileAttribution", out bAttribution);
-			}
-			string Manifest = Path.Combine(PluginDirectory, "Resources", "PrivacyManifest", bAttribution ? "Attribution" : "Base", "PrivacyInfo.xcprivacy");
-			// The empty subfolder puts the file at the root of the .app, where iOS looks for it.
-			AdditionalBundleResources.Add(new ModuleRules.BundleResource(Manifest, ""));
-		}
-		else if (Target.Platform == UnrealTargetPlatform.Android)
-		{
-			PrivateDependencyModuleNames.Add("Launch");
-			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutableAudience_UPL_Android.xml"));
-		}
 	}
 }

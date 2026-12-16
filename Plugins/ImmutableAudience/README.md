@@ -8,7 +8,7 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency. Written for 
 | Platform | Status |
 | --- | --- |
 | Windows, Mac, Linux | Built and tested in CI. Linux runs 5.5 and 5.8. Windows and Mac (self-hosted runners) run 5.5 on pull requests and add 5.8 on the weekly and manual runs. |
-| iOS, Android | Code written, never built or run. |
+| iOS, Android | Not supported yet. |
 | PlayStation 5, Xbox, Switch | Only the distribution platform name is set (`playstation`, `xbox`, `switch`). Never built. |
 
 Every call, setting, event and status rule is on the [docs site](https://docs.immutable.com/docs/products/audience).
@@ -19,11 +19,14 @@ Every call, setting, event and status rule is on the [docs site](https://docs.im
    (the releases tagged `audience/vX.Y.Z`). Use the attached ZIP, not `Source code (zip)`: that is the whole repository
    with the v1 plugin at its root, and Unreal does not load Audience from it.
 2. Unzip it into your game's `Plugins/` folder, so you get `Plugins/ImmutableAudience`.
-3. Open your project and enable **Immutable Audience** in Edit > Plugins.
-4. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
+3. Open your project. If it is Blueprint-only, add one C++ class first (Tools > New C++ Class, parent class None, any
+   name). Unreal then asks you to close the editor. Close it, reopen the project and answer Yes when Unreal offers to
+   rebuild. Without a class, Unreal may not be able to build the plugin.
+4. Enable **Immutable Audience** in Edit > Plugins.
+5. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
 
-The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain (Visual Studio
-on Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not
+The plugin is source only, so it is compiled on your machine. You need the platform's C++ toolchain (Visual Studio on
+Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not
 look for plugins below a folder that already holds a `.uplugin` file, and this repository has the v1 plugin at its root.
 
 ## Set up
@@ -97,8 +100,8 @@ Immutable Audience > Automatic Events.
   missed. Plain Slate buttons and other widgets such as checkboxes are not counted. Name your buttons: a name such as
   `BuyDragonSwordButton` can reveal unreleased content.
 - **Duplicate warning.** If your game calls `Track` with one of these names while its group is on, or with a name the SDK
-  always sends (`game_launch`, the session events and the two mobile attribution events), the SDK logs one warning per name
-  in `LogImmutableAudience` and still sends your event, so both arrive.
+  always sends (`game_launch` and the session events), the SDK logs one warning per name in `LogImmutableAudience` and
+  still sends your event, so both arrive.
 
 ## Where it runs
 
@@ -107,9 +110,8 @@ The subsystem is not created for dedicated servers or commandlets, and not in th
 null: null-check it in C++ code that also runs in the editor. With Enable In Editor on, every PIE client gets its own queue,
 identity and consent files under `Saved/ImmutableAudiencePIE/<instance>/`, and editor events are marked as test traffic.
 
-Desktop: losing focus pauses the session and regaining it resumes. Mobile: going to the background pauses and foreground
-resumes. A pause longer than 30 seconds ends the session on resume and starts a new one (fixed, not a setting). On mobile,
-going to the background also saves every buffered event to disk and starts a send, because the OS can kill the app.
+Losing focus pauses the session and regaining it resumes. A pause longer than 30 seconds ends the session on resume and
+starts a new one (fixed, not a setting).
 
 ## Consent
 
@@ -125,22 +127,6 @@ under `Saved/imtbl_audience/consent_sync/` and resumed at the next `Init`, so an
 app was killed, is still delivered. The file holds only `status`, `source` and the anonymous ID the change applies to, and
 is deleted on success or after 30 days.
 
-Mobile attribution is off by default. Turn on `Enable Mobile Attribution` in Project Settings to send:
-
-| Data | None | Anonymous | Full |
-| --- | --- | --- | --- |
-| `att_status` and `skan_registered` on `game_launch` (iOS) | no | yes | yes |
-| `idfa` on `game_launch` (iOS, ATT authorized) | no | no | yes |
-| `gaid`, `gaid_limit_ad_tracking` on `game_launch` (Android) | no | no | yes, from the second launch |
-| `install_referrer_received` (Android), once per install | no | no | yes, usually from the second launch |
-| `tracking_authorization_changed` (iOS) | no | yes, without `idfa` | yes, with `idfa` |
-
-Below Full the SDK never asks the OS for an advertising ID. It never shows the ATT prompt: call
-`RequestTrackingAuthorization` (iOS 14+, your Info.plist needs `NSUserTrackingUsageDescription`) or
-`NotifyTrackingAuthorizationChanged` after your own prompt resolves. `AttWaitSeconds` holds `game_launch` while the
-prompt is unanswered, so it can carry the answer. On Android this adds the `AD_ID` permission and the Play Install
-Referrer and advertising-ID libraries.
-
 ### Delete my data
 
 `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call
@@ -149,8 +135,7 @@ nothing before `Init` or after `Shutdown`. What it leaves under `Saved/imtbl_aud
 
 - `consent_sync/`, on purpose: the backend still has to be told. It holds the anonymous ID until the backend accepts the
   call, and is dropped after 30 days or when the backend rejects it for good.
-- `app_version` (the game's version) and the flags `skan_registered` (iOS) and `install_referrer_sent` (Android): none
-  holds player data.
+- `app_version` (the game's version): it holds no player data.
 - Anything the OS refuses to delete (a locked file, say): a warning is logged and the IDs are used again if consent is
   raised. If the disk refuses to save None, the consent file is deleted instead, `OnError` reports `ConsentPersistFailed`,
   and the next launch uses **Default Consent**.
@@ -180,28 +165,16 @@ with your secret key, which needs the anonymous or user ID: read it with `GetAno
   from), `timezone`, `locale` and `screen`. `game_launch` carries the platform, build and engine version, device model, GPU,
   CPU, memory and display details. `screen_dpi` is derived from Unreal's DPI scale factor, so it is approximate. Nothing is
   sent at consent `None`.
-- **iOS privacy manifest.** `Resources/PrivacyManifest/Base/` (no tracking) and `.../Attribution/` (IDFA, tracking domain
-  `api.immutable.com`) each hold a `PrivacyInfo.xcprivacy`. `ImmutableAudience.Build.cs` adds the attribution one when
-  `bEnableMobileAttribution=True` is in `DefaultGame.ini`, and the base one otherwise. If your project ships its own
-  manifest, merge them.
-- **Google Play data safety.** With the defaults the SDK collects a device and anonymous ID, in-app events and sessions,
-  and device details, all for analytics and not shared. The advertising ID and install referrer need Enable Mobile
-  Attribution and Full consent. User IDs come only from your `Identify` calls and purchases from your `TrackPurchase`
-  calls. Data is encrypted in transit. Confirm the form with your legal team.
 
 ## Known limits
 
-- iOS, Android and console code has never been built or run (the iOS code has not even been compiled). The consent rules
-  are tested in the engine-free core; the platform providers are not.
+- iOS, Android and console code has never been built or run.
+- The Blueprint-only install in Install step 3 was tried by hand only on Windows, with Unreal 5.5.4 from the Epic
+  Launcher. It has not been tried on Mac or on other engine versions.
 - Steam and Epic detection have not been run against the real Steam client or Epic launcher. The Steam user is identified
   once, at `Init`, and only if consent is already Full then.
 - Button clicks are tested by pressing a button's widget directly, not in a game with a window, on a phone, on a Windows
   touchscreen or on a CommonUI button. Enable In Editor and Play In Editor have not been run in CI.
-- The iOS privacy manifest has not been checked on a real iOS build, and the iOS toolchain may not copy it into the `.app`.
-  Look for `PrivacyInfo.xcprivacy` at the root of `YourGame.app`; if it is missing, copy the matching file to
-  `Build/IOS/Resources/PrivacyInfo.xcprivacy`.
-- On Android, an app killed while saving can leave a `gaid.tmp` or `install_referrer.tmp` that `EraseAndStop` does not
-  delete (read from the code, not tested on a device).
 - The backend accepting any properties for `scene_loaded`, `scene_unloaded` and `button_clicked` was read from its
   validation code, not checked with a live send.
 - `OnlineSubsystem` is a hard dependency, used only to detect Steam and read the Steam user. A game that must not load it

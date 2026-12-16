@@ -88,11 +88,6 @@ struct Config {
   Value launch_properties = Value::MakeObject();
   // Extra members merged into every message's "context" (engine, OS, ...).
   Value context = Value::MakeObject();
-  // Mobile attribution: off unless switched on AND the platform layer supplies a provider (not owned).
-  bool enable_mobile_attribution = false;
-  class IAttributionProvider* attribution = nullptr;
-  // iOS: hold game_launch up to this long while the ATT prompt is unanswered, so it can carry the answer. 0 = send at once.
-  double att_wait_seconds = 0;
   AutocaptureConfig autocapture;
   std::function<void(const AudienceError&)> on_error;
   std::function<void(const std::string&)> on_log;      // diagnostic lines, optional

@@ -4,7 +4,6 @@
 #include <cmath>
 #include <limits>
 
-#include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/Autocapture.h"
 #include "ImmutableAudienceCore/TypedEvents.h"
 #include "check.h"
@@ -56,17 +55,6 @@ struct Rig {
     const Value* p = found[index].Find("properties");
     return p ? p->ToJson() : std::string("<no properties>");
   }
-};
-
-struct FakeProvider : IAttributionProvider {
-  int att = 3;
-  int skan_calls = 0;
-  int AttStatus() override { return att; }
-  std::optional<std::string> Idfa() override { return std::nullopt; }
-  std::optional<GaidInfo> CachedGaid() override { return std::nullopt; }
-  std::optional<std::string> InstallReferrer() override { return std::nullopt; }
-  bool RegisterSkan() override { ++skan_calls; return true; }
-  void ClearAdIds() override {}
 };
 
 AutocaptureConfig WithCap(int cap) {
@@ -126,41 +114,6 @@ TEST(shutdown_twice_and_init_after_a_failed_init_are_harmless) {
   r.Init(ConsentLevel::kAnonymous);
   CHECK_TRUE(r.client.initialized());
   CHECK_EQ(r.Count("session_start"), std::size_t(2));
-}
-
-TEST(a_later_init_can_use_new_settings_and_leaves_nothing_of_the_old_ones) {
-  Rig r;
-  FakeProvider provider;
-  r.tweak = [&](Config& c) {
-    c.enable_mobile_attribution = true;
-    c.attribution = &provider;
-  };
-  r.Init(ConsentLevel::kAnonymous);
-  CHECK_TRUE(Contains(r.Props("game_launch", 0), "att_status"));
-  r.client.Shutdown();
-  r.tweak = nullptr;  // the second run has no attribution
-  r.Init(ConsentLevel::kAnonymous);
-  CHECK_EQ(r.Count("game_launch"), std::size_t(2));
-  CHECK_TRUE(!Contains(r.Props("game_launch", 1), "att_status"));
-  CHECK_EQ(provider.skan_calls, 1);
-}
-
-TEST(shutdown_while_game_launch_is_held_for_the_att_answer_leaves_nothing_pending) {
-  Rig r;
-  FakeProvider provider;
-  provider.att = 0;
-  r.tweak = [&](Config& c) {
-    c.enable_mobile_attribution = true;
-    c.attribution = &provider;
-    c.att_wait_seconds = 30;
-  };
-  r.Init(ConsentLevel::kAnonymous);
-  CHECK_EQ(r.Count("game_launch"), std::size_t(0));  // held, waiting for the answer
-  r.client.Shutdown();
-  r.tweak = nullptr;
-  r.Init(ConsentLevel::kNone);
-  r.client.Tick();  // would reach the old run's provider through a stale pending launch
-  CHECK_EQ(r.Count("game_launch"), std::size_t(0));
 }
 
 TEST(shutdown_clears_the_user_and_the_next_init_starts_signed_out) {
@@ -539,8 +492,7 @@ TEST(limiter_built_in_clash_covers_the_names_the_sdk_always_sends) {
   AutocaptureConfig off;
   off.scenes.enabled = off.first_launch.enabled = off.app_updated.enabled = false;
   AutocaptureLimiter limiter(off);  // groups off does not matter: built-in events have no switch
-  for (const char* name : {"game_launch", "session_start", "session_end", "session_heartbeat",
-                           "tracking_authorization_changed", "install_referrer_received"}) {
+  for (const char* name : {"game_launch", "session_start", "session_end", "session_heartbeat"}) {
     CHECK_TRUE(limiter.NoteBuiltInClash(name, ConsentLevel::kAnonymous));
     CHECK_TRUE(!limiter.NoteBuiltInClash(name, ConsentLevel::kAnonymous));
   }
