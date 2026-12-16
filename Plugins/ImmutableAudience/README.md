@@ -19,11 +19,14 @@ Every call, setting, event and status rule is on the [docs site](https://docs.im
    (the releases tagged `audience/vX.Y.Z`). Use the attached ZIP, not `Source code (zip)`: that is the whole repository
    with the v1 plugin at its root, and Unreal does not load Audience from it.
 2. Unzip it into your game's `Plugins/` folder, so you get `Plugins/ImmutableAudience`.
-3. Open your project and enable **Immutable Audience** in Edit > Plugins.
-4. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
+3. Open your project. If it is Blueprint-only, add one C++ class first (Tools > New C++ Class, parent class None, any
+   name). Unreal then asks you to close the editor. Close it, reopen the project and answer Yes when Unreal offers to
+   rebuild. Without a class, Unreal may not be able to build the plugin.
+4. Enable **Immutable Audience** in Edit > Plugins.
+5. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
 
-The plugin is source only, so Unreal builds it with your project. You need the platform's C++ toolchain (Visual Studio
-on Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not
+The plugin is source only, so it is compiled on your machine. You need the platform's C++ toolchain (Visual Studio on
+Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not
 look for plugins below a folder that already holds a `.uplugin` file, and this repository has the v1 plugin at its root.
 
 ## Set up
@@ -166,6 +169,8 @@ with your secret key, which needs the anonymous or user ID: read it with `GetAno
 ## Known limits
 
 - iOS, Android and console code has never been built or run.
+- The Blueprint-only install in Install step 3 was tried by hand only on Windows, with Unreal 5.5.4 from the Epic
+  Launcher. It has not been tried on Mac or on other engine versions.
 - Steam and Epic detection have not been run against the real Steam client or Epic launcher. The Steam user is identified
   once, at `Init`, and only if consent is already Full then.
 - Button clicks are tested by pressing a button's widget directly, not in a game with a window, on a phone, on a Windows
