@@ -23,7 +23,8 @@ Every call, setting, event and status rule is on the [docs site](https://docs.im
    name). Unreal then asks you to close the editor. Close it, reopen the project and answer Yes when Unreal offers to
    rebuild. Without a class, Unreal may not be able to build the plugin.
 4. Enable **Immutable Audience** in Edit > Plugins.
-5. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`.
+5. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`,
+   then build your project.
 
 The plugin is source only, so it is compiled on your machine. You need the platform's C++ toolchain (Visual Studio on
 Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not

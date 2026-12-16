@@ -19,14 +19,6 @@ the job summary and writes no tag and no release. A label added after the merge 
 
 Before a real release, run "Unreal Audience zip test" by hand (Actions tab): it tests the zip on Windows and Mac.
 
-## First Audience release (0.1.0)
-
-`VersionName` is 0.1.0 with no tag, so "Update SDK version" refuses `audience` until one exists. Run "Audience
-release" on `main` with `dry_run` off: it tags the tip of `main` `audience/v0.1.0` and publishes the zip. Before it:
-
-- Confirm the wire values (`Constants.h` still has pending notes).
-- Label older Audience pull requests by hand (kind, plus `audience-only` if no v1 file changed), or Passport lists them.
-
 ## Labels
 
 | Label | Meaning |
