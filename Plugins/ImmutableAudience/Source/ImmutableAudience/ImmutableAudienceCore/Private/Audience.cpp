@@ -66,17 +66,9 @@ std::unique_ptr<Session> Client::MakeSession() {
 }
 
 void Client::EnqueueGameLaunch() {
-  launch_pending_ = false;
   if (!CanTrack(consent_)) return;
   Value props = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
   if (!config_.distribution_platform.empty()) props.Set("distribution_platform", config_.distribution_platform);
-  // Attribution keys win over anything the app put in launch_properties.
-  if (attribution_) {
-    const Value attr = attribution_->LaunchProperties(consent_);
-    if (const Value::Object* o = attr.AsObject()) {
-      for (const auto& m : *o) props.Set(m.first, m.second);
-    }
-  }
   EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), SessionId(), std::nullopt);
 }
 
@@ -117,20 +109,10 @@ Result Client::Init(const Config& config) {
     session_->Start();
   }
 
-  if (config_.enable_mobile_attribution && config_.attribution) {
-    attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
-  }
   for (const std::string& w : Diagnose(config_)) Warn("setup: " + w);
   if (!initialized_) return Result::Ok();
 
-  if (CanTrack(consent_)) {
-    if (attribution_ && config_.att_wait_seconds > 0 && config_.attribution->AttStatus() == 0) {
-      launch_pending_ = true;  // released by Tick, an answer, or the deadline
-      launch_deadline_ = d_.clock.NowUtc() + std::chrono::milliseconds(static_cast<long long>(config_.att_wait_seconds * 1000));
-    } else {
-      EnqueueGameLaunch();
-    }
-  }
+  if (CanTrack(consent_)) EnqueueGameLaunch();
 
   // The version is recorded at every consent level and with the groups switched off, so
   // a later change never sends a stale event. Events are held until consent allows them.
@@ -148,10 +130,6 @@ Result Client::Init(const Config& config) {
     TrackOrHold(AutocaptureGroup::kAppUpdated, kAppUpdatedEvent, props);
   }
   if (!initialized_) return Result::Ok();
-  if (attribution_) {
-    if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
-    if (!launch_pending_) NotifyTrackingAuthorization();
-  }
 
   // Consent changes the backend has not acknowledged yet (offline opt-out, killed app) are sent now.
   for (auto& p : consent_sync_store_->Load()) {
@@ -162,17 +140,6 @@ Result Client::Init(const Config& config) {
   }
   TickConsentSync();
   return Result::Ok();
-}
-
-void Client::NotifyTrackingAuthorization(std::optional<int> known_status) {
-  if (!initialized_ || !attribution_) return;
-  if (launch_pending_) {  // the awaited answer: game_launch carries it
-    EnqueueGameLaunch();
-    return;
-  }
-  if (auto change = attribution_->TrackingChange(consent_, known_status)) {
-    EnqueueTrack("tracking_authorization_changed", *change, SessionId(), std::nullopt);
-  }
 }
 
 std::string Client::AnonymousId() { return initialized_ ? identity_->AnonymousId(consent_) : std::string(); }
@@ -355,7 +322,6 @@ void Client::SetConsent(ConsentLevel level) {
       previous == ConsentLevel::kNone ? identity_->AnonymousId(level) : identity_->Peek();
 
   consent_ = level;
-  if (attribution_) attribution_->OnConsentChanged(level);
   if (level != ConsentLevel::kFull) {  // a downgrade out of Full drops the user id
     user_id_.clear();
     identity_type_.reset();
@@ -390,14 +356,12 @@ void Client::EraseAndStop() {
   if (!initialized_ || erasing_) return;  // erasing_: an error handler that retries must not recurse while saves fail
   erasing_ = true;
   const std::weak_ptr<bool> alive = alive_;
-  launch_pending_ = false;
   pending_autocapture_.clear();  // a held first_launch is an unsent event too
   queue_->PurgeAll();  // before SetConsent: its error callback may call Shutdown, which would save these events
   if (consent_ != ConsentLevel::kNone) {
     SetConsent(ConsentLevel::kNone);
   } else {
     // SetConsent returns early at None, so nothing would be saved and the next launch would use the config default.
-    if (attribution_) attribution_->OnConsentChanged(ConsentLevel::kNone);
     const bool identity_erased = identity_->Reset();
     const bool persisted = PersistConsent(ConsentLevel::kNone);
     if (!identity_erased) Warn(kIdentityNotErased);
@@ -545,7 +509,6 @@ void Client::SendNext() {
 
 void Client::Tick() {
   if (!initialized_) return;
-  if (launch_pending_ && (d_.clock.NowUtc() >= launch_deadline_ || config_.attribution->AttStatus() != 0)) EnqueueGameLaunch();
   if (session_) session_->Tick();
   TickConsentSync();
   if (!initialized_) return;
@@ -589,11 +552,9 @@ void Client::Shutdown() {
   consent_syncs_.clear();  // the records stay on disk and are resumed by the next Init
   consent_sync_store_.reset();
   consent_store_.reset();
-  attribution_.reset();  // the provider it points at belongs to the owner and may be replaced before the next Init
   autocapture_.reset();
   scenes_.ForgetAdditive();  // their loads belong to a run that ended
   pending_autocapture_.clear();
-  launch_pending_ = false;
   erasing_ = false;
   user_id_.clear();
   identity_type_.reset();

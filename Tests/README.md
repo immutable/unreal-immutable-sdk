@@ -25,8 +25,7 @@ single byte.
 | `core_test.cpp` | JSON parser, consent and identity stores, sessions, disk queue |
 | `transport_test.cpp` | Every HTTP outcome: 2xx with rejections, 4xx, 5xx, 429 with Retry-After, offline, backoff schedule |
 | `client_test.cpp` | Init, consent rules, identify, alias, reset, consent sync retries, flush, restart, queue size, and the wire-contract check on every message type |
-| `attribution_test.cpp` | Mobile attribution rules by consent level |
-| `features_test.cpp` | ATT wait, EraseAndStop, distribution platform |
+| `features_test.cpp` | EraseAndStop, distribution platform |
 | `extras_test.cpp` | The setup self-check |
 | `operating_system_test.cpp` | The userAgent text per platform from fixed engine values, and which time zones are sent |
 | `client_behaviour_test.cpp` | Shutdown then re-init, the user getters, the flush result, per-group caps and sampling, level events, button clicks, the duplicate warning |

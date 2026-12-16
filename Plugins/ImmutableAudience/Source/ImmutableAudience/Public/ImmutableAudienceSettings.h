@@ -97,12 +97,4 @@ public:
 	/** The share of sessions that send button_clicked events, 0 to 1. Decided once per session. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackButtonClicks"))
 	double ButtonClicksSampleRate = 1.0;
-
-	/** Sends iOS ATT status, SKAdNetwork registration and IDFA, and the Android advertising ID and install referrer, each at the consent level it needs. Never prompts for ATT. Off by default; on Android it adds the AD_ID permission and two Play dependencies. */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
-	bool bEnableMobileAttribution = false;
-
-	/** iOS: hold game_launch up to this many seconds while the ATT prompt is unanswered, so it can carry the answer. 0 sends at once. */
-	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile", meta = (ClampMin = "0", ClampMax = "10", EditCondition = "bEnableMobileAttribution"))
-	float AttWaitSeconds = 0.f;
 };

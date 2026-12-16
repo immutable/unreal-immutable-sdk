@@ -7,7 +7,6 @@
 #include <string>
 #include <vector>
 
-#include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/Autocapture.h"
 #include "ImmutableAudienceCore/EventQueue.h"
 #include "ImmutableAudienceCore/MessageBuilder.h"
@@ -64,8 +63,6 @@ class Client {
   // and every unsent event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued
   // events.
   void EraseAndStop();
-  // iOS: call when the ATT prompt resolves (or the app resumes) so tracking_authorization_changed can fire.
-  void NotifyTrackingAuthorization(std::optional<int> known_status = std::nullopt);
   // Settings that look wrong or have no effect; also logged at Init. For setup checks and for agents.
   static std::vector<std::string> Diagnose(const Config& config);
   // Unsent events, in memory and on disk. 0 before Init and after Shutdown.
@@ -141,10 +138,6 @@ class Client {
   std::unique_ptr<ConsentSyncStore> consent_sync_store_;
   std::unique_ptr<IdentityStore> identity_;
   std::unique_ptr<EventQueue> queue_;
-  std::unique_ptr<Attribution> attribution_;
-  // game_launch held back while the iOS ATT prompt is unanswered (Config::att_wait_seconds).
-  bool launch_pending_ = false;
-  std::chrono::system_clock::time_point launch_deadline_;
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;

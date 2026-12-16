@@ -1,5 +1,4 @@
 // The setup self-check.
-#include "ImmutableAudienceCore/Attribution.h"
 #include "check.h"
 #include "fakes.h"
 
@@ -41,15 +40,14 @@ TEST(init_sends_each_setup_warning_to_the_warning_callback) {
   bad.publishable_key = "pk";
   bad.base_url = "http://localhost";
   bad.consent = ConsentLevel::kFull;
-  bad.enable_mobile_attribution = true;
   std::vector<std::string> warnings;
   int logged = 0;
   bad.on_warning = [&](const std::string& line) { warnings.push_back(line); };
   bad.on_log = [&](const std::string& line) { if (line.rfind("setup: ", 0) == 0) ++logged; };
   CHECK_TRUE(r.client.Init(bad).ok);
   CHECK_EQ(warnings.size(), Client::Diagnose(bad).size());
-  CHECK_EQ(warnings.size(), std::size_t(3));
-  const char* expected[] = {"https", "Full", "no provider"};
+  CHECK_EQ(warnings.size(), std::size_t(2));
+  const char* expected[] = {"https", "Full"};
   for (std::size_t i = 0; i < warnings.size(); ++i) {
     CHECK_TRUE(warnings[i].rfind("setup: ", 0) == 0);
     CHECK_TRUE(warnings[i].find(expected[i]) != std::string::npos);

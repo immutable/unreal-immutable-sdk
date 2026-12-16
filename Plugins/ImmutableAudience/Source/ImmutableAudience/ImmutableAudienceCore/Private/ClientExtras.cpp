@@ -12,7 +12,6 @@ std::vector<std::string> Client::Diagnose(const Config& c) {
   if (c.publishable_key.empty()) w.push_back("no publishable key: nothing is sent");
   if (!c.base_url.empty() && !StartsWith(c.base_url, "https://")) w.push_back("base url is not https: events and the key travel in clear text");
   if (c.consent == ConsentLevel::kFull) w.push_back("default consent is Full: only right if your legal basis allows it before the player chooses");
-  if (c.enable_mobile_attribution && !c.attribution) w.push_back("mobile attribution is on but this platform has no provider");
   return w;
 }
 

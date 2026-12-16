@@ -107,6 +107,5 @@ Panel->FindNamed<UButton>(AudienceSampleNames::BtnInit)->OnClicked.Broadcast();
 
 ## Not covered
 
-- The iOS ATT prompt, which needs the mobile build.
 - A Load Scene button, which needs a second map asset.
 - Passport, Auth and Wallet.
