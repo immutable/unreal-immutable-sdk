@@ -554,6 +554,147 @@ TEST(a_failed_save_of_none_removes_the_older_level_so_the_next_launch_is_not_mor
   }
 }
 
+TEST(a_failed_save_of_none_keeps_its_tmp_file_so_the_older_level_does_not_come_back) {
+  for (const bool through_erase : {true, false}) {
+    Rig r;
+    r.Init(ConsentLevel::kFull);
+    r.client.SetConsent(ConsentLevel::kAnonymous);
+    r.files.fail_replaces = true;
+    if (through_erase) {
+      r.client.EraseAndStop();
+    } else {
+      r.client.SetConsent(ConsentLevel::kNone);
+    }
+    CHECK_EQ(r.files.files[kConsentFile], std::string("1"));
+    CHECK_EQ(r.files.files[std::string(kConsentFile) + ".tmp"], std::string("0"));
+    CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+    CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+    CHECK_EQ(std::count_if(r.errors.begin(), r.errors.end(),
+                           [](const AudienceError& e) { return e.code == ErrorCode::kConsentPersistFailed; }),
+             1);
+    r.files.fail_replaces = false;
+    r.client.Shutdown();
+    for (const ConsentLevel config_default : {ConsentLevel::kFull, ConsentLevel::kAnonymous}) {
+      r.Init(config_default);
+      CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+      r.client.Shutdown();
+    }
+  }
+}
+
+TEST(a_stale_more_permissive_tmp_file_does_not_come_back_after_a_failed_save) {
+  Rig r;
+  r.Init(ConsentLevel::kFull);
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  r.files.fail_replaces = true;
+  r.client.SetConsent(ConsentLevel::kFull);  // the replace fails: the .tmp holds 2, the main file still 1
+  CHECK_EQ(r.files.files[kConsentFile], std::string("1"));
+  CHECK_EQ(r.files.files[std::string(kConsentFile) + ".tmp"], std::string("2"));
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kFull);  // an upgrade that failed is not undone
+  r.files.fail_replaces = false;
+  r.files.fail_writes = true;  // the .tmp cannot be opened, so the downgrade is not saved at all
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_EQ(r.files.files[kConsentFile], std::string("1"));
+  CHECK_TRUE(!r.files.Exists(std::string(kConsentFile) + ".tmp"));
+  r.client.Shutdown();
+  r.files.fail_writes = false;
+  for (const ConsentLevel config_default : {ConsentLevel::kFull, ConsentLevel::kAnonymous}) {
+    r.Init(config_default);
+    CHECK_TRUE(r.client.consent() == ConsentLevel::kAnonymous);
+    r.client.Shutdown();
+  }
+}
+
+TEST(a_downgrade_that_cannot_be_saved_does_not_leave_the_more_permissive_main_file) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kFull);
+  CHECK_EQ(r.files.files[kConsentFile], std::string("2"));
+  r.files.fail_writes = true;
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(!r.files.Exists(kConsentFile));
+  r.client.Shutdown();
+  r.files.fail_writes = false;
+  r.Init(ConsentLevel::kAnonymous);
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kAnonymous);
+}
+
+TEST(a_downgrade_whose_replace_failed_is_not_undone_at_the_next_launch) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kFull);
+  r.files.fail_replaces = true;
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_EQ(r.files.files[kConsentFile], std::string("2"));
+  r.client.Shutdown();
+  r.files.fail_replaces = false;
+  r.Init(ConsentLevel::kFull);
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kAnonymous);
+}
+
+TEST(a_downgrade_that_cannot_make_a_new_file_is_saved_by_overwriting_the_old_one) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kFull);
+  r.files.fail_next_writes = 2;  // both saves fail, the overwrite after them works
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_EQ(r.files.files[kConsentFile], std::string("1"));
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kAnonymous);
+  CHECK_EQ(std::count_if(r.errors.begin(), r.errors.end(),
+                         [](const AudienceError& e) { return e.code == ErrorCode::kConsentPersistFailed; }),
+           1);
+  r.client.Shutdown();
+  r.Init(ConsentLevel::kFull);  // a config default above the choice must not be used
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kAnonymous);
+}
+
+TEST(a_downgrade_that_cannot_be_overwritten_either_is_cleared_and_leaves_the_config_default) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kFull);
+  r.files.fail_writes = true;
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_TRUE(!r.files.Exists(kConsentFile));
+  CHECK_TRUE(ConsentStore(r.files).Load() == std::nullopt);
+  r.client.Shutdown();
+  r.files.fail_writes = false;
+  r.Init(ConsentLevel::kFull);
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kFull);  // nothing is saved, so the config default applies
+}
+
+TEST(a_save_of_none_that_cannot_make_a_new_file_is_saved_by_overwriting_the_old_one) {
+  for (const bool through_erase : {true, false}) {
+    Rig r;
+    r.Init(ConsentLevel::kFull);
+    r.client.SetConsent(ConsentLevel::kAnonymous);
+    r.files.fail_next_writes = 2;
+    if (through_erase) {
+      r.client.EraseAndStop();
+    } else {
+      r.client.SetConsent(ConsentLevel::kNone);
+    }
+    CHECK_EQ(r.files.files[kConsentFile], std::string("0"));
+    r.client.Shutdown();
+    r.Init(ConsentLevel::kFull);
+    CHECK_TRUE(r.client.consent() == ConsentLevel::kNone);
+  }
+}
+
+TEST(a_more_permissive_tmp_file_does_not_beat_the_overwrite_of_a_failed_downgrade) {
+  Rig r;
+  r.Init(ConsentLevel::kAnonymous);
+  r.client.SetConsent(ConsentLevel::kFull);
+  r.files.files[std::string(kConsentFile) + ".tmp"] = "2";  // an earlier save that did not finish
+  r.files.fail_next_writes = 2;
+  r.client.SetConsent(ConsentLevel::kAnonymous);
+  CHECK_EQ(r.files.files[kConsentFile], std::string("1"));
+  CHECK_TRUE(!r.files.Exists(std::string(kConsentFile) + ".tmp"));
+  CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kAnonymous);
+  r.client.Shutdown();
+  r.Init(ConsentLevel::kFull);
+  CHECK_TRUE(r.client.consent() == ConsentLevel::kAnonymous);
+}
+
 TEST(a_failed_save_of_a_level_above_none_keeps_the_saved_none) {
   Rig r;
   r.Init(ConsentLevel::kFull);

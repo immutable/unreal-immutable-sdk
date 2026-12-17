@@ -13,20 +13,35 @@ bool ConsentStore::Save(ConsentLevel level) {
   return files_.WriteAtomic(kConsentFile, std::to_string(static_cast<int>(level)));
 }
 
+bool ConsentStore::TryOverwrite(ConsentLevel level) {
+  return files_.WriteInPlace(kConsentFile, std::to_string(static_cast<int>(level)));
+}
+
 void ConsentStore::Clear() {
   files_.Remove(kConsentFile);
   files_.Remove(std::string(kConsentFile) + ".tmp");  // Load would read it back
 }
 
-std::optional<ConsentLevel> ConsentStore::Load() {
-  std::string text;
-  // When the main file is gone, a leftover .tmp is the complete latest choice (the replace did not finish), so use it.
-  if (!files_.ReadAll(kConsentFile, &text) && !files_.ReadAll(std::string(kConsentFile) + ".tmp", &text)) return std::nullopt;
-  text = Trim(text);
+namespace {
+std::optional<ConsentLevel> ParseConsent(const std::string& raw) {
+  const std::string text = Trim(raw);
   if (text == "0") return ConsentLevel::kNone;
   if (text == "1") return ConsentLevel::kAnonymous;
   if (text == "2") return ConsentLevel::kFull;
   return std::nullopt;
+}
+}  // namespace
+
+void ConsentStore::RemoveUnfinishedWrite() { files_.Remove(std::string(kConsentFile) + ".tmp"); }
+
+std::optional<ConsentLevel> ConsentStore::Load() {
+  std::string text;
+  // A .tmp exists only between the write and the replace, so a whole one is newer than the main file.
+  if (files_.ReadAll(std::string(kConsentFile) + ".tmp", &text)) {
+    if (const auto level = ParseConsent(text)) return level;
+  }
+  if (!files_.ReadAll(kConsentFile, &text)) return std::nullopt;
+  return ParseConsent(text);
 }
 
 std::string ConsentSyncStore::Add(const std::string& body) {
@@ -69,17 +84,20 @@ void ConsentSyncStore::Remove(const std::string& name) {
 }
 
 bool IdentityStore::ReadFile(std::string* content) {
-  if (files_.ReadAll(kIdentityFile, content)) return true;
-  // The main file is gone, so a replace did not finish and the .tmp is the latest record. It counts only when whole: a
-  // crash while it was written leaves a fragment, and a fragment must never be taken for an id.
+  // A .tmp exists only between the write and the replace, so a whole one is newer than the main file. It counts only
+  // when whole: a crash while it was written leaves a fragment, and a fragment must never be taken for an id.
   std::string tmp;
   Value v;
-  if (!files_.ReadAll(std::string(kIdentityFile) + ".tmp", &tmp) || !Value::Parse(Trim(tmp), &v)) return false;
-  const Value* anon = v.Find("anonymousId");
-  const Value* device = v.Find("deviceId");
-  if (!anon || !anon->AsString() || !device || !device->AsString()) return false;
-  *content = tmp;
-  return true;
+  if (files_.ReadAll(std::string(kIdentityFile) + ".tmp", &tmp) && Value::Parse(Trim(tmp), &v)) {
+    const Value* anon = v.Find("anonymousId");
+    const Value* device = v.Find("deviceId");
+    if (anon && anon->AsString() && !anon->AsString()->empty() && device && device->AsString() &&
+        !device->AsString()->empty()) {
+      *content = tmp;
+      return true;
+    }
+  }
+  return files_.ReadAll(kIdentityFile, content);
 }
 
 bool IdentityStore::RemoveFile() {
@@ -178,6 +196,7 @@ void IdentityStore::ClearCache() {
 LaunchKind VersionTracker::Observe(const std::string& current, bool had_prior_state, std::string* previous_version) {
   if (current.empty()) return LaunchKind::kNone;
   std::string previous;
+  // Main file only, unlike consent and identity: a stale value only repeats update events, not a privacy promise.
   const bool has_previous = files_.ReadAll(kAppVersionFile, &previous) && !(previous = Trim(previous)).empty();
   if (has_previous && previous == current) return LaunchKind::kNone;
   files_.WriteAtomic(kAppVersionFile, current);  // a failed write may repeat the event; better than never

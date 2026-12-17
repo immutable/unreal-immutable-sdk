@@ -21,9 +21,13 @@ class ConsentStore {
  public:
   explicit ConsentStore(IFileStore& files) : files_(files) {}
   bool Save(ConsentLevel level);
+  // Overwrites the main file without a temp file, for when Save cannot make one. False if there is no main file.
+  bool TryOverwrite(ConsentLevel level);
   // Deletes the saved level and any unfinished write of it, so the next launch uses the config default.
   void Clear();
-  // Empty on missing, malformed or unreadable file.
+  // Deletes only the unfinished write, so the main file is read again.
+  void RemoveUnfinishedWrite();
+  // Empty on missing, malformed or unreadable file. A whole .tmp (a replace that did not finish) beats the main file.
   std::optional<ConsentLevel> Load();
 
  private:
@@ -52,7 +56,8 @@ class ConsentSyncStore {
 };
 
 // Anonymous id + device id. The device id survives RotateAnonymous (logout) and both are
-// wiped by Reset (opt-out). On a failed write the ids still live in memory for this run.
+// wiped by Reset (opt-out). On a failed write the ids still live in memory for this run, and a whole .tmp beats the
+// main file at the next launch.
 class IdentityStore {
  public:
   IdentityStore(IFileStore& files, IIdGenerator& ids) : files_(files), ids_(ids) {}

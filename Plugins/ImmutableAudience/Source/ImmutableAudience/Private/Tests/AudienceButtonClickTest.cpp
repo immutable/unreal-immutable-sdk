@@ -43,6 +43,16 @@ public:
 		Files[Path] = Data;
 		return true;
 	}
+	bool WriteInPlace(const std::string& Path, const std::string& Data) override
+	{
+		const auto Found = Files.find(Path);
+		if (Found == Files.end())
+		{
+			return false;
+		}
+		Found->second = Data;
+		return true;
+	}
 	bool Remove(const std::string& Path) override { return Files.erase(Path) > 0; }
 	bool Exists(const std::string& Path) override
 	{
