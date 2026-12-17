@@ -1,6 +1,6 @@
 # Immutable Audience for Unreal Engine
 
-Analytics and attribution for [Immutable Audience](https://docs.immutable.com/docs/products/audience).
+Analytics and attribution for [Immutable Audience](https://docs.immutable.com/audience).
 Native C++ over HTTPS: no embedded browser, no Passport dependency. Written for Unreal Engine 5.5 to 5.8.
 
 > **Status:** alpha. APIs and behaviour may change between releases.
@@ -11,7 +11,8 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency. Written for 
 | iOS, Android | Not supported yet. |
 | PlayStation 5, Xbox, Switch | Only the distribution platform name is set (`playstation`, `xbox`, `switch`). Never built. |
 
-Every call, setting, event and status rule is on the [docs site](https://docs.immutable.com/docs/products/audience).
+Setup is in the [Unreal SDK guide](https://docs.immutable.com/audience/track/unreal-sdk). Every call, setting, event and
+status rule is in the [SDK reference](https://docs.immutable.com/audience/reference/sdks#unreal-sdk).
 
 ## Install
 
@@ -106,10 +107,11 @@ Immutable Audience > Automatic Events.
 
 ## Where it runs
 
-The subsystem is not created for dedicated servers or commandlets, and not in the editor or Play In Editor unless
-**Enable In Editor** (default off) is on. Where it is not created, `GetSubsystem<UImmutableAudienceSubsystem>()` returns
-null: null-check it in C++ code that also runs in the editor. With Enable In Editor on, every PIE client gets its own queue,
-identity and consent files under `Saved/ImmutableAudiencePIE/<instance>/`, and editor events are marked as test traffic.
+The subsystem is not created for dedicated servers or commandlets, and not in the editor or Play In Editor if
+**Enable In Editor** (default on) is turned off. Where it is not created, `GetSubsystem<UImmutableAudienceSubsystem>()`
+returns null: null-check it in C++ code that also runs on a dedicated server or with Enable In Editor off. Every PIE client
+gets its own queue, identity and consent files under `Saved/ImmutableAudiencePIE/<instance>/`, and editor events are always
+marked as test traffic.
 
 Losing focus pauses the session and regaining it resumes. A pause longer than 30 seconds ends the session on resume and
 starts a new one (fixed, not a setting).

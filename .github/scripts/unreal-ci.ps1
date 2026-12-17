@@ -463,7 +463,7 @@ function Write-GameOutput([string]$Name) {
 # engine finished starting. The settings are written into this fresh copy only, from the repository's test key
 # (UE_CI_AUDIENCE_KEY, never printed or written anywhere else): Anonymous consent so session_start and game_launch are
 # sent, bTestMode so they are flagged as test events, and the dev API as BaseUrl. A -game launch has GIsEditor false, so
-# the SDK starts without Enable In Editor and nothing else marks its events as test traffic.
+# nothing else marks its events as test traffic.
 # A first launch with a throwaway key and LogHttp at Verbose reads the URL the SDK really sends to, and the real key is only
 # written once that is the dev API: an unreadable BaseUrl falls back to production, which must never see the key.
 # -benchmark -seconds is not used: it is game time, the engine skips the waits and ends in about a second.

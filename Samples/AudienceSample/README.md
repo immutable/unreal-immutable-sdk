@@ -36,7 +36,7 @@ Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target 
 
 ## Run it
 
-Run it as a `-game` launch. The Audience subsystem is not created in the editor or in Play In Editor unless **Enable In Editor** is on, and never in commandlets, so the buttons would fail there. A `-game` launch is neither, so it works.
+Run it as a `-game` launch. The Audience subsystem is not created in commandlets, or in the editor and Play In Editor if **Enable In Editor** is off, so the buttons would fail there. A `-game` launch is neither, so it always works.
 
 ```bash
 UnrealEditor AudienceSample.uproject -game -windowed -ResX=1400 -ResY=900 -AudienceKey=pk_imapik-test-yourkey

@@ -46,9 +46,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
 	FString BaseUrl;
 
-	/** Run in the editor and Play In Editor. Off by default, so editor sessions never reach your dashboards. Each PIE client then keeps its own queue, identity and consent files under Saved/ImmutableAudiencePIE/. */
+	/** Run in the editor and Play In Editor. Editor sessions are always tagged as test events. Each PIE client keeps its own queue, identity and consent files under Saved/ImmutableAudiencePIE/. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Advanced")
-	bool bEnableInEditor = false;
+	bool bEnableInEditor = true;
 
 	/** Sends first_launch once per install. Leave the sample rate at 1: a player sampled out never sends it later. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events")

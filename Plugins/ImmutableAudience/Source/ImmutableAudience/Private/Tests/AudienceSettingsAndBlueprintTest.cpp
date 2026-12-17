@@ -25,6 +25,7 @@ bool FAudienceSettingsDefaultsTest::RunTest(const FString&)
 	TestEqual(TEXT("first launch cap"), Settings->FirstLaunchMaxPerSession, 1);
 	TestTrue(TEXT("app updated on"), Settings->bTrackAppUpdated);
 	TestEqual(TEXT("app updated cap"), Settings->AppUpdatedMaxPerSession, 1);
+	TestTrue(TEXT("enable in editor on"), Settings->bEnableInEditor);
 	for (const double Rate : {Settings->LevelEventsSampleRate, Settings->ButtonClicksSampleRate, Settings->FirstLaunchSampleRate, Settings->AppUpdatedSampleRate})
 	{
 		TestEqual(TEXT("every session is sampled"), Rate, 1.0);

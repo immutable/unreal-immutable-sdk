@@ -23,7 +23,7 @@ class IMMUTABLEAUDIENCE_API UImmutableAudienceSubsystem : public UGameInstanceSu
 	GENERATED_BODY()
 
 public:
-	/** False for dedicated servers and commandlets, and for the editor and PIE unless Enable In Editor is on. GetSubsystem then returns null. */
+	/** False for dedicated servers and commandlets, and for the editor and PIE if Enable In Editor is off. GetSubsystem then returns null. */
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
