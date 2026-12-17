@@ -370,10 +370,20 @@ void Client::EraseAndStop() {
   if (!alive.expired()) erasing_ = false;  // an error callback may have shut the client down or destroyed it
 }
 
-// A None that cannot be saved must not leave an older, more permissive level for the next launch.
+// A level that cannot be saved must not leave an older, more permissive one for the next launch.
 bool Client::PersistConsent(ConsentLevel level) {
   if (consent_store_->Save(level) || consent_store_->Save(level)) return true;
-  if (level == ConsentLevel::kNone) consent_store_->Clear();
+  // A .tmp at or below this level stays and wins. Clear() leaves the config default for the next launch, so it goes last.
+  const auto brings_back_more = [&] {
+    const std::optional<ConsentLevel> next = consent_store_->Load();
+    return next && *next > level;
+  };
+  if (brings_back_more()) {
+    // The .tmp goes first or it would win over the overwrite. One byte often fits where a new file does not.
+    consent_store_->RemoveUnfinishedWrite();
+    consent_store_->TryOverwrite(level);
+    if (brings_back_more()) consent_store_->Clear();
+  }
   return false;
 }
 

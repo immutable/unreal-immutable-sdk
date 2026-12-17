@@ -50,6 +50,32 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreWriteInPlaceTest, "Immutable.Audience.Ports.WriteInPlaceOverwritesAndNeverCreates",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceFileStoreWriteInPlaceTest::RunTest(const FString&)
+{
+	FUnrealFileStore Files;
+	const std::string Dir = "imtbl_audience_test_in_place";
+	const std::string Path = Dir + "/file";
+	std::string Out;
+
+	TestFalse(TEXT("a missing file is not written"), Files.WriteInPlace(Path, "1"));
+	TestFalse(TEXT("a missing file is not created"), Files.Exists(Path));
+
+	TestTrue(TEXT("write the old value"), Files.WriteAtomic(Path, "2"));
+	TestTrue(TEXT("overwrite it"), Files.WriteInPlace(Path, "1"));
+	TestTrue(TEXT("the new value is read"), Files.ReadAll(Path, &Out) && Out == "1");
+	TestFalse(TEXT("no .tmp is left"), Files.Exists(Path + ".tmp"));
+
+	TestTrue(TEXT("write a longer old value"), Files.WriteAtomic(Path, "22\n"));
+	TestTrue(TEXT("overwrite it with a shorter one"), Files.WriteInPlace(Path, "1"));
+	TestTrue(TEXT("nothing of the old value is left"), Files.ReadAll(Path, &Out) && Out == "1");
+
+	Files.Remove(Path);
+	Files.Remove(Dir);
+	return true;
+}
+
 #if PLATFORM_WINDOWS
 // The replace fails for a real reason: the file is open elsewhere without delete sharing. The old value must survive.
 // The old delete-then-move code would pass this too (the delete also fails on a locked file): it guards the failure
@@ -84,6 +110,32 @@ bool FAudienceFileStoreLockedTest::RunTest(const FString&)
 	Files.Remove(Path);
 	Files.Remove(Path + ".tmp");
 	Files.Remove(Dir);
+	return true;
+}
+
+// The replace lifts the 260 limit with a \\?\ prefix, so a long project or user path must not stop a save.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreLongPathTest, "Immutable.Audience.Ports.ReplaceWorksPast260Characters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceFileStoreLongPathTest::RunTest(const FString&)
+{
+	FUnrealFileStore Files;
+	const std::string Dir = "imtbl_audience_test_long";
+	const FString Saved = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir());
+	std::string Path = Dir;
+	while (FPaths::Combine(Saved, FromStd(Path + "/file.tmp")).Len() <= 270)
+	{
+		Path += "/" + std::string(40, 'a');
+	}
+	Path += "/file";
+	std::string Out;
+
+	TestTrue(TEXT("the path is past the 260 limit"), FPaths::Combine(Saved, FromStd(Path)).Len() > 260);
+	TestTrue(TEXT("write the old value"), Files.WriteAtomic(Path, "one"));
+	TestTrue(TEXT("replace the old value"), Files.WriteAtomic(Path, "two"));
+	TestTrue(TEXT("the new value is read"), Files.ReadAll(Path, &Out) && Out == "two");
+	TestFalse(TEXT("the .tmp is gone"), Files.Exists(Path + ".tmp"));
+
+	IFileManager::Get().DeleteDirectory(*FPaths::Combine(Saved, FromStd(Dir)), /*RequireExists*/ false, /*Tree*/ true);
 	return true;
 }
 #endif // PLATFORM_WINDOWS

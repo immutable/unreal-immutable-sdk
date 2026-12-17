@@ -32,6 +32,8 @@ class IFileStore {
   virtual bool ReadAll(const std::string& path, std::string* out) = 0;
   // Must replace the file atomically (write temp, then rename).
   virtual bool WriteAtomic(const std::string& path, const std::string& data) = 0;
+  // Overwrites an existing file without a temp file. False if the file does not exist or the write fails; never creates one.
+  virtual bool WriteInPlace(const std::string& path, const std::string& data) = 0;
   virtual bool Remove(const std::string& path) = 0;
   virtual bool Exists(const std::string& path) = 0;  // file or directory
   virtual std::vector<std::string> List(const std::string& dir) = 0;  // file names only

@@ -32,9 +32,10 @@ class SeqIds : public IIdGenerator {
 class FakeFiles : public IFileStore {
  public:
   std::map<std::string, std::string> files;
-  bool fail_writes = false;
+  bool fail_writes = false;  // every write fails, atomic or in place
   int fail_next_writes = 0;  // fails this many writes, then succeeds
   bool fail_removes = false;  // Remove leaves the file in place
+  bool fail_replaces = false;  // the .tmp is written whole but never replaces the file, as on a locked file
 
   bool ReadAll(const std::string& p, std::string* out) override {
     auto it = files.find(p);
@@ -48,7 +49,23 @@ class FakeFiles : public IFileStore {
       fail_next_writes -= 1;
       return false;
     }
+    if (fail_replaces) {
+      files[p + ".tmp"] = d;
+      return false;
+    }
+    files.erase(p + ".tmp");  // the replace consumes the .tmp
     files[p] = d;
+    return true;
+  }
+  bool WriteInPlace(const std::string& p, const std::string& d) override {
+    if (fail_writes) return false;
+    if (fail_next_writes > 0) {
+      fail_next_writes -= 1;
+      return false;
+    }
+    auto it = files.find(p);
+    if (it == files.end()) return false;
+    it->second = d;
     return true;
   }
   bool Remove(const std::string& p) override { return !fail_removes && files.erase(p) > 0; }

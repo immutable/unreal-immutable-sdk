@@ -39,6 +39,7 @@ public:
 	explicit FUnrealFileStore(const FString& SubDir = FString());
 	bool ReadAll(const std::string& Path, std::string* Out) override;
 	bool WriteAtomic(const std::string& Path, const std::string& Data) override;
+	bool WriteInPlace(const std::string& Path, const std::string& Data) override;
 	bool Remove(const std::string& Path) override;
 	bool Exists(const std::string& Path) override;
 	std::vector<std::string> List(const std::string& Dir) override;

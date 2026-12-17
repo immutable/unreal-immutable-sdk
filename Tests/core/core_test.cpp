@@ -126,14 +126,56 @@ TEST(identity_ignores_a_half_written_tmp_file) {
   CHECK_TRUE(partial.Peek().empty());
 }
 
-TEST(identity_prefers_the_main_file_over_a_leftover_tmp_file) {
+TEST(identity_prefers_a_whole_tmp_file_over_the_main_file) {
   FakeFiles f;
   SeqIds ids;
   f.files[kIdentityFile] = R"({"anonymousId":"anon-main","deviceId":"device-main"})";
   f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  IdentityStore peek(f, ids);
+  CHECK_EQ(peek.Peek(), std::string("anon-tmp"));
   IdentityStore s(f, ids);
-  CHECK_EQ(s.AnonymousId(ConsentLevel::kAnonymous), std::string("anon-main"));
-  CHECK_EQ(s.DeviceId(ConsentLevel::kAnonymous), std::string("device-main"));
+  CHECK_EQ(s.AnonymousId(ConsentLevel::kAnonymous), std::string("anon-tmp"));
+  CHECK_EQ(s.DeviceId(ConsentLevel::kAnonymous), std::string("device-tmp"));
+}
+
+TEST(identity_ignores_a_torn_tmp_file_and_reads_the_main_file) {
+  for (const char* torn : {"", R"({"anonymousId":"anon-tm)", R"({"anonymousId":"anon-tmp"})",
+                           R"({"anonymousId":"anon-tmp","deviceId":""})", R"({"anonymousId":"","deviceId":"device-tmp"})",
+                           "anon-tmp"}) {
+    FakeFiles f;
+    SeqIds ids;
+    f.files[kIdentityFile] = R"({"anonymousId":"anon-main","deviceId":"device-main"})";
+    f.files[std::string(kIdentityFile) + ".tmp"] = torn;
+    IdentityStore peek(f, ids);
+    CHECK_EQ(peek.Peek(), std::string("anon-main"));
+    IdentityStore s(f, ids);
+    CHECK_EQ(s.AnonymousId(ConsentLevel::kAnonymous), std::string("anon-main"));
+    CHECK_EQ(s.DeviceId(ConsentLevel::kAnonymous), std::string("device-main"));
+  }
+}
+
+TEST(an_id_change_whose_replace_failed_is_still_read_at_the_next_start) {
+  FakeFiles f;
+  SeqIds ids;
+  IdentityStore s(f, ids);
+  const std::string device = s.DeviceId(ConsentLevel::kFull);
+  const std::string old_anon = s.AnonymousId(ConsentLevel::kFull);
+  f.fail_replaces = true;
+  s.RotateAnonymous();
+  const std::string new_anon = s.AnonymousId(ConsentLevel::kFull);
+  CHECK_TRUE(new_anon != old_anon);
+  IdentityStore next(f, ids);
+  CHECK_EQ(next.AnonymousId(ConsentLevel::kFull), new_anon);
+  CHECK_EQ(next.DeviceId(ConsentLevel::kFull), device);
+}
+
+TEST(the_version_tracker_reads_only_the_main_file) {
+  FakeFiles f;
+  f.files[kAppVersionFile] = "1.0";
+  f.files[std::string(kAppVersionFile) + ".tmp"] = "1.1";
+  std::string prev;
+  CHECK_TRUE(VersionTracker(f).Observe("1.1", true, &prev) == LaunchKind::kUpdated);
+  CHECK_EQ(prev, std::string("1.0"));
 }
 
 TEST(identity_reset_also_removes_a_leftover_tmp_file) {
@@ -189,7 +231,7 @@ TEST(rotating_without_a_device_id_removes_a_leftover_tmp_file) {
   FakeFiles f;
   SeqIds ids;
   f.files[kIdentityFile] = "legacy-uuid";
-  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tmp","deviceId":"device-tmp"})";
+  f.files[std::string(kIdentityFile) + ".tmp"] = R"({"anonymousId":"anon-tm)";
   IdentityStore s(f, ids);
   s.RotateAnonymous();
   CHECK_TRUE(f.files.empty());
@@ -200,7 +242,67 @@ TEST(consent_is_read_from_the_tmp_file_when_only_that_is_left) {
   f.files[std::string(kConsentFile) + ".tmp"] = "2";
   ConsentStore s(f);
   CHECK_TRUE(s.Load() == ConsentLevel::kFull);
-  f.files[kConsentFile] = "1";
+}
+
+TEST(consent_prefers_a_whole_tmp_file_over_the_main_file) {
+  struct Case {
+    const char *main_text, *tmp_text;
+    ConsentLevel expected;
+  };
+  for (const Case& c : {Case{"2", "1", ConsentLevel::kAnonymous}, Case{"2", "0", ConsentLevel::kNone},
+                        Case{"1", "0\n", ConsentLevel::kNone}, Case{"0", "2", ConsentLevel::kFull}}) {
+    FakeFiles f;
+    f.files[kConsentFile] = c.main_text;
+    f.files[std::string(kConsentFile) + ".tmp"] = c.tmp_text;
+    CHECK_TRUE(ConsentStore(f).Load() == c.expected);
+  }
+}
+
+TEST(consent_ignores_a_torn_tmp_file_and_reads_the_main_file) {
+  for (const char* torn : {"", "x", "7", "12"}) {
+    FakeFiles f;
+    f.files[kConsentFile] = "2";
+    f.files[std::string(kConsentFile) + ".tmp"] = torn;
+    CHECK_TRUE(ConsentStore(f).Load() == ConsentLevel::kFull);
+  }
+}
+
+TEST(a_downgrade_whose_replace_failed_is_still_read_at_the_next_start) {
+  FakeFiles f;
+  ConsentStore s(f);
+  CHECK_TRUE(s.Save(ConsentLevel::kFull));
+  f.fail_replaces = true;
+  CHECK_TRUE(!s.Save(ConsentLevel::kAnonymous));
+  CHECK_EQ(f.files[kConsentFile], std::string("2"));
+  CHECK_TRUE(ConsentStore(f).Load() == ConsentLevel::kAnonymous);
+  f.fail_replaces = false;
+  CHECK_TRUE(s.Save(ConsentLevel::kFull));  // a later save that works takes the .tmp away
+  CHECK_TRUE(!f.Exists(std::string(kConsentFile) + ".tmp"));
+  CHECK_TRUE(ConsentStore(f).Load() == ConsentLevel::kFull);
+}
+
+TEST(write_in_place_overwrites_an_existing_file_and_never_creates_one) {
+  FakeFiles f;
+  CHECK_TRUE(!f.WriteInPlace("a/file", "1"));
+  CHECK_TRUE(!f.Exists("a/file"));
+  CHECK_TRUE(f.WriteAtomic("a/file", "2"));
+  CHECK_TRUE(f.WriteInPlace("a/file", "1"));
+  std::string out;
+  CHECK_TRUE(f.ReadAll("a/file", &out) && out == "1");
+  CHECK_TRUE(!f.Exists("a/file.tmp"));
+  f.fail_next_writes = 1;
+  CHECK_TRUE(!f.WriteInPlace("a/file", "0"));
+  CHECK_TRUE(f.ReadAll("a/file", &out) && out == "1");
+}
+
+TEST(consent_overwrite_changes_the_main_file_only_when_there_is_one) {
+  FakeFiles f;
+  ConsentStore s(f);
+  CHECK_TRUE(!s.TryOverwrite(ConsentLevel::kAnonymous));
+  CHECK_TRUE(!f.Exists(kConsentFile));
+  CHECK_TRUE(s.Save(ConsentLevel::kFull));
+  CHECK_TRUE(s.TryOverwrite(ConsentLevel::kAnonymous));
+  CHECK_EQ(f.files[kConsentFile], std::string("1"));
   CHECK_TRUE(s.Load() == ConsentLevel::kAnonymous);
 }
 

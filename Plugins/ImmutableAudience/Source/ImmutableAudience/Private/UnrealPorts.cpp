@@ -94,6 +94,28 @@ bool FUnrealFileStore::WriteAtomic(const std::string& Path, const std::string& D
 #endif
 }
 
+bool FUnrealFileStore::WriteInPlace(const std::string& Path, const std::string& Data)
+{
+	const FString Full = Resolve(Path);
+	IPlatformFile& Files = FPlatformFileManager::Get().GetPlatformFile();
+	if (!Files.FileExists(*Full))
+	{
+		return false;
+	}
+	// Append mode opens without truncating, so a write that finds no free space leaves the old bytes in place.
+	TUniquePtr<IFileHandle> Handle(Files.OpenWrite(*Full, /*bAppend*/ true, /*bAllowRead*/ true));
+	if (!Handle || !Handle->Seek(0))
+	{
+		return false;
+	}
+	const int64 Size = static_cast<int64>(Data.size());
+	if (!Handle->Write(reinterpret_cast<const uint8*>(Data.data()), Size))
+	{
+		return false;
+	}
+	return Handle->Size() <= Size || Handle->Truncate(Size);
+}
+
 bool FUnrealFileStore::Remove(const std::string& Path)
 {
 	return IFileManager::Get().Delete(*Resolve(Path), /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);

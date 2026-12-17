@@ -140,8 +140,8 @@ nothing before `Init` or after `Shutdown`. What it leaves under `Saved/imtbl_aud
   call, and is dropped after 30 days or when the backend rejects it for good.
 - `app_version` (the game's version): it holds no player data.
 - Anything the OS refuses to delete (a locked file, say): a warning is logged and the IDs are used again if consent is
-  raised. If the disk refuses to save None, the consent file is deleted instead, `OnError` reports `ConsentPersistFailed`,
-  and the next launch uses **Default Consent**.
+  raised. If the disk refuses to save None, `OnError` reports `ConsentPersistFailed` and the SDK writes None straight
+  into the existing consent file. If that fails too, the file is deleted and the next launch uses **Default Consent**.
 
 `EraseAndStop` deletes this device's copy only. Data already sent stays until your own server calls the erase endpoint
 with your secret key, which needs the anonymous or user ID: read it with `GetAnonymousId` before you call `EraseAndStop`.
