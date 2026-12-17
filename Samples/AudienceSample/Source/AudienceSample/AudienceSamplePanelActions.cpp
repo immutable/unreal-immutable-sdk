@@ -206,7 +206,7 @@ void UAudienceSamplePanel::Setup(UGameInstance* InGameInstance, const FAudienceS
 	}
 	else
 	{
-		AppendLog(TEXT("sample"), TEXT("The Audience subsystem was not created, so every button will fail. It is off in the editor unless Enable In Editor is on, and in commandlets. Run the sample with -game."), EAudienceLogKind::Warn);
+		AppendLog(TEXT("sample"), TEXT("The Audience subsystem was not created, so every button will fail. This happens in commandlets, and in the editor when Enable In Editor is off. Run the sample with -game."), EAudienceLogKind::Warn);
 	}
 
 	if (Options.bAutoInit)

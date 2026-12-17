@@ -14,6 +14,8 @@
 
 For setup instructions and API references, see the [official documentation](https://docs.immutable.com/docs/sdks/unreal/overview).
 
+For the Immutable Audience plugin in `Plugins/ImmutableAudience`, see the [Unreal SDK guide](https://docs.immutable.com/audience/track/unreal-sdk).
+
 ## Plugin Maintainers' Guide
 
 ### Prerequisites

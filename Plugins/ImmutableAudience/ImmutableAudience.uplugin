@@ -7,7 +7,7 @@
 	"Category": "Analytics",
 	"CreatedBy": "Immutable",
 	"CreatedByURL": "https://www.immutable.com",
-	"DocsURL": "https://docs.immutable.com/docs/products/audience",
+	"DocsURL": "https://docs.immutable.com/audience/track/unreal-sdk",
 	"EnabledByDefault": false,
 	"CanContainContent": true,
 	"IsBetaVersion": true,

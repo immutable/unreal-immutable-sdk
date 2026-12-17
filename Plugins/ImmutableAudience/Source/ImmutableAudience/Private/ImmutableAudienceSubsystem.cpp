@@ -552,7 +552,7 @@ void UImmutableAudienceSubsystem::FlushAsync(TFunction<void(bool bSuccess, const
 	{
 		if (OnComplete)
 		{
-			OnComplete(false, TEXT("Audience is not running here (dedicated server, commandlet, or the editor without Enable In Editor)."));
+			OnComplete(false, TEXT("Audience is not running here (dedicated server, commandlet, or the editor with Enable In Editor off)."));
 		}
 		return;
 	}
