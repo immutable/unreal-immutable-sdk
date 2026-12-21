@@ -95,6 +95,7 @@ try {
     $zen = 'LogHttp: Verbose: POST http://[::1]:8558//z$/$rpc -> 200 (sent 179 bytes, received 61 bytes, 0.001 seconds)'
     Assert-That 'a clean log has no problem' ((& $problems @('LogInit: Display: Game Engine Initialized.', $zen)) -eq 0)
     Assert-That 'a rejected key is refused' ((& $problems @('[2026.12.15-08.31.33:238][  5]LogImmutableAudience: Warning: Unauthorized (check the publishable key), will retry with 401: {}')) -eq 1)
+    Assert-That 'a blocked request is refused' ((& $problems @('[2026.12.15-08.31.33:238][  5]LogImmutableAudience: Warning: Forbidden (check the publishable key, or a firewall or proxy may be blocking the API), will retry with 403: {}')) -eq 1)
     Assert-That 'a network failure is refused' ((& $problems @('LogImmutableAudience: Warning: Request failed (offline, timeout or DNS)')) -eq 1)
     Assert-That 'an Init refusal is refused' ((& $problems @('LogImmutableAudience: Warning: Init: publishable_key is required')) -eq 1)
     Assert-That 'a missing key is refused' ((& $problems @('LogImmutableAudience: Log: Auto Init is on but no Publishable Key is set')) -eq 1)
