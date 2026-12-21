@@ -55,9 +55,6 @@ bool FAudienceDeviceContextTest::RunTest(const FString&)
 	}
 #endif
 	TestFalse(TEXT("device_model is not the CPU text the engine returns"), DeviceModel.Equals(FPlatformMisc::GetDeviceMakeAndModel()));
-#if PLATFORM_LINUX
-	TestTrue(TEXT("device_model is left out on Linux, where the engine only knows the CPU"), DeviceModel.IsEmpty());
-#endif
 #if PLATFORM_WINDOWS || PLATFORM_MAC
 	TestFalse(TEXT("device_model is sent"), DeviceModel.IsEmpty());
 	TestTrue(TEXT("the time zone is an ID such as Australia/Sydney"), Sent("timezone").Contains(TEXT("/")));
@@ -65,5 +62,32 @@ bool FAudienceDeviceContextTest::RunTest(const FString&)
 #endif
 	return true;
 }
+
+#if PLATFORM_LINUX
+// The machine's DMI text is unknown here (a virtual machine reports a placeholder), so only its shape is checked.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceLinuxDeviceModelTest, "Immutable.Audience.DeviceContext.LinuxModelIsAbsentOrOneCleanLine",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceLinuxDeviceModelTest::RunTest(const FString&)
+{
+	imtbl::audience::Value Context = imtbl::audience::Value::MakeObject();
+	imtbl::audience::Value Launch = imtbl::audience::Value::MakeObject();
+	CollectDeviceContext(Context, Launch);
+	const imtbl::audience::Value* ModelValue = Launch.Find("device_model");
+	if (!ModelValue)
+	{
+		return true;
+	}
+	const std::string* Text = ModelValue->AsString();
+	if (!Text)
+	{
+		AddError(TEXT("device_model is not text"));
+		return true;
+	}
+	const FString DeviceModel = FromStd(*Text);
+	TestEqual(TEXT("device_model has no leading or trailing whitespace"), DeviceModel, DeviceModel.TrimStartAndEnd());
+	TestFalse(TEXT("device_model has no line break"), DeviceModel.Contains(TEXT("\n")) || DeviceModel.Contains(TEXT("\r")));
+	return true;
+}
+#endif
 
 #endif // WITH_DEV_AUTOMATION_TESTS

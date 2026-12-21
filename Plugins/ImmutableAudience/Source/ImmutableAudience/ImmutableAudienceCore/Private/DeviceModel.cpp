@@ -11,6 +11,10 @@ std::string WindowsDeviceModel(const std::string& product, const std::string& ma
   return maker.empty() ? name : name + " (" + maker + ")";
 }
 
+std::string LinuxDeviceModel(const std::string& product, const std::string& vendor) {
+  return WindowsDeviceModel(product, vendor);
+}
+
 std::string AndroidDeviceModel(const std::string& manufacturer, const std::string& model) {
   const std::string name = Trim(model);
   const std::string maker = Trim(manufacturer);

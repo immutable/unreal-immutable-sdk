@@ -10,6 +10,9 @@ namespace imtbl::audience {
 // "System Product Name" or "To Be Filled By O.E.M." is sent as it is. A maker alone is not a model, so no product gives "".
 std::string WindowsDeviceModel(const std::string& product, const std::string& manufacturer);
 
+// Linux: the same text from the DMI files product_name and sys_vendor, which hold the strings Windows reads from the BIOS.
+std::string LinuxDeviceModel(const std::string& product, const std::string& vendor);
+
 // Android: "<manufacturer> <model>" ("samsung SM-S948U"). No model gives "".
 std::string AndroidDeviceModel(const std::string& manufacturer, const std::string& model);
 

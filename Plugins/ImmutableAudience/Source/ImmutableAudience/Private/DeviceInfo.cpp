@@ -20,6 +20,9 @@
 #if PLATFORM_MAC || PLATFORM_LINUX
 #include <unistd.h>
 #endif
+#if PLATFORM_LINUX
+#include <fcntl.h>
+#endif
 #if PLATFORM_MAC
 #include <sys/sysctl.h>
 #endif
@@ -114,12 +117,42 @@ core::OsReport ReadOperatingSystem()
 	return Os;
 }
 
+#if PLATFORM_LINUX
+// A plain read: sysfs files report a size of 4096 but hold a few bytes, which size-based file APIs mishandle. Only
+// product_name and sys_vendor are ever read, never the serial or uuid files beside them, which identify the machine.
+bool ReadDmiText(const char* Path, std::string& Text)
+{
+	const int File = ::open(Path, O_RDONLY | O_CLOEXEC);
+	if (File < 0)
+	{
+		return false;
+	}
+	char Buffer[256] = {};
+	const ssize_t Length = ::read(File, Buffer, sizeof(Buffer) - 1);
+	::close(File);
+	if (Length <= 0)
+	{
+		return false;
+	}
+	Text.assign(Buffer, static_cast<size_t>(Length));
+	return true;
+}
+#endif
+
 // The engine's GetDeviceMakeAndModel is the CPU ("GenuineIntel|Intel(R) Core(TM) i9-14900HX") on Windows, Mac and Linux,
 // and `cpu` already says that.
 FString ReadDeviceModel()
 {
 #if PLATFORM_WINDOWS
 	return FromStd(core::WindowsDeviceModel(ToStd(BiosString(TEXT("SystemProductName"))), ToStd(BiosString(TEXT("SystemManufacturer")))));
+#elif PLATFORM_LINUX
+	std::string Product, Vendor;
+	if (!ReadDmiText("/sys/devices/virtual/dmi/id/product_name", Product) ||
+		!ReadDmiText("/sys/devices/virtual/dmi/id/sys_vendor", Vendor))
+	{
+		return FString();
+	}
+	return FromStd(core::LinuxDeviceModel(Product, Vendor));
 #elif PLATFORM_MAC
 	// The model identifier ("Mac14,2").
 	char Model[128] = {};
