@@ -216,6 +216,20 @@ TEST(transport_keeps_the_queue_on_401_and_403_and_backs_off) {
   }
 }
 
+TEST(transport_blames_the_key_on_401_and_says_a_firewall_may_block_on_403) {
+  TransportRig r;
+  r.Fill(1);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(401, "no"); };
+  r.Send();
+  r.clock.AdvanceSeconds(10);
+  r.http.handler = [](const HttpRequest&) { return FakeHttp::Status(403, "blocked"); };
+  r.Send();
+  CHECK_EQ(r.errors.size(), std::size_t(2));
+  CHECK_EQ(r.errors[0].message, std::string("Unauthorized (check the publishable key), will retry with 401: no"));
+  CHECK_EQ(r.errors[1].message,
+           std::string("Forbidden (check the publishable key, or a firewall or proxy may be blocking the API), will retry with 403: blocked"));
+}
+
 TEST(transport_halves_the_batch_on_413_down_to_one_event_then_drops_it) {
   TransportRig r;
   r.Fill(8);

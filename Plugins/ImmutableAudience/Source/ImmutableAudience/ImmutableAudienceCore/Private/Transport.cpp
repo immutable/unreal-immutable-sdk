@@ -148,7 +148,11 @@ void Transport::Handle(const std::vector<std::string>& batch, const HttpResponse
   }
   if (r.status == 401 || r.status == 403) {
     RecordFailure();
-    Notify(ErrorCode::kFlushFailed, FormatHttpError("Unauthorized (check the publishable key), will retry", r.status, r.body));
+    // A 403 can come from a firewall or proxy in front of the API, so it must not blame the key alone.
+    const char* prefix = r.status == 401
+                             ? "Unauthorized (check the publishable key), will retry"
+                             : "Forbidden (check the publishable key, or a firewall or proxy may be blocking the API), will retry";
+    Notify(ErrorCode::kFlushFailed, FormatHttpError(prefix, r.status, r.body));
     return;
   }
   if (r.status == 408 || r.status == 429) {

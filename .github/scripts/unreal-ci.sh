@@ -9,7 +9,7 @@
 #                                                or blueprint), builds its editor and runs the plugin's in-engine tests
 #   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
-#   unreal-ci.sh <UE_ROOT> e2e [Mac]              runs the sample game built by the sample mode, with no window, against a backend
+#   unreal-ci.sh <UE_ROOT> e2e [Linux|Mac]        runs the sample game built by the sample mode, with no window, against a backend
 #                                                 with a test key (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
 # does, and BuildPlugin stumbles on plugins that depend on other plugins.
