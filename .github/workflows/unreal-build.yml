@@ -1,21 +1,28 @@
 ---
 name: Unreal engine build
 
-# Compiles the Audience plugin against a real engine on Linux, runs its in-engine tests, and checks how it installs
-# (from the release zip and from a clone of this repository).
+# Compiles the Audience plugin against a real engine on Linux, runs its in-engine tests, runs the Audience sample once
+# against the dev backend, and checks how it installs (from the release zip and from a clone of this repository).
 #
 # Epic's engine image is big, so the jobs are switched on by repository variables and secrets:
 #   UE_CI_ENABLED = true   master switch
+#   UE_LINUX_E2E = true    turns on the sample end to end step (keep it off until the dev API accepts GitHub-hosted
+#                          runners). The weekly run only happens when it is true.
 #   UE_VERSIONS            JSON list of engine versions for the build job, default ["5.5","5.8"]
 #   UE_LINUX_RUNNER        runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
 #   UE_IMAGE_FLAVOR        Epic image flavor, default dev
 #   EPIC_GHCR_USER, EPIC_GHCR_TOKEN (secrets)  a GitHub account linked to Epic, token with read:packages
 # Windows and Mac are built by unreal-desktop.yml on self-hosted runners. iOS and Android are not built yet.
+# That step also needs AUDIENCE_TEST_PUBLISHABLE_KEY, a dev test key that only it sees. Pull requests run it on 5.5
+# only; the weekly and manual runs use every version. It does not run on a push to main. Without the secret it skips
+# with a notice on a pull request (Dependabot has none) and fails on every other event.
 on:
   pull_request:
     paths:
       - "Plugins/**"
       - "Samples/**"
+      # Sample READMEs reach neither the zip nor a build. The plugin README stays in: package-audience.sh needs it.
+      - "!Samples/**/*.md"
       - ".github/scripts/unreal-ci.sh"
       - ".github/scripts/package-audience.sh"
       - ".github/workflows/unreal-build.yml"
@@ -28,19 +35,22 @@ on:
       - ".github/scripts/unreal-ci.sh"
       - ".github/scripts/package-audience.sh"
       - ".github/workflows/unreal-build.yml"
+  schedule:
+    # Sunday 14:00 UTC, with the desktop run.
+    - cron: "0 14 * * 0"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: unreal-build-${{ github.ref }}
-  cancel-in-progress: true
+  group: unreal-build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     name: Unreal / Linux ${{ matrix.ue }} (build and tests)
-    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'schedule' || vars.UE_LINUX_E2E == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45  # a healthy run takes about 20 minutes; 5.8 once hung in the build accelerator for over an hour
     strategy:
@@ -69,8 +79,8 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
             bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine audience'"
-      # Compile only: nothing here runs the sample.
       - name: Build the Audience sample
+        id: sample
         if: ${{ !cancelled() }}
         env:
           UE_VERSION: ${{ matrix.ue }}
@@ -81,6 +91,24 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
             bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine sample'"
+      # The game runs with no window and no sound, against the dev backend. docker run gets the variable names only, so
+      # the key is never on a command line.
+      - name: Run the Audience sample
+        if: ${{ !cancelled() && vars.UE_LINUX_E2E == 'true' && steps.sample.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && matrix.ue == '5.5')) }}
+        env:
+          UE_VERSION: ${{ matrix.ue }}
+          UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
+          AUDIENCE_TEST_PUBLISHABLE_KEY: ${{ secrets.AUDIENCE_TEST_PUBLISHABLE_KEY }}
+          AUDIENCE_TEST_BASE_URL: https://api.dev.immutable.com
+          AUDIENCE_E2E_REQUIRE_KEY: ${{ github.event_name != 'pull_request' }}
+          AUDIENCE_TEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+          AUDIENCE_TEST_CELL_ID: unreal-linux-${{ matrix.ue }}
+        run: |
+          docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work \
+            -e AUDIENCE_TEST_PUBLISHABLE_KEY -e AUDIENCE_TEST_BASE_URL -e AUDIENCE_E2E_REQUIRE_KEY \
+            -e AUDIENCE_TEST_RUN_ID -e AUDIENCE_TEST_CELL_ID \
+            "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
+            bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine e2e Linux'"
       - name: Summary
         if: always()
         run: |
@@ -96,7 +124,7 @@ jobs:
 
   layouts:
     name: Unreal / Linux 5.5 (install layouts)
-    if: vars.UE_CI_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: vars.UE_CI_ENABLED == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.UE_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
