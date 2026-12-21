@@ -21,11 +21,13 @@ status rule is in the [SDK reference](https://docs.immutable.com/audience/refere
    with the v1 plugin at its root, and Unreal does not load Audience from it.
 2. Unzip it into your game's `Plugins/` folder, so you get `Plugins/ImmutableAudience`.
 3. Open your project. If it is Blueprint-only, add one C++ class first (Tools > New C++ Class, parent class None, any
-   name). Unreal then asks you to close the editor. Close it, reopen the project and answer Yes when Unreal offers to
+   name). Unreal then asks you to close the editor. Close it, reopen the project and answer Yes if Unreal offers to
    rebuild. Without a class, Unreal may not be able to build the plugin.
-4. Enable **Immutable Audience** in Edit > Plugins.
+4. Enable **Immutable Audience** in Edit > Plugins. Unreal asks you to restart the editor, then it may ask to
+   rebuild: answer Yes.
 5. For C++, add `"ImmutableAudience"` to `PublicDependencyModuleNames` in your game module's `Build.cs`,
-   then build your project.
+   then build your project. The editor can open with no error before a `Build.cs` change is compiled, so build it
+   yourself.
 
 The plugin is source only, so it is compiled on your machine. You need the platform's C++ toolchain (Visual Studio on
 Windows, Xcode on Mac), even for a Blueprint project. Do not clone this repository into `Plugins/`: Unreal does not
