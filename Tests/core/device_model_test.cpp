@@ -6,6 +6,7 @@
 namespace {
 using imtbl::audience::AndroidDeviceModel;
 using imtbl::audience::DeviceModelUnlessCpu;
+using imtbl::audience::LinuxDeviceModel;
 using imtbl::audience::WindowsDeviceModel;
 }  // namespace
 
@@ -29,6 +30,17 @@ TEST(device_model_windows_with_a_missing_part) {
   CHECK_EQ(WindowsDeviceModel("", ""), "");
   CHECK_EQ(WindowsDeviceModel("  Jupiter \r\n", " Valve\t"), "Jupiter (Valve)");
   CHECK_EQ(WindowsDeviceModel("   ", "Valve"), "");
+}
+
+TEST(device_model_linux_is_the_product_then_the_vendor_in_brackets) {
+  // The DMI files end with a newline.
+  CHECK_EQ(LinuxDeviceModel("Jupiter\n", "Valve\n"), "Jupiter (Valve)");
+  CHECK_EQ(LinuxDeviceModel("Standard PC (Q35 + ICH9, 2009)\n", "QEMU\n"), "Standard PC (Q35 + ICH9, 2009) (QEMU)");
+  // A placeholder is sent as it is, as on Windows.
+  CHECK_EQ(LinuxDeviceModel("System Product Name\n", "ASUS\n"), "System Product Name (ASUS)");
+  CHECK_EQ(LinuxDeviceModel("Jupiter\n", "\n"), "Jupiter");
+  CHECK_EQ(LinuxDeviceModel("\n", "Valve\n"), "");  // a vendor alone is not a model
+  CHECK_EQ(LinuxDeviceModel("", ""), "");
 }
 
 TEST(device_model_android_is_the_maker_then_the_model) {

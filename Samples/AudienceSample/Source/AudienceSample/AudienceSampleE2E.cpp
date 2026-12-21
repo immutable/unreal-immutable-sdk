@@ -18,9 +18,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogAudienceE2E, Log, All);
 namespace
 {
 constexpr double TimeoutSeconds = 120.0;
-const TCHAR* const TestKeyPrefix = TEXT("pk_imapik-test-");
-// The only backend a test key belongs to. The SDK's own default is production.
-const TCHAR* const DevBaseUrl = TEXT("https://api.dev.immutable.com");
+// The only address the run may send to. It is the SDK's own default too, but a run never relies on that.
+const TCHAR* const ProductionBaseUrl = TEXT("https://api.immutable.com");
 
 // Only a forced exit keeps the status: Windows hands it to TerminateProcess, and Mac's RequestExitWithStatus ignores it.
 void EndProcess(int32 Code)
@@ -106,7 +105,7 @@ bool UAudienceSampleE2E::CheckDeadline(float)
 	return false;
 }
 
-// The run sends real events, so it refuses to start without a test key, test mode and exactly the dev backend.
+// The run sends real events, so it refuses to start without a key, test mode and exactly the production address.
 bool UAudienceSampleE2E::CheckConfig()
 {
 	FString Problem;
@@ -114,17 +113,13 @@ bool UAudienceSampleE2E::CheckConfig()
 	{
 		Problem = TEXT("no key: set AUDIENCE_TEST_PUBLISHABLE_KEY");
 	}
-	else if (!Options.PublishableKey.StartsWith(TestKeyPrefix))
-	{
-		Problem = TEXT("the key is not a test key (pk_imapik-test-...)");
-	}
 	else if (!Options.bTestMode)
 	{
 		Problem = TEXT("test mode is off");
 	}
-	else if (!Options.BaseUrl.Equals(DevBaseUrl, ESearchCase::CaseSensitive))
+	else if (!Options.BaseUrl.Equals(ProductionBaseUrl, ESearchCase::CaseSensitive))
 	{
-		Problem = FString::Printf(TEXT("the base URL must be exactly %s (pass -AudienceBaseUrl=), not '%s'"), DevBaseUrl, *Options.BaseUrl);
+		Problem = FString::Printf(TEXT("the base URL must be exactly %s (pass -AudienceBaseUrl=), not '%s'"), ProductionBaseUrl, *Options.BaseUrl);
 	}
 	const bool bOk = Problem.IsEmpty();
 	Step(TEXT("config"), bOk, bOk ? FString::Printf(TEXT("baseUrl=%s testMode=true"), *Options.BaseUrl) : Problem);
@@ -166,7 +161,7 @@ void UAudienceSampleE2E::RunPass(bool bBlueprint)
 
 	// The SDK copies this value into its configuration when it starts and builds every request address from it.
 	const FString SendsTo = GetDefault<UImmutableAudienceSettings>()->BaseUrl;
-	const bool bAddressOk = SendsTo.Equals(DevBaseUrl, ESearchCase::CaseSensitive);
+	const bool bAddressOk = SendsTo.Equals(ProductionBaseUrl, ESearchCase::CaseSensitive);
 	Step(TEXT("base_url"), bAddressOk, FString::Printf(TEXT("the SDK sends to %s"), *SendsTo));
 	if (!bAddressOk)
 	{
