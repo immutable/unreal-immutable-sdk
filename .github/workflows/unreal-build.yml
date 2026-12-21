@@ -2,20 +2,20 @@
 name: Unreal engine build
 
 # Compiles the Audience plugin against a real engine on Linux, runs its in-engine tests, runs the Audience sample once
-# against the dev backend, and checks how it installs (from the release zip and from a clone of this repository).
+# against the production API, and checks how it installs (from the release zip and from a clone of this repository).
 #
 # Epic's engine image is big, so the jobs are switched on by repository variables and secrets:
 #   UE_CI_ENABLED = true   master switch
-#   UE_LINUX_E2E = true    turns on the sample end to end step (keep it off until the dev API accepts GitHub-hosted
-#                          runners). The weekly run only happens when it is true.
+#   UE_LINUX_E2E = true    turns on the sample end to end step. The weekly run only happens when it is true.
 #   UE_VERSIONS            JSON list of engine versions for the build job, default ["5.5","5.8"]
 #   UE_LINUX_RUNNER        runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
 #   UE_IMAGE_FLAVOR        Epic image flavor, default dev
 #   EPIC_GHCR_USER, EPIC_GHCR_TOKEN (secrets)  a GitHub account linked to Epic, token with read:packages
 # Windows and Mac are built by unreal-desktop.yml on self-hosted runners. iOS and Android are not built yet.
-# That step also needs AUDIENCE_TEST_PUBLISHABLE_KEY, a dev test key that only it sees. Pull requests run it on 5.5
-# only; the weekly and manual runs use every version. It does not run on a push to main. Without the secret it skips
-# with a notice on a pull request (Dependabot has none) and fails on every other event.
+# That step also needs AUDIENCE_PROD_PUBLISHABLE_KEY, a production publishable key from a test project that only it
+# sees. Its events are flagged as test events. Pull requests run it on 5.5 only; the weekly and manual runs use every
+# version. It does not run on a push to main. Without the secret it skips with a notice on a pull request (Dependabot has
+# none) and fails on every other event.
 on:
   pull_request:
     paths:
@@ -91,15 +91,15 @@ jobs:
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           docker run --rm --user root -v "$GITHUB_WORKSPACE:/work" -w /work "ghcr.io/epicgames/unreal-engine:$UE_IMAGE_FLAVOR-$UE_VERSION" \
             bash -c "chown -R ue4:ue4 /work && su ue4 -c '/work/.github/scripts/unreal-ci.sh /home/ue4/UnrealEngine sample'"
-      # The game runs with no window and no sound, against the dev backend. docker run gets the variable names only, so
+      # The game runs with no window and no sound, against the production API. docker run gets the variable names only, so
       # the key is never on a command line.
       - name: Run the Audience sample
         if: ${{ !cancelled() && vars.UE_LINUX_E2E == 'true' && steps.sample.outcome == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && matrix.ue == '5.5')) }}
         env:
           UE_VERSION: ${{ matrix.ue }}
           UE_IMAGE_FLAVOR: ${{ vars.UE_IMAGE_FLAVOR || 'dev' }}
-          AUDIENCE_TEST_PUBLISHABLE_KEY: ${{ secrets.AUDIENCE_TEST_PUBLISHABLE_KEY }}
-          AUDIENCE_TEST_BASE_URL: https://api.dev.immutable.com
+          AUDIENCE_TEST_PUBLISHABLE_KEY: ${{ secrets.AUDIENCE_PROD_PUBLISHABLE_KEY }}
+          AUDIENCE_TEST_BASE_URL: https://api.immutable.com
           AUDIENCE_E2E_REQUIRE_KEY: ${{ github.event_name != 'pull_request' }}
           AUDIENCE_TEST_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
           AUDIENCE_TEST_CELL_ID: unreal-linux-${{ matrix.ue }}

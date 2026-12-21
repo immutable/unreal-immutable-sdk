@@ -39,7 +39,7 @@ Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target 
 Run it as a `-game` launch. The Audience subsystem is not created in commandlets, or in the editor and Play In Editor if **Enable In Editor** is off, so the buttons would fail there. A `-game` launch is neither, so it always works.
 
 ```bash
-UnrealEditor AudienceSample.uproject -game -windowed -ResX=1400 -ResY=900 -AudienceKey=pk_imapik-test-yourkey
+UnrealEditor AudienceSample.uproject -game -windowed -ResX=1400 -ResY=900 -AudienceKey=pk_imapik-yourkey
 ```
 
 Use `UnrealEditor.exe` on Windows and the `UnrealEditor` inside the `.app` bundle on Mac. The Development Editor target must be built first.
@@ -54,11 +54,11 @@ AUDIENCE_E2E step=cpp.flush result=pass detail=every queued event was sent
 AUDIENCE_E2E summary result=pass steps=33 failed=0
 ```
 
-It needs a test key (`pk_imapik-test-...`) in `AUDIENCE_TEST_PUBLISHABLE_KEY` and refuses to start with anything else or with test mode off. It also needs `-AudienceBaseUrl=https://api.dev.immutable.com` and will not start with any other address, because the SDK's default is production and a test key belongs to dev. The CI scripts refuse any other base URL too. It sends real test events, so the flush needs network access. CI runs it as `.github/scripts/unreal-ci.sh <UE_ROOT> e2e` and `unreal-ci.ps1 -Mode e2e`, which add `-nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput` to the launch.
+It needs a publishable key from a test project in `AUDIENCE_TEST_PUBLISHABLE_KEY`, test mode on (the default) and `-AudienceBaseUrl=https://api.immutable.com`. It refuses to start without a key, with test mode off or with any other address. The CI scripts refuse any other base URL too. It sends real events to production, flagged as test events, so the flush needs network access. CI runs it as `.github/scripts/unreal-ci.sh <UE_ROOT> e2e` and `unreal-ci.ps1 -Mode e2e`, which add `-nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput` to the launch.
 
 ```bash
-AUDIENCE_TEST_PUBLISHABLE_KEY=pk_imapik-test-yourkey UnrealEditor-Cmd AudienceSample.uproject -game -AudienceE2E \
-  -AudienceBaseUrl=https://api.dev.immutable.com -nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput
+AUDIENCE_TEST_PUBLISHABLE_KEY=pk_imapik-yourkey UnrealEditor-Cmd AudienceSample.uproject -game -AudienceE2E \
+  -AudienceBaseUrl=https://api.immutable.com -nullrhi -unattended -nosplash -NoSound -stdout -FullStdOutLogOutput
 ```
 
 ## Set the key, URL and test mode without editing code
