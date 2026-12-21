@@ -4,15 +4,15 @@
 # (Git Bash, and not the WSL one) is not guaranteed.
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode check      prints the engine, Visual Studio and disk facts, fails if the machine is not ready
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode audience   builds the sample's editor and Shipping targets, runs the in-engine tests
-#   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode e2e        runs the sample game built by the sample mode, with no window, against a backend
-#                                                        with a test key (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
+#   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode e2e        runs the sample game built by the sample mode, with no window, against the production
+#                                                        API with a key from a test project (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode sample     compiles Samples/AudienceSample's editor and Shipping targets, and adds
 #                                                        to the output of the audience run before it
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode zip        unzips dist\ImmutableAudience-*.zip into a fresh host project (UE_CI_HOST is cpp
 #                                                        or blueprint), builds its editor and runs the plugin's in-engine tests
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode game       runs the host the zip mode built as a game for UE_CI_GAME_SECONDS (default 40) and fails
 #                                                        unless the Audience SDK started, nothing crashed and its first events (flagged as test
-#                                                        events, sent with UE_CI_AUDIENCE_KEY to the dev API) left its queue with no SDK warning
+#                                                        events, sent with UE_CI_AUDIENCE_KEY to the production API) left its queue with no SDK warning
 #   unreal-ci.ps1 -EngineRoot <UE_ROOT> -Mode cleanup    stops engine processes left in this checkout
 # Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check), UE_CI_PIN
 # (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (time limits),
@@ -285,13 +285,13 @@ function Invoke-ZipTest {
     Assert-TestReport
 }
 
-# The only server a game run may talk to. The plugin's own default is production, so it is always set explicitly.
-$GameBaseUrl = 'https://api.dev.immutable.com'
+# The only server a game run may talk to. It is also the plugin's own default, but a run always sets it explicitly.
+$GameBaseUrl = 'https://api.immutable.com'
 
-function Test-DevBaseUrl([string]$Url) { return $Url -ceq 'https://api.dev.immutable.com' }
+function Test-ProductionBaseUrl([string]$Url) { return $Url -ceq 'https://api.immutable.com' }
 
-# The dev API only takes keys that start like this, and a stray short value would make Hide-Secret rewrite every log.
-function Test-DevKey([string]$Key) { return $Key -cmatch '^pk_imapik-test-\S{8,}$' }
+# A publishable key starts like this, and a stray short value would make Hide-Secret rewrite every log.
+function Test-PublishableKey([string]$Key) { return $Key -cmatch '^pk_imapik-\S{8,}$' }
 
 # Get-GameProblem <log lines>: what is wrong with a game log, an empty list for a clean one. The SDK logs nothing when it
 # starts and sends, so a clean run is one with no warning or error from it: no refused Init, no missing key, no network
@@ -425,7 +425,7 @@ function Set-GameSettings([string]$HostDir, [string]$Key) {
         'bTestMode=True',
         "BaseUrl=`"$GameBaseUrl`"")
     $written = @(Get-Content -LiteralPath $ini | Where-Object { $_ -match '^BaseUrl=' })
-    if ($written.Count -ne 1 -or -not (Test-DevBaseUrl $written[0].Substring('BaseUrl='.Length).Trim('"'))) { throw 'the settings file does not point at the dev API' }
+    if ($written.Count -ne 1 -or -not (Test-ProductionBaseUrl $written[0].Substring('BaseUrl='.Length).Trim('"'))) { throw 'the settings file does not point at the production API' }
 }
 
 # Start-Game <project> <name> <extra arguments>: the host as a game, with no window. Output goes to <name>.log and
@@ -460,29 +460,29 @@ function Write-GameOutput([string]$Name) {
 }
 
 # The host the zip mode built runs as a game, as a studio's player would start it, for UE_CI_GAME_SECONDS (40) after the
-# engine finished starting. The settings are written into this fresh copy only, from the repository's test key
+# engine finished starting. The settings are written into this fresh copy only, from the repository's publishable key
 # (UE_CI_AUDIENCE_KEY, never printed or written anywhere else): Anonymous consent so session_start and game_launch are
-# sent, bTestMode so they are flagged as test events, and the dev API as BaseUrl. A -game launch has GIsEditor false, so
+# sent, bTestMode so they are flagged as test events, and the production API as BaseUrl. A -game launch has GIsEditor false, so
 # nothing else marks its events as test traffic.
 # A first launch with a throwaway key and LogHttp at Verbose reads the URL the SDK really sends to, and the real key is only
-# written once that is the dev API: an unreadable BaseUrl falls back to production, which must never see the key.
+# written once that is the production API, so a BaseUrl the settings file cut short can never send the key elsewhere.
 # -benchmark -seconds is not used: it is game time, the engine skips the waits and ends in about a second.
 function Invoke-Game {
     Stop-Leftovers
     $kind = $env:UE_CI_HOST
     $name = (Get-ZipHost $kind).Name
     $key = "$($env:UE_CI_AUDIENCE_KEY)".Trim()
-    if (-not $key) { throw 'UE_CI_AUDIENCE_KEY is empty: the repository secret AUDIENCE_TEST_PUBLISHABLE_KEY is not set, so the game run has no key' }
-    if (-not (Test-DevKey $key)) { throw 'UE_CI_AUDIENCE_KEY is not shaped like a dev publishable key (pk_imapik-test-...), check the repository secret AUDIENCE_TEST_PUBLISHABLE_KEY' }
+    if (-not $key) { throw 'UE_CI_AUDIENCE_KEY is empty: the repository secret AUDIENCE_PROD_PUBLISHABLE_KEY is not set, so the game run has no key' }
+    if (-not (Test-PublishableKey $key)) { throw 'UE_CI_AUDIENCE_KEY is not shaped like a publishable key (pk_imapik-...), check the repository secret AUDIENCE_PROD_PUBLISHABLE_KEY' }
     # Child processes (the engine and the cache server it leaves running) must not inherit it.
     Remove-Item Env:UE_CI_AUDIENCE_KEY -ErrorAction SilentlyContinue
-    if (-not (Test-DevBaseUrl $GameBaseUrl)) { throw "the game run may only talk to https://api.dev.immutable.com, not $GameBaseUrl" }
+    if (-not (Test-ProductionBaseUrl $GameBaseUrl)) { throw "the game run may only talk to https://api.immutable.com, not $GameBaseUrl" }
     $hostDir = Join-Path $Out 'hosts' $kind
     $project = Join-Path $hostDir "$name.uproject"
     if (-not (Test-Path -LiteralPath $project)) { throw "no built host at ${hostDir}, run the zip mode first" }
     $header = [IO.File]::ReadAllText((Join-Path $hostDir 'Plugins' 'ImmutableAudience' 'Source' 'ImmutableAudience' 'Public' 'ImmutableAudienceSettings.h'))
     foreach ($setting in 'PublishableKey', 'DefaultConsent', 'BaseUrl', 'bTestMode') {
-        if ($header -notmatch "\b$setting\b") { throw "the plugin has no $setting setting: the game run would not use the dev API, so it will not start" }
+        if ($header -notmatch "\b$setting\b") { throw "the plugin has no $setting setting: the game run would not use the production API, so it will not start" }
     }
     $ini = Join-Path $hostDir 'Config' 'DefaultGame.ini'
     $store = Join-Path $hostDir 'Saved' 'imtbl_audience'
@@ -491,7 +491,7 @@ function Invoke-Game {
     $found = [Collections.Generic.List[string]]::new()
     $ran = 0
     try {
-        # Can the runner reach the dev API at all? A plain GET, no key.
+        # Can the runner reach the production API at all? A plain GET, no key.
         try {
             $timer = [Diagnostics.Stopwatch]::StartNew()
             $answer = Invoke-WebRequest -Uri $GameBaseUrl -Method Get -SkipHttpErrorCheck -TimeoutSec 20
@@ -560,7 +560,7 @@ function Invoke-Game {
     foreach ($line in @($lines | Where-Object { $_ -match 'LogImmutableAudience: (Warning|Error)' } | Select-Object -First 5)) {
         Write-Result "game SDK warning: $(($line -replace '^\[[^\]]*\]\[[^\]]*\]', '').Trim())"
     }
-    foreach ($line in @($lines | Where-Object { $_ -match 'api\.dev\.immutable\.com' } | Select-Object -First 3)) {
+    foreach ($line in @($lines | Where-Object { $_ -match 'api\.immutable\.com' } | Select-Object -First 3)) {
         Write-Result "game log: $(($line -replace '^\[[^\]]*\]\[[^\]]*\]', '').Trim())"
     }
     & $hide
@@ -654,15 +654,16 @@ function Remove-KeyLeak([string]$Folder, [string]$Key) {
     return $leaked
 }
 
-# Runs the game the sample mode built, as a -game launch with no window, against the dev backend with a test key. The game
-# makes every Audience call and ends with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to the
-# output folder of the sample run before it in the same job.
+# Runs the game the sample mode built, as a -game launch with no window, against the production API with a publishable key
+# from a test project, in test mode so its events are flagged as test events. The game makes every Audience call and ends
+# with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to the output folder of the sample run before
+# it in the same job.
 # AUDIENCE_TEST_PUBLISHABLE_KEY: the key. Only the environment carries it, so it is never on a command line or in a process
 #   list. Empty means the run has no secret (a Dependabot pull request): it is skipped and the step passes, unless
 #   AUDIENCE_E2E_REQUIRE_KEY is true, which the workflow sets for every event but pull_request, where a missing secret
 #   must not look like a pass.
-# AUDIENCE_TEST_BASE_URL: must be exactly the dev backend, the only one this key belongs to. It is checked before the game
-#   starts, so a typo or an empty value can never send the key to production, which is the plugin's default.
+# AUDIENCE_TEST_BASE_URL: must be exactly the production API. It is checked before the game starts, so a typo or an empty
+#   value can never send the key anywhere else.
 # UE_CI_E2E_MINUTES: the time limit, 5 by default.
 function Invoke-E2e {
     $key = "$env:AUDIENCE_TEST_PUBLISHABLE_KEY".Trim()
@@ -672,9 +673,9 @@ function Invoke-E2e {
         Write-Result 'e2e: skipped, no key'
         return
     }
-    $baseUrl = 'https://api.dev.immutable.com'
+    $baseUrl = 'https://api.immutable.com'
     if ($env:AUDIENCE_TEST_BASE_URL -cne $baseUrl) {
-        throw "AUDIENCE_TEST_BASE_URL must be $baseUrl (the dev backend this key belongs to), not '$($env:AUDIENCE_TEST_BASE_URL)'"
+        throw "AUDIENCE_TEST_BASE_URL must be $baseUrl (the production API), not '$($env:AUDIENCE_TEST_BASE_URL)'"
     }
     if (-not (Test-Built $App 'AudienceSample')) { throw 'the sample is not built: run the sample mode first' }
     $minutes = if ($env:UE_CI_E2E_MINUTES) { $env:UE_CI_E2E_MINUTES } else { '5' }

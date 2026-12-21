@@ -102,9 +102,10 @@ try {
     Assert-That 'a crash is refused' ((& $problems @('LogWindows: Error: appError called: Assertion failed: Ptr != nullptr')) -eq 2)
     Assert-That 'the message names the warning without its time stamp' ((@(Get-GameProblem @('[2026.12.15-08.31.33:238][  5]LogImmutableAudience: Warning: Unauthorized')) -join '') -eq 'the Audience SDK warned: LogImmutableAudience: Warning: Unauthorized')
     Assert-That 'an empty log has no log problem' ((& $problems @()) -eq 0)
-    Assert-That 'only the dev API is an allowed base URL' ((Test-DevBaseUrl 'https://api.dev.immutable.com') -and
-        -not (Test-DevBaseUrl 'https://api.immutable.com') -and -not (Test-DevBaseUrl '') -and -not (Test-DevBaseUrl 'http://api.dev.immutable.com') -and
-        -not (Test-DevBaseUrl 'https://api.dev.immutable.com/') -and -not (Test-DevBaseUrl 'https://API.dev.immutable.com') -and -not (Test-DevBaseUrl 'https:'))
+    Assert-That 'only the production API is an allowed base URL' ((Test-ProductionBaseUrl 'https://api.immutable.com') -and
+        -not (Test-ProductionBaseUrl 'https://api.dev.immutable.com') -and -not (Test-ProductionBaseUrl '') -and -not (Test-ProductionBaseUrl 'http://api.immutable.com') -and
+        -not (Test-ProductionBaseUrl 'https://api.immutable.com/') -and -not (Test-ProductionBaseUrl 'https://API.immutable.com') -and -not (Test-ProductionBaseUrl 'https:') -and
+        -not (Test-ProductionBaseUrl 'https://api.immutable.com/v1') -and -not (Test-ProductionBaseUrl ' https://api.immutable.com') -and -not (Test-ProductionBaseUrl 'https://api.sandbox.immutable.com'))
     $store = { param($files, $queued) @(Get-GameStoreProblem $files $queued).Count }
     Assert-That 'a store with both files and an empty queue has no problem' ((& $store @('identity', 'app_version') @()) -eq 0)
     Assert-That 'other queued events do not matter' ((& $store @('identity', 'app_version') @('scene_loaded')) -eq 0)
@@ -113,8 +114,8 @@ try {
     Assert-That 'game_launch still queued is refused' ((& $store @('identity', 'app_version') @('game_launch')) -eq 1)
     Assert-That 'both first events still queued are refused' ((& $store @('identity', 'app_version') @('session_start', 'game_launch')) -eq 2)
     Assert-That 'an unreadable queue file is refused' ((& $store @('identity', 'app_version') @('unreadable c.json')) -eq 1)
-    Assert-That 'only a dev publishable key is accepted' ((Test-DevKey 'pk_imapik-test-abcdefgh1234') -and -not (Test-DevKey '') -and -not (Test-DevKey 'a') -and
-        -not (Test-DevKey 'pk_imapik-test-') -and -not (Test-DevKey 'pk_imapik-abcdefgh12345678') -and -not (Test-DevKey "pk_imapik-test-abcd`nefgh1234"))
+    Assert-That 'only a publishable key is accepted' ((Test-PublishableKey 'pk_imapik-abcdefgh12345678') -and -not (Test-PublishableKey '') -and -not (Test-PublishableKey 'a') -and
+        -not (Test-PublishableKey 'pk_imapik-') -and -not (Test-PublishableKey 'pk_imapik-abc') -and -not (Test-PublishableKey 'abcdefgh12345678') -and -not (Test-PublishableKey "pk_imapik-abcd`nefgh1234"))
 
     $queue = Join-Path $root 'queue'
     New-Item -ItemType Directory -Force -Path $queue | Out-Null
@@ -129,10 +130,10 @@ try {
 
     # Get-RequestUrl reads the URL the engine logs for a request. An unquoted ini value was once cut at // so the SDK sent to "http:".
     $cut = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222300: Verb='POST' URL='http:/v1/audience/messages'"
-    $dev = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222301: Verb='POST' URL='https://api.dev.immutable.com/v1/audience/messages'"
+    $prod = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222301: Verb='POST' URL='https://api.immutable.com/v1/audience/messages'"
     $cache = "[2026.12.15-08.41.50:324][130]LogHttp: Verbose: 00000A4A17222302: Verb='POST' URL='http://[::1]:8558/health/ready'"
     Assert-That 'the cut URL is read as it was logged' ((Get-RequestUrl @($cache, $cut) '/v1/audience/') -eq 'http:/v1/audience/messages')
-    Assert-That 'the dev URL is read, skipping the cache server request' ((Get-RequestUrl @($cache, $dev) '/v1/audience/') -eq 'https://api.dev.immutable.com/v1/audience/messages')
+    Assert-That 'the production URL is read, skipping the cache server request' ((Get-RequestUrl @($cache, $prod) '/v1/audience/') -eq 'https://api.immutable.com/v1/audience/messages')
     Assert-That 'no Audience request gives nothing' ($null -eq (Get-RequestUrl @($cache, 'other') '/v1/audience/'))
 
     $Out = Join-Path $root 'secret-out'
@@ -206,13 +207,13 @@ try {
         Set-Content -LiteralPath $path -Value $Lines
         return $path
     }
-    $steps = @("$prefix step=config result=pass detail=baseUrl=https://api.dev.immutable.com testMode=true", "$prefix step=cpp.init result=pass detail=",
+    $steps = @("$prefix step=config result=pass detail=baseUrl=https://api.immutable.com testMode=true", "$prefix step=cpp.init result=pass detail=",
         "$prefix step=cpp.flush result=pass detail=every queued event was sent", "$prefix step=bp.flush result=pass detail=every queued event was sent",
         "$prefix step=bp.shutdown result=pass detail=")
     $good = Write-GameLog 'good.log' (@('LogInit: Display: noise') + $steps + "$prefix summary result=pass steps=5 failed=0")
     $found = Get-E2eResult $good
     Assert-That 'a good log has no problems' (@($found.Problems).Count -eq 0)
-    Assert-That 'a good log gives one line per step, with the detail when there is one' (($found.Steps -join '|') -like 'e2e: config pass (baseUrl=https://api.dev.immutable.com testMode=true)|e2e: cpp.init pass|e2e: cpp.flush pass (every queued event was sent)*')
+    Assert-That 'a good log gives one line per step, with the detail when there is one' (($found.Steps -join '|') -like 'e2e: config pass (baseUrl=https://api.immutable.com testMode=true)|e2e: cpp.init pass|e2e: cpp.flush pass (every queued event was sent)*')
     $bad = Write-GameLog 'bad.log' (@($steps[0], $steps[1]) + "$prefix step=cpp.flush result=fail detail=Unauthorized (check the publishable key)" + "$prefix summary result=fail steps=3 failed=1")
     $found = Get-E2eResult $bad
     Assert-That 'a failed step is named in the problems' (($found.Problems -join '|') -like '*failed steps: cpp.flush*')
@@ -237,11 +238,11 @@ try {
     Assert-That 'exit 0 with a bad log keeps the log problems' (@(Get-E2eVerdict 0 (Get-E2eResult $bad)).Count -ge 2)
 
     # Remove-KeyLeak: only a file that holds the whole key is deleted.
-    $key = 'pk_imapik-test-NOTAREALKEY'
+    $key = 'pk_imapik-NOTAREALKEY'
     $leakDir = Join-Path $root 'leak'
     New-Item -ItemType Directory -Path (Join-Path $leakDir 'sub') | Out-Null
     Set-Content -LiteralPath (Join-Path $leakDir 'clean.log') -Value 'nothing here'
-    Set-Content -LiteralPath (Join-Path $leakDir 'half.log') -Value 'pk_imapik-test-NOTAREAL'
+    Set-Content -LiteralPath (Join-Path $leakDir 'half.log') -Value 'pk_imapik-NOTAREAL'
     Set-Content -LiteralPath (Join-Path $leakDir 'leaks.log') -Value "oops $key"
     Set-Content -LiteralPath (Join-Path (Join-Path $leakDir 'sub') 'deep.log') -Value "deep $key"
     $removed = @(Remove-KeyLeak $leakDir $key) | Sort-Object

@@ -9,8 +9,8 @@
 #                                                or blueprint), builds its editor and runs the plugin's in-engine tests
 #   unreal-ci.sh <UE_ROOT> check [Mac]            prints the engine, Xcode and disk facts, fails if the machine is not ready
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
-#   unreal-ci.sh <UE_ROOT> e2e [Linux|Mac]        runs the sample game built by the sample mode, with no window, against a backend
-#                                                 with a test key (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
+#   unreal-ci.sh <UE_ROOT> e2e [Linux|Mac]        runs the sample game built by the sample mode, with no window, against the production
+#                                                 API with a key from a test project (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
 # does, and BuildPlugin stumbles on plugins that depend on other plugins.
 # Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check),
@@ -459,17 +459,18 @@ if leaked:
 PY
 }
 
-# e2e: runs the game the sample mode built, as a -game launch with no window, against the dev backend with a test key. The
-# game makes every Audience call and ends with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to
-# the output folder of the sample run before it in the same job.
+# e2e: runs the game the sample mode built, as a -game launch with no window, against the production API with a publishable
+# key from a test project, in test mode so its events are flagged as test events. The game makes every Audience call and
+# ends with exit code 0 only if each step passed (see AudienceSampleE2E.h). It adds to the output folder of the sample run
+# before it in the same job.
 # AUDIENCE_TEST_PUBLISHABLE_KEY: the key. Only the environment carries it, so it is never on a command line or in a process
 #   list. Empty means the run has no secret (a Dependabot pull request): it is skipped and the step passes, unless
 #   AUDIENCE_E2E_REQUIRE_KEY is true, which the workflow sets for every event but pull_request, where a missing secret
 #   must not look like a pass.
-# AUDIENCE_TEST_BASE_URL: must be exactly the dev backend, the only one this key belongs to. It is checked before the game
-#   starts, so a typo or an empty value can never send the key to production, which is the plugin's default.
+# AUDIENCE_TEST_BASE_URL: must be exactly the production API. It is checked before the game starts, so a typo or an empty
+#   value can never send the key anywhere else.
 # UE_CI_E2E_MINUTES: the time limit, 5 by default.
-E2E_BASE_URL=https://api.dev.immutable.com
+E2E_BASE_URL=https://api.immutable.com
 e2e() {
   local key=${AUDIENCE_TEST_PUBLISHABLE_KEY:-}
   if [[ -z ${key//[[:space:]]/} ]]; then
@@ -482,7 +483,7 @@ e2e() {
     return 0
   fi
   if [[ ${AUDIENCE_TEST_BASE_URL:-} != "$E2E_BASE_URL" ]]; then
-    echo "::error::AUDIENCE_TEST_BASE_URL must be $E2E_BASE_URL (the dev backend this key belongs to), not '${AUDIENCE_TEST_BASE_URL:-}'"
+    echo "::error::AUDIENCE_TEST_BASE_URL must be $E2E_BASE_URL (the production API), not '${AUDIENCE_TEST_BASE_URL:-}'"
     return 1
   fi
   local minutes=${UE_CI_E2E_MINUTES:-5}
