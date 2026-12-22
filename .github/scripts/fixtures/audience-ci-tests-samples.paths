@@ -28,6 +28,7 @@ Samples/ImmutableSample/Source/ImmutableSample/ImmutableSample.cpp
 Samples/ImmutableSample/Source/ImmutableSampleEditor.Target.cs
 Tests/README.md
 Tests/core/CMakeLists.txt
+Tests/core/attribution_test.cpp
 Tests/core/check.h
 Tests/core/client_test.cpp
 Tests/core/core_test.cpp

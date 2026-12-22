@@ -4,6 +4,7 @@
 #include "GeneralProjectSettings.h"
 #include "Misc/CommandLine.h"
 #include "ImmutableAudienceCore/Audience.h"
+#include "AttributionProviders.h"
 #include "AudienceSettingsMapping.h"
 #include "ButtonClickCapture.h"
 #include "DeviceInfo.h"
@@ -37,6 +38,8 @@ struct UImmutableAudienceSubsystem::FImpl
 	FUnrealIdGenerator Ids;
 	FUnrealFileStore Files;
 	FUnrealHttpClient Http;
+	std::unique_ptr<core::IAttributionProvider> Attribution;  // before Client: outlives it
+	std::unique_ptr<core::IAdIdStore> AdIds;                  // before Client: outlives it
 	core::Client Client{core::Client::Deps{Clock, Ids, Files, Http}};
 	FButtonClickCapture Buttons;
 };
@@ -281,6 +284,7 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	}
 	if (Impl->Client.initialized())
 	{
+		// A second start would replace the attribution provider the running client still points at.
 		UE_LOG(LogImmutableAudience, Warning, TEXT("Init was called while the SDK is already running, so it was ignored. Call Shutdown first to start it again."));
 		return true;
 	}
@@ -316,6 +320,16 @@ bool UImmutableAudienceSubsystem::StartClient(const FString& Key, EImmutableCons
 	Config.events_before_disk_save = Settings->EventsBeforeDiskSave;
 	Config.base_url = ToStd(Settings->BaseUrl);
 	Config.autocapture = AutocaptureFromSettings(*Settings);
+	// Whatever the setting, so a cache an earlier build made is still deleted when consent drops or on erase.
+	Impl->AdIds = MakePlatformAdIdStore();  // null where the platform caches nothing
+	Config.ad_id_store = Impl->AdIds.get();
+	Impl->Attribution = Settings->bEnableMobileAttribution ? MakePlatformAttribution() : nullptr;  // null where the platform has none
+	Config.enable_mobile_attribution = Impl->Attribution != nullptr;
+	Config.attribution = Impl->Attribution.get();
+	if (Settings->bEnableMobileAttribution && !Impl->Attribution)
+	{
+		UE_LOG(LogImmutableAudience, Log, TEXT("Enable Mobile Attribution is on, but only Android supports it, so nothing extra is sent on this platform."));
+	}
 
 	Config.launch_properties.Set("version", ToStd(GetDefault<UGeneralProjectSettings>()->ProjectVersion));
 	CollectDeviceContext(Config.context, Config.launch_properties);

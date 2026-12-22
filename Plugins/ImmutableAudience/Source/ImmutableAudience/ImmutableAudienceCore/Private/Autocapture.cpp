@@ -14,7 +14,8 @@ constexpr AutocaptureGroup kAllGroups[] = {AutocaptureGroup::kScenes, Autocaptur
 const char* const kBuiltInEvents[] = {"game_launch",
                                       "session_start",
                                       "session_end",
-                                      "session_heartbeat"};
+                                      "session_heartbeat",
+                                      "install_referrer_received"};
 
 bool OwnsName(AutocaptureGroup group, const std::string& name) {
   switch (group) {

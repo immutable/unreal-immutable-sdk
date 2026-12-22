@@ -25,6 +25,9 @@ single byte.
 | `core_test.cpp` | JSON parser, consent and identity stores, sessions, disk queue |
 | `transport_test.cpp` | Every HTTP outcome: 2xx with rejections, 4xx, 5xx, 429 with Retry-After, offline, backoff schedule |
 | `client_test.cpp` | Init, consent rules, identify, alias, reset, consent sync retries, flush, restart, queue size, and the wire-contract check on every message type |
+| `attribution_test.cpp` | Mobile attribution rules by consent level, once-per-install referrer |
+| `ad_id_erase_test.cpp` | The saved install referrer and any advertising ID file an earlier build saved (Android): deleted below Full and on erase, with attribution on or off, a file that cannot be deleted is listed, never read and deleted again, and the flag files |
+| `game_launch_gaid_test.cpp` | `game_launch` and the advertising ID (Android): held until this launch's read is done or 5 seconds pass, sent with the Init timestamp, limited and all-zeros IDs send only the flag, a failed or late read sends neither key, consent drops and erase while held, release on pause, background, flush and shutdown, and no value from an earlier launch |
 | `features_test.cpp` | EraseAndStop, distribution platform |
 | `erase_failure_test.cpp` | A file that cannot be deleted (locked queue, identity, sent or dropped files): the error to the game, the marker file, nothing listed is sent or reused, the retry at `Init` and when consent is raised, and a consent record the backend is done with whose file cannot be deleted |
 | `extras_test.cpp` | The setup self-check |
@@ -41,3 +44,12 @@ you add a message shape.
 them on Linux (`.github/workflows/unreal-build.yml`) and, on self-hosted Windows and Mac runners
 (`.github/workflows/unreal-desktop.yml`, driven by `unreal-ci.ps1` and `unreal-ci.sh`). In the editor, open Session
 Frontend > Automation and filter on `Immutable.Audience`.
+
+## Android
+
+`.github/workflows/unreal-android.yml` packages `Samples/AudienceSample` for Android, on the self-hosted Mac runner, with
+mobile attribution off and then on. Every package is a release build, so R8 runs too. That runs the build file (UPL),
+compiles the Java, runs Gradle, and checks the APK: the file class is always there, and the fetch class, the two Play libraries and the AD_ID permission are there only when attribution is on. It then
+packages an empty game without the plugin, with it, and with it plus attribution, prints the three sizes and fails when
+the plugin adds more than `ANDROID_PLUGIN_SIZE_LIMIT_MB` (set once, at the top of that workflow). Nothing runs the Android
+code on a device or an emulator yet, so the advertising ID read and the install referrer read are untested.

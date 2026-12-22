@@ -97,4 +97,8 @@ public:
 	/** The share of sessions that send button_clicked events, 0 to 1. Decided once per session. */
 	UPROPERTY(Config, EditAnywhere, Category = "Audience|Automatic Events", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "bTrackButtonClicks"))
 	double ButtonClicksSampleRate = 1.0;
+
+	/** Android only. Sends the advertising ID and the Google Play install referrer, both at Full consent only and from the second launch. Off by default. Turning it on adds the AD_ID permission and two Google Play libraries to the Android build. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audience|Mobile")
+	bool bEnableMobileAttribution = false;
 };

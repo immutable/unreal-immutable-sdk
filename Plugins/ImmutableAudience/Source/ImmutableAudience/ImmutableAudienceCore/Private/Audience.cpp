@@ -73,9 +73,45 @@ std::unique_ptr<Session> Client::MakeSession() {
 
 void Client::EnqueueGameLaunch() {
   if (!CanTrack(consent_)) return;
-  Value props = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
-  if (!config_.distribution_platform.empty()) props.Set("distribution_platform", config_.distribution_platform);
-  EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), SessionId(), std::nullopt);
+  HeldLaunch launch;
+  launch.base = config_.launch_properties.IsObject() ? config_.launch_properties : Value::MakeObject();
+  if (!config_.distribution_platform.empty()) launch.base.Set("distribution_platform", config_.distribution_platform);
+  launch.session_id = SessionId();
+  launch.at = d_.clock.NowUtc();
+  if (attribution_) {
+    launch.attribution = attribution_->LaunchProperties(consent_);
+    launch.gaid_allowed = attribution_->GaidWanted(consent_);
+    // A platform with no advertising ID answers at once, so only a read still running holds the event.
+    if (launch.gaid_allowed && attribution_->GaidReadPending()) {
+      held_launch_ = std::move(launch);
+      return;
+    }
+  }
+  SendGameLaunch(launch);
+}
+
+void Client::SendGameLaunch(const HeldLaunch& launch) {
+  if (!CanTrack(consent_)) return;
+  Value props = launch.base;
+  const bool full = consent_ == ConsentLevel::kFull;
+  Value attr = launch.attribution;
+  if (full && launch.gaid_allowed && attribution_) attribution_->AddGaid(&attr, consent_);
+  // Attribution keys win over anything the app put in launch_properties. The IDFA was read at Full, so it goes only
+  // while consent is still Full.
+  if (const Value::Object* o = attr.AsObject()) {
+    for (const auto& m : *o) {
+      if (m.first == "idfa" && !full) continue;
+      props.Set(m.first, m.second);
+    }
+  }
+  EnqueueTrack("game_launch", props.IsNonEmptyObject() ? props : Value(), launch.session_id, launch.at);
+}
+
+void Client::ReleaseGameLaunch() {
+  if (!held_launch_) return;
+  const HeldLaunch launch = std::move(*held_launch_);
+  held_launch_.reset();
+  SendGameLaunch(launch);
 }
 
 Result Client::Init(const Config& config) {
@@ -120,6 +156,9 @@ Result Client::Init(const Config& config) {
     session_->Start();
   }
 
+  if (config_.enable_mobile_attribution && config_.attribution) {
+    attribution_ = std::make_unique<Attribution>(d_.files, *config_.attribution);
+  }
   for (const std::string& w : Diagnose(config_)) Warn("setup: " + w);
   if (!initialized_) return Result::Ok();
   ReportEraseRetry(erase_retry);
@@ -143,6 +182,9 @@ Result Client::Init(const Config& config) {
     TrackOrHold(AutocaptureGroup::kAppUpdated, kAppUpdatedEvent, props);
   }
   if (!initialized_) return Result::Ok();
+  if (attribution_) {
+    if (auto ref = attribution_->InstallReferrerProperties(consent_)) EnqueueTrack("install_referrer_received", *ref, SessionId(), std::nullopt);
+  }
 
   // Consent changes the backend has not acknowledged yet (offline opt-out, killed app) are sent now.
   for (auto& p : consent_sync_store_->Load()) {
@@ -320,6 +362,7 @@ void Client::Reset() {
   identity_type_.reset();
   // The old session's session_end is enqueued and then purged with everything else:
   // a logout drops the previous player's unsent events.
+  held_launch_.reset();  // an unsent event of the player who logged out
   if (session_) session_->End();
   EraseMarker dropped;
   queue_->PurgeAll(&dropped);
@@ -339,7 +382,8 @@ void Client::SetConsent(ConsentLevel level) {
   const ConsentChange change = ChangeConsent(level, nullptr);
   // Last, because an error callback may call Shutdown, or destroy the client before the next one.
   if (!change.not_deleted.IsEmpty()) {
-    NotifyError(ErrorCode::kEraseFailed, EraseFailedMessage("SetConsent(None)", change.not_deleted, change.record_saved));
+    const std::string who = level == ConsentLevel::kNone ? "SetConsent(None)" : "SetConsent(Anonymous)";
+    NotifyError(ErrorCode::kEraseFailed, EraseFailedMessage(who, change.not_deleted, change.record_saved));
   }
   if (!change.persisted && !lifetime.expired()) NotifyError(ErrorCode::kConsentPersistFailed, "Consent persist failed");
 }
@@ -359,6 +403,21 @@ Client::ConsentChange Client::ChangeConsent(ConsentLevel level, EraseMarker* era
       previous == ConsentLevel::kNone ? identity_->AnonymousId(level) : identity_->Peek();
 
   consent_ = level;
+  if (held_launch_ && level != ConsentLevel::kFull) {
+    // The platform deletes its advertising ID below Full, so a held launch never carries one afterwards.
+    if (level == ConsentLevel::kNone) {
+      held_launch_.reset();
+    } else {
+      held_launch_->gaid_allowed = false;
+    }
+  }
+  EraseMarker* const not_deleted = erasing ? erasing : &change.not_deleted;
+  // Out of Full the advertising ID read and the cached referrer go, with attribution on or off. Not from None: the retry
+  // above already deleted what an earlier erase listed, and nothing is kept at None.
+  if (level != ConsentLevel::kFull && previous != ConsentLevel::kNone) {
+    DeleteAdIds(AdIdFileNames(), &not_deleted->adid_files);
+  }
+  if (attribution_) attribution_->OnConsentChanged(level);
   if (level != ConsentLevel::kFull) {  // a downgrade out of Full drops the user id
     user_id_.clear();
     identity_type_.reset();
@@ -377,12 +436,11 @@ Client::ConsentChange Client::ChangeConsent(ConsentLevel level, EraseMarker* era
     // Gated out: consent is already None, so session_end is not recorded. Events already
     // queued keep the level they were captured at; they are not purged.
     if (old_session) old_session->End();
-    if (!identity_->Reset()) {
-      (erasing ? erasing : &change.not_deleted)->identity = true;
-      // Without a record the next opt-in would read the surviving identity file and bring the ids back.
-      if (!erasing) change.record_saved = EraseMarkerStore(d_.files).Add(change.not_deleted);
-    }
+    if (!identity_->Reset()) not_deleted->identity = true;
   }
+  // Without a record the next opt-in would read a surviving identity file and bring the ids back, and a surviving ad ID
+  // file would be read at the next Full.
+  if (!erasing && !change.not_deleted.IsEmpty()) change.record_saved = EraseMarkerStore(d_.files).Add(change.not_deleted);
   if (session_ && previous == ConsentLevel::kNone) session_->Start();
   if (level != ConsentLevel::kNone) SendPending();
 
@@ -401,9 +459,14 @@ void Client::EraseAndStop() {
   EraseMarkerStore markers(d_.files);
   EraseMarker everything;
   everything.unknown = true;
-  if (const std::optional<EraseMarker> current = markers.Load()) everything.synced_files = current->synced_files;  // not ours to erase
+  if (const std::optional<EraseMarker> current = markers.Load()) {
+    everything.synced_files = current->synced_files;  // not ours to erase
+    everything.adid_files = current->adid_files;  // the cache files are known by name, so a listed one stays listed
+  }
   markers.Save(everything);
   pending_autocapture_.clear();  // a held first_launch is an unsent event too
+  held_launch_.reset();
+  Attribution::EraseFlags(d_.files);  // before the consent change, whose callbacks may destroy the client
   EraseMarker left;
   queue_->PurgeAll(&left);  // before the consent change: its callbacks may call Shutdown, which would save these events
   bool persisted = true;
@@ -412,6 +475,7 @@ void Client::EraseAndStop() {
   } else {
     // ChangeConsent returns early at None, so nothing would be saved and the next launch would use the config default.
     if (!identity_->Reset()) left.identity = true;
+    DeleteAdIds(AdIdFileNames(), &left.adid_files);  // a cache from an earlier launch or build
     persisted = PersistConsent(ConsentLevel::kNone);
   }
   // Every purge and the identity wipe are in left now. A callback that shut down and erased again has saved its own
@@ -444,10 +508,12 @@ Client::EraseRetry Client::RetryPendingErase(bool also_identity) {
     // The list cannot be trusted, so everything goes, the way EraseAndStop does it.
     if (!identity_->Reset()) retry.left.identity = true;
     queue_->PurgeAll(&retry.left);  // the consent records are not erased: one may be an opt-out not yet delivered
+    DeleteAdIds(AdIdFileNames(), &retry.left.adid_files);
   } else {
     if (pending->identity && !identity_->Reset()) retry.left.identity = true;
     queue_->DeleteNamed(pending->queue_files, &retry.left.queue_files);
     queue_->DeleteNamed(pending->sent_files, &retry.left.sent_files);
+    DeleteAdIds(pending->adid_files, &retry.left.adid_files);
   }
   consent_sync_store_->DeleteNamed(pending->synced_files, &retry.left.synced_files);
   retry.record_saved = markers.Save(retry.left);
@@ -455,6 +521,10 @@ Client::EraseRetry Client::RetryPendingErase(bool also_identity) {
   // Delivered files that stay are listed again and only warned about: no erase was asked for.
   retry.report = retry.left.HasEraseEntries() || (!retry.record_saved && pending->HasEraseEntries());
   return retry;
+}
+
+void Client::DeleteAdIds(const std::set<std::string>& names, std::set<std::string>* survivors) {
+  if (config_.ad_id_store && !names.empty()) config_.ad_id_store->Delete(names, survivors);
 }
 
 void Client::ReportEraseRetry(const EraseRetry& retry) {
@@ -617,6 +687,7 @@ void Client::Flush(std::function<void(const FlushResult&)> done) {
     if (done) done(FlushResult{false, "Audience is not initialised"});
     return;
   }
+  ReleaseGameLaunch();
   if (done) flush_waiters_.push_back(std::move(done));
   queue_->DrainToDisk();
   if (flushing_) return;
@@ -682,6 +753,11 @@ void Client::Tick() {
   TickConsentSync();
   if (!initialized_) return;
   const auto now = d_.clock.NowUtc();
+  if (held_launch_) {
+    const bool asked = held_launch_->gaid_allowed && consent_ == ConsentLevel::kFull;
+    const bool timed_out = now - held_launch_->at >= std::chrono::seconds(kGameLaunchHoldSeconds);
+    if (!asked || timed_out || !attribution_ || !attribution_->GaidReadPending()) ReleaseGameLaunch();
+  }
   const auto interval = std::chrono::seconds(config_.flush_interval_seconds);
   if (queue_->ShouldDrain() || now - last_drain_ >= interval) {
     queue_->DrainToDisk();
@@ -694,7 +770,9 @@ void Client::Tick() {
 }
 
 void Client::OnPause() {
-  if (initialized_ && session_) session_->Pause();
+  if (!initialized_) return;
+  ReleaseGameLaunch();  // the OS may kill a paused game
+  if (session_) session_->Pause();
 }
 
 void Client::OnBackground() {
@@ -709,6 +787,7 @@ void Client::OnResume() {
 
 void Client::Shutdown() {
   if (!initialized_) return;
+  ReleaseGameLaunch();
   if (session_) session_->End();  // still initialised, so the gate lets session_end through
   queue_->DrainToDisk();
   initialized_ = false;
@@ -721,9 +800,11 @@ void Client::Shutdown() {
   consent_syncs_.clear();  // the records stay on disk and are resumed by the next Init
   consent_sync_store_.reset();
   consent_store_.reset();
+  attribution_.reset();  // the provider it points at belongs to the owner and may be replaced before the next Init
   autocapture_.reset();
   scenes_.ForgetAdditive();  // their loads belong to a run that ended
   pending_autocapture_.clear();
+  held_launch_.reset();
   erasing_ = false;
   user_id_.clear();
   identity_type_.reset();

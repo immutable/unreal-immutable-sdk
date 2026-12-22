@@ -13,6 +13,7 @@ constexpr const char* kUnknownLine = "unknown";
 constexpr const char* kQueuePrefix = "queue:";
 constexpr const char* kSentPrefix = "sent:";
 constexpr const char* kSyncedPrefix = "synced:";
+constexpr const char* kAdIdPrefix = "adid:";
 
 // The list as it should be when the last save failed, per data folder. Without it a folder that cannot be written
 // would let this run send or read the files the list was meant to hide.
@@ -49,6 +50,12 @@ bool AddLine(const std::string& line, EraseMarker* into) {
     into->unknown = true;
     return true;
   }
+  if (StartsWith(line, kAdIdPrefix)) {
+    const std::string name = line.substr(std::string(kAdIdPrefix).size());
+    if (AdIdFileNames().count(name) == 0) return false;  // the name becomes a path, so only our own four are accepted
+    into->adid_files.insert(name);
+    return true;
+  }
   const bool queue = StartsWith(line, kQueuePrefix);
   const bool sent = StartsWith(line, kSentPrefix);
   if (!queue && !sent && !StartsWith(line, kSyncedPrefix)) return false;
@@ -75,12 +82,14 @@ void EraseMarker::MergeFrom(const EraseMarker& other) {
   queue_files.insert(other.queue_files.begin(), other.queue_files.end());
   sent_files.insert(other.sent_files.begin(), other.sent_files.end());
   synced_files.insert(other.synced_files.begin(), other.synced_files.end());
+  adid_files.insert(other.adid_files.begin(), other.adid_files.end());
 }
 
 std::string EraseMarker::Describe() const {
   std::vector<std::string> parts;
   if (identity) parts.push_back("the identity file");
   if (!queue_files.empty()) parts.push_back("queued event files");
+  if (!adid_files.empty()) parts.push_back("cached advertising ID files");
   if (unknown) parts.push_back("files in a folder that could not be listed");
   return Join(parts);
 }
@@ -139,6 +148,7 @@ bool EraseMarkerStore::Write(const EraseMarker& marker) {
   for (const auto& name : marker.queue_files) text += kQueuePrefix + name + "\n";
   for (const auto& name : marker.sent_files) text += kSentPrefix + name + "\n";
   for (const auto& name : marker.synced_files) text += kSyncedPrefix + name + "\n";
+  for (const auto& name : marker.adid_files) text += kAdIdPrefix + name + "\n";
   return files_.WriteAtomic(kEraseMarkerFile, text);
 }
 
