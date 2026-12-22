@@ -127,17 +127,30 @@ bool FUnrealFileStore::Exists(const std::string& Path)
 	return IFileManager::Get().FileExists(*Full) || IFileManager::Get().DirectoryExists(*Full);
 }
 
-std::vector<std::string> FUnrealFileStore::List(const std::string& Dir)
+bool FUnrealFileStore::List(const std::string& Dir, std::vector<std::string>* Out)
 {
-	TArray<FString> Found;
-	IFileManager::Get().FindFiles(Found, *FPaths::Combine(Resolve(Dir), TEXT("*")), /*Files*/ true, /*Directories*/ false);
-	std::vector<std::string> Out;
-	Out.reserve(Found.Num());
-	for (const FString& Name : Found)
+	Out->clear();
+	const FString Full = Resolve(Dir);
+	// A folder that is not there holds nothing. One that is there and cannot be opened is a failure, not an empty list:
+	// an erase must not take it for a folder with nothing left to delete.
+	if (!IFileManager::Get().DirectoryExists(*Full))
 	{
-		Out.push_back(ToStd(Name));
+		return true;
 	}
-	return Out;
+	return IFileManager::Get().IterateDirectory(*Full,
+		[Out](const TCHAR* Entry, bool bIsDirectory)
+		{
+			if (!bIsDirectory)
+			{
+				Out->push_back(ToStd(FPaths::GetCleanFilename(FString(Entry))));
+			}
+			return true;
+		});
+}
+
+std::string FUnrealFileStore::Location() const
+{
+	return ToStd(Root);
 }
 
 void FUnrealHttpClient::Send(imtbl::audience::HttpRequest Request, std::function<void(imtbl::audience::HttpResponse)> Done)

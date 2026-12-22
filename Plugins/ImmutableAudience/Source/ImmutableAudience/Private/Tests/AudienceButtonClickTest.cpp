@@ -53,7 +53,11 @@ public:
 		Found->second = Data;
 		return true;
 	}
-	bool Remove(const std::string& Path) override { return Files.erase(Path) > 0; }
+	bool Remove(const std::string& Path) override
+	{
+		Files.erase(Path);
+		return true;
+	}
 	bool Exists(const std::string& Path) override
 	{
 		const std::string Prefix = Path + "/";
@@ -66,18 +70,18 @@ public:
 		}
 		return false;
 	}
-	std::vector<std::string> List(const std::string& Dir) override
+	bool List(const std::string& Dir, std::vector<std::string>* Names) override
 	{
-		std::vector<std::string> Names;
+		Names->clear();
 		const std::string Prefix = Dir + "/";
 		for (const auto& File : Files)
 		{
 			if (File.first.compare(0, Prefix.size(), Prefix) == 0 && File.first.find('/', Prefix.size()) == std::string::npos)
 			{
-				Names.push_back(File.first.substr(Prefix.size()));
+				Names->push_back(File.first.substr(Prefix.size()));
 			}
 		}
-		return Names;
+		return true;
 	}
 
 private:

@@ -43,9 +43,37 @@ bool FAudienceFileStoreTest::RunTest(const FString&)
 	TestTrue(TEXT("read"), Files.ReadAll(Path, &Out) && Out == "one");
 	TestTrue(TEXT("atomic replace"), Files.WriteAtomic(Path, "two") && Files.ReadAll(Path, &Out) && Out == "two");
 	TestTrue(TEXT("exists"), Files.Exists(Path));
-	TestTrue(TEXT("list"), Files.List(Dir + "/nested").size() == 1);
+	std::vector<std::string> Names;
+	TestTrue(TEXT("list"), Files.List(Dir + "/nested", &Names) && Names.size() == 1);
 	TestTrue(TEXT("remove"), Files.Remove(Path));
 	TestFalse(TEXT("gone"), Files.Exists(Path));
+	Files.Remove(Dir);
+	return true;
+}
+
+// The erase relies on these answers: a delete that did not work must say so, and a folder that cannot be read must not
+// look like an empty one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreRemoveAndListTest, "Immutable.Audience.Ports.RemoveAndListAnswerTruthfully",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceFileStoreRemoveAndListTest::RunTest(const FString&)
+{
+	FUnrealFileStore Files;
+	const std::string Dir = "imtbl_audience_test_remove";
+	const std::string Path = Dir + "/file";
+	std::vector<std::string> Names;
+
+	TestTrue(TEXT("a missing file counts as gone"), Files.Remove(Path));
+	TestTrue(TEXT("a missing folder lists as empty"), Files.List(Dir, &Names) && Names.empty());
+
+	TestTrue(TEXT("write"), Files.WriteAtomic(Path, "one"));
+	TestTrue(TEXT("the file is listed"), Files.List(Dir, &Names) && Names.size() == 1 && Names[0] == "file");
+	TestTrue(TEXT("remove"), Files.Remove(Path));
+	TestFalse(TEXT("it is gone"), Files.Exists(Path));
+	TestTrue(TEXT("the folder lists as empty"), Files.List(Dir, &Names) && Names.empty());
+
+	TestTrue(TEXT("each data folder has its own name"), FUnrealFileStore(TEXT("A")).Location() != FUnrealFileStore(TEXT("B")).Location());
+	TestTrue(TEXT("the same folder keeps its name"), FUnrealFileStore(TEXT("A")).Location() == FUnrealFileStore(TEXT("A")).Location());
+
 	Files.Remove(Dir);
 	return true;
 }
@@ -109,6 +137,39 @@ bool FAudienceFileStoreLockedTest::RunTest(const FString&)
 
 	Files.Remove(Path);
 	Files.Remove(Path + ".tmp");
+	Files.Remove(Dir);
+	return true;
+}
+
+// A locked file cannot be deleted. Remove must say so, or an erase would take the file for gone.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceFileStoreRemoveLockedTest, "Immutable.Audience.Ports.RemoveReportsALockedFile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceFileStoreRemoveLockedTest::RunTest(const FString&)
+{
+	FUnrealFileStore Files;
+	const std::string Dir = "imtbl_audience_test_remove_locked";
+	const std::string Path = Dir + "/file";
+	if (!TestTrue(TEXT("write"), Files.WriteAtomic(Path, "old")))
+	{
+		return false;
+	}
+
+	const FString Full = FPaths::Combine(FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()), FromStd(Path));
+	void* Lock = LockFile(Full);
+	if (!Lock)
+	{
+		AddError(TEXT("could not open the file to lock it, so the delete was not tested"));
+		return false;
+	}
+	const bool bRemoved = Files.Remove(Path);
+	const bool bStillThere = Files.Exists(Path);
+	UnlockFile(Lock);
+
+	TestFalse(TEXT("Remove reports failure while the file is locked"), bRemoved);
+	TestTrue(TEXT("the file is still there"), bStillThere);
+	TestTrue(TEXT("Remove works once the lock is gone"), Files.Remove(Path));
+	TestFalse(TEXT("the file is gone"), Files.Exists(Path));
+
 	Files.Remove(Dir);
 	return true;
 }

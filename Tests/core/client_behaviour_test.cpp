@@ -1121,11 +1121,12 @@ TEST(erase_and_stop_leaves_nothing_on_disk_when_the_error_callback_shuts_down) {
   CHECK_TRUE(r.files.List(kQueueDir).empty());
 }
 
-TEST(erase_and_stop_warns_when_the_identity_cannot_be_deleted) {
-  const auto identity_warnings = [](const Rig& r) {
-    return std::count_if(r.warnings.begin(), r.warnings.end(),
-                         [](const std::string& w) { return w.find("anonymous and device IDs") != std::string::npos; });
-  };
+int EraseErrors(const Rig& r) {
+  return static_cast<int>(std::count_if(r.errors.begin(), r.errors.end(),
+                                        [](const AudienceError& e) { return e.code == ErrorCode::kEraseFailed; }));
+}
+
+TEST(erase_and_stop_reports_an_undeletable_identity_once) {
   for (const ConsentLevel start : {ConsentLevel::kAnonymous, ConsentLevel::kNone}) {
     Rig r;
     r.Init(ConsentLevel::kAnonymous);
@@ -1134,36 +1135,38 @@ TEST(erase_and_stop_warns_when_the_identity_cannot_be_deleted) {
       r.client.Shutdown();
       r.Init(ConsentLevel::kNone);
     }
-    r.files.fail_removes = true;
+    r.files.undeletable.insert(kIdentityFile);
     r.client.EraseAndStop();
-    CHECK_EQ(identity_warnings(r), 1);
+    CHECK_EQ(EraseErrors(r), 1);
+    CHECK_TRUE(!r.errors.empty() && Contains(r.errors.back().message, "the identity file"));
     CHECK_TRUE(r.files.Exists(kIdentityFile));
     CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
-    r.files.fail_removes = false;
-    r.warnings.clear();
+    r.files.undeletable.clear();
+    r.errors.clear();
     r.client.EraseAndStop();
-    CHECK_EQ(identity_warnings(r), 0);
+    CHECK_EQ(EraseErrors(r), 0);
     CHECK_TRUE(!r.files.Exists(kIdentityFile));
+    CHECK_TRUE(!r.files.Exists(kEraseMarkerFile));
   }
 }
 
-TEST(set_consent_none_warns_once_when_the_identity_cannot_be_deleted) {
+TEST(set_consent_none_reports_an_undeletable_identity_once_and_records_it) {
   Rig r;
   r.Init(ConsentLevel::kAnonymous);
   r.client.AnonymousId();
-  r.files.fail_removes = true;
+  r.files.undeletable.insert(kIdentityFile);
   r.client.SetConsent(ConsentLevel::kNone);
-  CHECK_EQ(std::count_if(r.warnings.begin(), r.warnings.end(),
-                         [](const std::string& w) { return w.find("anonymous and device IDs") != std::string::npos; }),
-           1);
+  CHECK_EQ(EraseErrors(r), 1);
+  CHECK_EQ(r.files.files[kEraseMarkerFile], std::string("identity\n"));
 }
 
-TEST(erase_and_stop_is_safe_when_the_warning_about_an_undeletable_identity_shuts_the_client_down) {
+TEST(erase_and_stop_is_safe_when_the_error_about_an_undeletable_identity_shuts_the_client_down) {
   for (const ConsentLevel start : {ConsentLevel::kAnonymous, ConsentLevel::kNone}) {
     Rig r;
     r.tweak = [&r](Config& c) {
-      c.on_warning = [&r](const std::string& w) {
-        if (w.find("anonymous and device IDs") != std::string::npos) r.client.Shutdown();
+      c.on_error = [&r](const AudienceError& e) {
+        r.errors.push_back(e);
+        if (e.code == ErrorCode::kEraseFailed) r.client.Shutdown();
       };
     };
     r.Init(ConsentLevel::kAnonymous);
@@ -1176,6 +1179,7 @@ TEST(erase_and_stop_is_safe_when_the_warning_about_an_undeletable_identity_shuts
     r.client.EraseAndStop();
     CHECK_TRUE(!r.client.initialized());
     CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
+    CHECK_TRUE(Contains(r.files.files[kEraseMarkerFile], "identity\n"));  // saved before the callback ran
   }
 }
 

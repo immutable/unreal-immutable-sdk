@@ -61,5 +61,6 @@ enum class EImmutableAudienceErrorCode : uint8
 	ValidationRejected UMETA(ToolTip = "The server rejected some or all events, or one was too large. Those events were dropped."),
 	ConsentSyncFailed UMETA(ToolTip = "A consent change could not be sent to the backend. The new level is already applied here."),
 	NetworkError UMETA(ToolTip = "No response: offline, timeout or DNS. The events are kept and retried."),
-	ConsentPersistFailed UMETA(ToolTip = "The consent level could not be saved to disk, so the next launch may use the default consent.")
+	ConsentPersistFailed UMETA(ToolTip = "The consent level could not be saved to disk, so the next launch may use the default consent."),
+	EraseFailed UMETA(ToolTip = "A file that should be gone could not be deleted, for example a locked identity or queued event file. The SDK never sends or reuses it and tries to delete it again at the next start and before consent is raised.")
 };

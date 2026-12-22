@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ImmutableAudienceCore/Autocapture.h"
+#include "ImmutableAudienceCore/EraseMarker.h"
 #include "ImmutableAudienceCore/EventQueue.h"
 #include "ImmutableAudienceCore/MessageBuilder.h"
 #include "ImmutableAudienceCore/Ports.h"
@@ -58,14 +59,18 @@ class Client {
   // Logs out: drops every unsent event (call Flush first to keep them), rotates the
   // anonymous id and starts a new session. The device id is kept.
   void Reset();
+  // None keeps events already queued (EraseAndStop drops them). An identity file that cannot be deleted is reported
+  // like EraseAndStop does.
   void SetConsent(ConsentLevel level);
   // "Stop and forget": consent becomes None (the backend is told when the level changes), identifiers are deleted
   // and every unsent event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued
-  // events.
+  // events. A file the OS refuses to delete (a locked file, say) is reported once with ErrorCode::kEraseFailed. The
+  // SDK lists such files (see EraseMarker), never sends or reuses them, and deletes them again at the next Init and
+  // before consent is raised above None.
   void EraseAndStop();
   // Settings that look wrong or have no effect; also logged at Init. For setup checks and for agents.
   static std::vector<std::string> Diagnose(const Config& config);
-  // Unsent events, in memory and on disk. 0 before Init and after Shutdown.
+  // Unsent events, in memory and on disk. Files the erase marker lists are not counted. 0 before Init and after Shutdown.
   std::size_t QueueSize() { return initialized_ && queue_ ? queue_->InMemoryCount() + queue_->DiskCount() : 0; }
 
   // Sends everything queued, then calls done once with the outcome (also when offline or backing off). done sees
@@ -121,9 +126,32 @@ class Client {
   void RunFlush();
   void FinishFlush();
   bool PersistConsent(ConsentLevel level);
+
+  // What a retry of an earlier erase left behind. report: erase files are still there, so the game is told.
+  struct EraseRetry {
+    bool report = false;
+    bool record_saved = true;
+    EraseMarker left;
+  };
+  // What a consent change could not do. The caller reports it, last, because every error callback may end the run.
+  struct ConsentChange {
+    bool persisted = true;
+    EraseMarker not_deleted;  // ID files left behind, already listed in the marker. Empty when erasing.
+    bool record_saved = true;
+  };
+  // erasing: EraseAndStop is the caller. It gets the files this change could not delete in its own list, and
+  // records and reports them itself.
+  ConsentChange ChangeConsent(ConsentLevel level, EraseMarker* erasing);
+  EraseRetry RetryPendingErase(bool also_identity);
+  void ReportEraseRetry(const EraseRetry& retry);
+  void ReportStuckFiles();
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
   void TickConsentSync();
   void SendConsentSync(const std::shared_ptr<ConsentSync>& sync);
+  void FinishConsentSync(const std::shared_ptr<ConsentSync>& sync);
+  // True when the held record could be released, so the sending carries on.
+  bool RetryHeldConsentSync();
+  void WarnStuckConsentRecords();
   std::unique_ptr<Session> MakeSession();
 
   Deps d_;
@@ -155,12 +183,20 @@ class Client {
   std::string last_send_error_;
   std::vector<std::shared_ptr<ConsentSync>> consent_syncs_;
   std::vector<std::function<void(const FlushResult&)>> flush_waiters_;
+  // Counts saves that narrow the erase marker. Kept across Shutdown and Init, so EraseAndStop can tell that a callback
+  // restarted the client and erased again while it ran.
+  unsigned long long erase_saves_ = 0;
+  bool warned_stuck_consent_ = false;
+  // Set when a delivered consent record could neither be deleted nor listed: it and the newer ones wait for the next start.
+  bool consent_sync_held_ = false;
   bool flushing_ = false;
   bool in_flight_ = false;
   bool more_pending_ = false;
   std::chrono::system_clock::time_point last_drain_{}, next_send_{};
   std::function<double()> jitter_;
   std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+  // Unlike alive_, which a Shutdown replaces, this expires only when the Client is destroyed.
+  std::shared_ptr<bool> lifetime_ = std::make_shared<bool>(true);
 };
 
 }  // namespace imtbl::audience

@@ -42,7 +42,8 @@ public:
 	bool WriteInPlace(const std::string& Path, const std::string& Data) override;
 	bool Remove(const std::string& Path) override;
 	bool Exists(const std::string& Path) override;
-	std::vector<std::string> List(const std::string& Dir) override;
+	bool List(const std::string& Dir, std::vector<std::string>* Out) override;
+	std::string Location() const override;
 
 private:
 	FString Resolve(const std::string& Path) const;

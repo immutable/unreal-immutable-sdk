@@ -509,11 +509,11 @@ TEST(erase_and_stop_at_none_retries_the_save_once_and_reports_a_double_failure_o
   };
   Rig r;
   r.Init(ConsentLevel::kNone);
-  r.files.fail_next_writes = 1;
+  r.files.fail_next_writes = 2;  // the erase writes its record first, then the consent
   r.client.EraseAndStop();
   CHECK_TRUE(ConsentStore(r.files).Load() == ConsentLevel::kNone);
   CHECK_EQ(persist_failures(r.errors), 0);
-  r.files.fail_next_writes = 2;
+  r.files.fail_next_writes = 3;
   r.client.EraseAndStop();
   CHECK_EQ(persist_failures(r.errors), 1);
 }
@@ -667,7 +667,7 @@ TEST(a_save_of_none_that_cannot_make_a_new_file_is_saved_by_overwriting_the_old_
     Rig r;
     r.Init(ConsentLevel::kFull);
     r.client.SetConsent(ConsentLevel::kAnonymous);
-    r.files.fail_next_writes = 2;
+    r.files.fail_next_writes = through_erase ? 3 : 2;  // an erase writes its record first
     if (through_erase) {
       r.client.EraseAndStop();
     } else {

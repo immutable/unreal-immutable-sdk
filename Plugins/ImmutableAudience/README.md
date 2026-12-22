@@ -126,11 +126,15 @@ starts a new one (fixed, not a setting).
 | `Anonymous` | Events with an anonymous ID and a device ID. |
 | `Full` | Also the user ID after `Identify`. |
 
-Events captured before a downgrade keep the level they were captured at and are still sent. Every consent change is also
+Events captured before a downgrade keep the level they were captured at and are still sent. If the ID file cannot be
+deleted when consent goes to `None`, `OnError` reports `EraseFailed` (see below). Every consent change is also
 sent to the backend as a `PUT` to `/v1/audience/tracking-consent`. Until the backend acknowledges it, the request is kept
 under `Saved/imtbl_audience/consent_sync/` and resumed at the next `Init`, so an opt-out made offline, or just before the
 app was killed, is still delivered. The file holds only `status`, `source` and the anonymous ID the change applies to, and
-is deleted on success or after 30 days.
+is deleted on success or after 30 days. An older change is never sent after a newer one. If the delete fails after the
+backend has answered, the record is listed in `erase_pending` and never sent again, so a stuck file never holds back a
+newer change. A warning is logged once per run (no error), and the SDK deletes it again at the next `Init` and before
+consent is raised.
 
 ### Delete my data
 
@@ -141,9 +145,31 @@ nothing before `Init` or after `Shutdown`. What it leaves under `Saved/imtbl_aud
 - `consent_sync/`, on purpose: the backend still has to be told. It holds the anonymous ID until the backend accepts the
   call, and is dropped after 30 days or when the backend rejects it for good.
 - `app_version` (the game's version): it holds no player data.
-- Anything the OS refuses to delete (a locked file, say): a warning is logged and the IDs are used again if consent is
-  raised. If the disk refuses to save None, `OnError` reports `ConsentPersistFailed` and the SDK writes None straight
-  into the existing consent file. If that fails too, the file is deleted and the next launch uses **Default Consent**.
+- Anything the OS refuses to delete (a locked file, say). See below.
+
+If the disk refuses to save None, `OnError` reports `ConsentPersistFailed` and the SDK writes None straight into the
+existing consent file. If that fails too, the file is deleted and the next launch uses **Default Consent**.
+
+#### When a file cannot be deleted
+
+`OnError` gets `EraseFailed` once per attempt, naming what is left: the identity file, queued event files, or a folder
+that could not be read. Before it deletes anything, `EraseAndStop` writes `Saved/imtbl_audience/erase_pending`. After it
+finishes, that file lists only what survived, and it is removed when nothing did. While a file is listed:
+
+- A queued event file is never sent, and does not count in `GetQueueSize`.
+- The identity file is never read. New IDs are made and written over it, or kept in memory if that write fails too.
+- The SDK deletes the listed files again at every `Init` (before anything is sent) and before consent is raised above
+  `None`, and reports `EraseFailed` again if they are still there.
+- An `Init` that finds a saved `None` also deletes the identity file, and a failure is recorded and reported the same way.
+
+If `erase_pending` itself cannot be saved, the list is kept in memory, so nothing listed is sent or reused for the rest of
+the run, but a later launch cannot try again. The message then says so. An empty, corrupt or unreadable `erase_pending`
+is treated as "everything may be left over": the next `Init` deletes every queued event and the identity file. It never
+hides or deletes consent records, which may hold an opt-out the backend has not received yet.
+
+Plain `SetConsent(None)` keeps queued events (they are still sent), so only a failed delete of the ID file is recorded
+and reported. An event file that was sent, or dropped by `Reset`, and then could not be deleted is also listed so it is
+never sent twice. That case only logs a warning, because nothing was erased on request.
 
 `EraseAndStop` deletes this device's copy only. Data already sent stays until your own server calls the erase endpoint
 with your secret key, which needs the anonymous or user ID: read it with `GetAnonymousId` before you call `EraseAndStop`.
