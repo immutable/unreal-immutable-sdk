@@ -197,7 +197,11 @@ FPointerEvent MouseEvent(const FKey& Button)
 FPointerEvent TouchEvent()
 {
 	const FVector2f At(10.f, 10.f);
+#if ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 8
+	return FPointerEvent(0, 0, At, At, 1.f, true, false, false, FModifierKeysState());
+#else
 	return FPointerEvent(0, 0, At, At, 1.f, true, false, false, FModifierKeysState(), 0);
+#endif
 }
 
 FKeyEvent KeyEvent(const FKey& Key)
