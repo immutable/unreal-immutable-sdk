@@ -137,6 +137,7 @@ EImmutableAudienceErrorCode FromCore(core::ErrorCode C)
 	case core::ErrorCode::kConsentSyncFailed: return EImmutableAudienceErrorCode::ConsentSyncFailed;
 	case core::ErrorCode::kNetworkError: return EImmutableAudienceErrorCode::NetworkError;
 	case core::ErrorCode::kConsentPersistFailed: return EImmutableAudienceErrorCode::ConsentPersistFailed;
+	case core::ErrorCode::kEraseFailed: return EImmutableAudienceErrorCode::EraseFailed;
 	default: return EImmutableAudienceErrorCode::FlushFailed;
 	}
 }

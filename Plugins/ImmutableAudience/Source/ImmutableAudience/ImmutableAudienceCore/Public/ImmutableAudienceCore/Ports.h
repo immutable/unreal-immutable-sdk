@@ -34,9 +34,13 @@ class IFileStore {
   virtual bool WriteAtomic(const std::string& path, const std::string& data) = 0;
   // Overwrites an existing file without a temp file. False if the file does not exist or the write fails; never creates one.
   virtual bool WriteInPlace(const std::string& path, const std::string& data) = 0;
+  // True when the file is gone afterwards, so a missing file counts. False means it is still there (a locked file).
   virtual bool Remove(const std::string& path) = 0;
   virtual bool Exists(const std::string& path) = 0;  // file or directory
-  virtual std::vector<std::string> List(const std::string& dir) = 0;  // file names only
+  // File names only. False when the folder exists but could not be read; a missing folder is an empty one.
+  virtual bool List(const std::string& dir, std::vector<std::string>* out) = 0;
+  // Names the data folder, so what the core keeps in memory about it is shared by every store over the same folder.
+  virtual std::string Location() const { return std::string(); }
 };
 
 struct HttpRequest {

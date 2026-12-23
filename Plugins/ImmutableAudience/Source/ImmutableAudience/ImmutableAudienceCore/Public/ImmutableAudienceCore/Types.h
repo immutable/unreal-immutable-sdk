@@ -19,7 +19,16 @@ enum class IdentityType { kPassport, kSteam, kEpic, kGoogle, kApple, kDiscord, k
 
 const char* ToString(IdentityType type);
 
-enum class ErrorCode { kFlushFailed, kValidationRejected, kConsentSyncFailed, kNetworkError, kConsentPersistFailed };
+// kEraseFailed: a file that should be gone (the identity file, a queued event file) could not be deleted. The SDK never
+// sends or reuses it and tries to delete it again at the next start and before consent is raised.
+enum class ErrorCode {
+  kFlushFailed,
+  kValidationRejected,
+  kConsentSyncFailed,
+  kNetworkError,
+  kConsentPersistFailed,
+  kEraseFailed
+};
 
 struct RejectionError {
   std::string field, code, message;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 
 #include "ImmutableAudienceCore/Audience.h"
 
@@ -36,15 +37,26 @@ class FakeFiles : public IFileStore {
   int fail_next_writes = 0;  // fails this many writes, then succeeds
   bool fail_removes = false;  // Remove leaves the file in place
   bool fail_replaces = false;  // the .tmp is written whole but never replaces the file, as on a locked file
+  std::function<bool(const std::string&)> fail_write_if;  // fails the writes to the paths this returns true for
+  std::function<void(const std::string&)> before_remove;  // called with the path before every Remove
+  std::set<std::string> undeletable;  // paths whose Remove fails while they exist, as for a file locked by another process
+  std::set<std::string> unreadable;  // paths ReadAll cannot read
+  std::set<std::string> unreadable_dirs;  // folders List cannot read
+
+  FakeFiles() {
+    static int next = 0;
+    root_ = "fake-" + std::to_string(++next);
+  }
+  std::string Location() const override { return root_; }
 
   bool ReadAll(const std::string& p, std::string* out) override {
     auto it = files.find(p);
-    if (it == files.end()) return false;
+    if (it == files.end() || unreadable.count(p)) return false;
     *out = it->second;
     return true;
   }
   bool WriteAtomic(const std::string& p, const std::string& d) override {
-    if (fail_writes) return false;
+    if (fail_writes || (fail_write_if && fail_write_if(p))) return false;
     if (fail_next_writes > 0) {
       fail_next_writes -= 1;
       return false;
@@ -58,7 +70,7 @@ class FakeFiles : public IFileStore {
     return true;
   }
   bool WriteInPlace(const std::string& p, const std::string& d) override {
-    if (fail_writes) return false;
+    if (fail_writes || (fail_write_if && fail_write_if(p))) return false;
     if (fail_next_writes > 0) {
       fail_next_writes -= 1;
       return false;
@@ -68,23 +80,39 @@ class FakeFiles : public IFileStore {
     it->second = d;
     return true;
   }
-  bool Remove(const std::string& p) override { return !fail_removes && files.erase(p) > 0; }
+  bool Remove(const std::string& p) override {
+    if (before_remove) before_remove(p);
+    if (!files.count(p)) return true;  // gone, as the port promises
+    if (fail_removes || undeletable.count(p)) return false;
+    files.erase(p);
+    return true;
+  }
   bool Exists(const std::string& p) override {
     if (files.count(p)) return true;
     const std::string prefix = p + "/";
     for (const auto& f : files) if (f.first.compare(0, prefix.size(), prefix) == 0) return true;
     return false;
   }
-  std::vector<std::string> List(const std::string& dir) override {
-    std::vector<std::string> out;
+  bool List(const std::string& dir, std::vector<std::string>* out) override {
+    out->clear();
+    if (unreadable_dirs.count(dir)) return false;
     const std::string prefix = dir + "/";
     for (const auto& f : files) {
       if (f.first.compare(0, prefix.size(), prefix) != 0) continue;
       const std::string rest = f.first.substr(prefix.size());
-      if (rest.find('/') == std::string::npos) out.push_back(rest);
+      if (rest.find('/') == std::string::npos) out->push_back(rest);
     }
+    return true;
+  }
+  // For assertions: what List finds.
+  std::vector<std::string> List(const std::string& dir) {
+    std::vector<std::string> out;
+    List(dir, &out);
     return out;
   }
+
+ private:
+  std::string root_;
 };
 
 class FakeHttp : public IHttpClient {

@@ -117,11 +117,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void Reset();
 
-	/** Sets the consent level: None sends nothing and deletes the ids, Anonymous sends events with an anonymous id, Full also sends the user id. It is saved for the next launch and reported to the backend. Does nothing before Init or after Shutdown. */
+	/** Sets the consent level: None sends nothing and deletes the ids, Anonymous sends events with an anonymous id, Full also sends the user id. Events already queued are still sent. An ID file that cannot be deleted is reported on OnError as EraseFailed and never reused. It is saved for the next launch and reported to the backend. Does nothing before Init or after Shutdown. */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void SetConsent(EImmutableConsentLevel Level);
 
-	/** Delete my data: consent becomes None, identifiers are deleted and every unsent event is dropped. Call Flush first to keep queued events. */
+	/**
+	 * Delete my data: consent becomes None, identifiers are deleted and every unsent event is dropped. Call Flush first to keep queued events.
+	 * A file the OS refuses to delete (a locked file, say) is reported once on OnError as EraseFailed. The SDK never sends or reuses it
+	 * and tries to delete it again at the next start and before consent is raised above None.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Immutable|Audience")
 	void EraseAndStop();
 
@@ -143,7 +147,7 @@ public:
 	/** The same for C++: pass a lambda. */
 	void FlushAsync(TFunction<void(bool bSuccess, const FString& Error)> OnComplete);
 
-	/** Failures that are not the caller's fault: rejected batches, offline, consent sync. */
+	/** Failures that are not the caller's fault: rejected batches, offline, consent sync, a file that could not be deleted. */
 	UPROPERTY(BlueprintAssignable, Category = "Immutable|Audience")
 	FImmutableAudienceOnError OnError;
 

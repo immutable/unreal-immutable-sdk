@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 #include "ImmutableAudienceCore/Constants.h"
 #include "ImmutableAudienceCore/Stores.h"
@@ -34,22 +35,57 @@ void EventQueue::DrainToDisk() {
     if (files_.WriteAtomic(Path(std::string(prefix) + id + ".json"), msg.ToJson())) ++disk_count_;
   }
   if (disk_count_ > static_cast<long long>(max_disk_events_)) {
-    std::vector<std::string> names;
-    for (auto& n : files_.List(kQueueDir)) {
-      if (IsEventFile(n)) names.push_back(std::move(n));
-    }
+    std::vector<std::string> names = SendableNames();
     std::sort(names.begin(), names.end());  // names start with a zero-padded timestamp: oldest first
-    for (std::size_t i = 0; i + max_disk_events_ < names.size(); ++i) files_.Remove(Path(names[i]));
+    if (names.size() > max_disk_events_) {
+      names.resize(names.size() - max_disk_events_);
+      Delete(names);  // dropped, and one that cannot be deleted is hidden instead of sent later
+    }
     disk_count_ = static_cast<long long>(DiskCount());
   }
 }
 
-void EventQueue::PurgeAll() {
+bool EventQueue::PurgeAll(EraseMarker* survivors) {
   memory_.clear();
   disk_count_ = -1;
-  for (const auto& n : files_.List(kQueueDir)) {
-    if (IsEventFile(n) || IsTmpFile(n)) files_.Remove(Path(n));  // .tmp: a write that did not finish
+  std::vector<std::string> names;
+  if (!files_.List(kQueueDir, &names)) {
+    if (survivors) survivors->unknown = true;
+    return false;
   }
+  bool all_gone = true;
+  for (const auto& n : names) {
+    if (!(IsEventFile(n) || IsTmpFile(n)) || files_.Remove(Path(n))) continue;  // .tmp: a write that did not finish
+    all_gone = false;
+    if (survivors) survivors->queue_files.insert(n);
+  }
+  return all_gone;
+}
+
+void EventQueue::DeleteNamed(const std::set<std::string>& names, std::set<std::string>* survivors) {
+  disk_count_ = -1;
+  for (const auto& n : names) {
+    if (!files_.Remove(Path(n))) survivors->insert(n);
+  }
+}
+
+std::vector<std::string> EventQueue::SendableNames() {
+  std::vector<std::string> out;
+  std::vector<std::string> listed;
+  if (!files_.List(kQueueDir, &listed)) return out;
+  const std::optional<EraseMarker> hidden = markers_.Load();
+  for (auto& n : listed) {
+    if (IsEventFile(n) && !(hidden && hidden->HidesQueueFile(n))) out.push_back(std::move(n));
+  }
+  return out;
+}
+
+void EventQueue::HideFinished(const std::set<std::string>& names) {
+  if (names.empty()) return;
+  stuck_count_ += names.size();
+  EraseMarker stuck;
+  stuck.sent_files = names;
+  markers_.Add(stuck);
 }
 
 std::vector<std::string> EventQueue::ReadBatch(std::size_t max_count) {
@@ -62,39 +98,48 @@ std::vector<std::string> EventQueue::ReadBatch(std::size_t max_count) {
   const long long past = now - duration_cast<microseconds>(hours(24 * kStaleEventDays)).count();
   const long long future = now + duration_cast<microseconds>(hours(24)).count();
 
-  std::vector<std::string> names;
-  for (auto& n : files_.List(kQueueDir)) {
-    if (IsEventFile(n)) names.push_back(std::move(n));
-  }
+  std::vector<std::string> names = SendableNames();
   std::sort(names.begin(), names.end());
 
+  std::set<std::string> stuck;
   for (const auto& n : names) {
     if (out.size() >= max_count) break;
     const std::size_t us = n.find('_');
     if (us != std::string::npos && us > 0) {
       const long long ts = std::strtoll(n.substr(0, us).c_str(), nullptr, 10);
       if (ts < past || ts > future) {
-        files_.Remove(Path(n));
+        if (!files_.Remove(Path(n))) stuck.insert(n);
         disk_count_ = -1;
         continue;
       }
     }
     out.push_back(n);
   }
+  HideFinished(stuck);
   return out;
 }
 
-bool EventQueue::ReadEvent(const std::string& name, std::string* json) { return files_.ReadAll(Path(name), json); }
+bool EventQueue::ReadEvent(const std::string& name, std::string* json) {
+  const std::optional<EraseMarker> hidden = markers_.Load();
+  if (hidden && hidden->HidesQueueFile(name)) return false;
+  return files_.ReadAll(Path(name), json);
+}
 
 void EventQueue::Delete(const std::vector<std::string>& names) {
   disk_count_ = -1;
-  for (const auto& n : names) files_.Remove(Path(n));
+  std::set<std::string> stuck;
+  for (const auto& n : names) {
+    if (!files_.Remove(Path(n))) stuck.insert(n);
+  }
+  HideFinished(stuck);
 }
 
-std::size_t EventQueue::DiskCount() {
-  std::size_t c = 0;
-  for (const auto& n : files_.List(kQueueDir)) c += IsEventFile(n) ? 1 : 0;
-  return c;
+std::size_t EventQueue::DiskCount() { return SendableNames().size(); }
+
+std::size_t EventQueue::TakeStuckCount() {
+  const std::size_t n = stuck_count_;
+  stuck_count_ = 0;
+  return n;
 }
 
 }  // namespace imtbl::audience

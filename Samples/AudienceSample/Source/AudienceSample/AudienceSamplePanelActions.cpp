@@ -112,6 +112,7 @@ FString ErrorName(EImmutableAudienceErrorCode Code)
 	case EImmutableAudienceErrorCode::ConsentSyncFailed: return TEXT("ConsentSyncFailed");
 	case EImmutableAudienceErrorCode::NetworkError: return TEXT("NetworkError");
 	case EImmutableAudienceErrorCode::ConsentPersistFailed: return TEXT("ConsentPersistFailed");
+	case EImmutableAudienceErrorCode::EraseFailed: return TEXT("EraseFailed");
 	default: return TEXT("FlushFailed");
 	}
 }

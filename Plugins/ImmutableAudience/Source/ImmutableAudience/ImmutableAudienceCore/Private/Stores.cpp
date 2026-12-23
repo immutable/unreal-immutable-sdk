@@ -56,10 +56,13 @@ std::vector<ConsentSyncStore::Pending> ConsentSyncStore::Load() {
   using namespace std::chrono;
   const long long now = duration_cast<microseconds>(clock_.NowUtc().time_since_epoch()).count();
   const long long oldest = now - duration_cast<microseconds>(hours(24 * kStaleEventDays)).count();
-  std::vector<std::string> names = files_.List(kConsentSyncDir);
+  std::vector<std::string> names;
+  files_.List(kConsentSyncDir, &names);
   std::sort(names.begin(), names.end());
+  const std::optional<EraseMarker> marker = markers_.Load();
   std::vector<Pending> out;
   for (const auto& n : names) {
+    if (marker && marker->synced_files.count(n) != 0) continue;  // delivered already, only its delete is left
     const std::string path = std::string(kConsentSyncDir) + "/" + n;
     if (n.size() > 4 && n.compare(n.size() - 4, 4, ".tmp") == 0) {  // an unfinished write still holds the anonymous id
       files_.Remove(path);
@@ -79,11 +82,32 @@ std::vector<ConsentSyncStore::Pending> ConsentSyncStore::Load() {
   return out;
 }
 
-void ConsentSyncStore::Remove(const std::string& name) {
-  if (!name.empty()) files_.Remove(std::string(kConsentSyncDir) + "/" + name);
+bool ConsentSyncStore::Remove(const std::string& name) {
+  return name.empty() || files_.Remove(std::string(kConsentSyncDir) + "/" + name);
+}
+
+bool ConsentSyncStore::Retire(const std::string& name, bool* recorded) {
+  *recorded = true;
+  if (Remove(name)) return true;
+  EraseMarker stuck;
+  stuck.synced_files.insert(name);
+  *recorded = markers_.Add(stuck);
+  return false;
+}
+
+void ConsentSyncStore::DeleteNamed(const std::set<std::string>& names, std::set<std::string>* survivors) {
+  for (const auto& n : names) {
+    if (!Remove(n)) survivors->insert(n);
+  }
+}
+
+bool IdentityStore::ErasePending() {
+  const std::optional<EraseMarker> marker = erase_.Load();
+  return marker && (marker->identity || marker->unknown);
 }
 
 bool IdentityStore::ReadFile(std::string* content) {
+  if (ErasePending()) return false;  // the file holds ids the player asked to have deleted
   // A .tmp exists only between the write and the replace, so a whole one is newer than the main file. It counts only
   // when whole: a crash while it was written leaves a fragment, and a fragment must never be taken for an id.
   std::string tmp;
@@ -162,7 +186,8 @@ void IdentityStore::LoadOrGenerate() {
 void IdentityStore::Persist() {
   Value v = Value::MakeObject();
   v.Set("anonymousId", anon_).Set("deviceId", device_);
-  files_.WriteAtomic(kIdentityFile, v.ToJson());
+  // Once the new ids are on disk over the erased ones, the file no longer needs to be ignored.
+  if (files_.WriteAtomic(kIdentityFile, v.ToJson())) erase_.ClearIdentity();
 }
 
 void IdentityStore::RotateAnonymous() {
