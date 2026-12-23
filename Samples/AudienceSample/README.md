@@ -32,7 +32,7 @@ Copy-Item -Recurse ..\..\Plugins Plugins
 
 Run the copy once. With `Copy-Item`, a second run nests `Plugins\Plugins`, so to refresh a copy delete `Plugins` first, whichever command you used. Git ignores the link and the copy.
 
-Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target with your usual tools. The sample is not built for iOS or Android.
+Then open `AudienceSample.uproject`, or build the `AudienceSampleEditor` target with your usual tools. CI packages the sample for Android but nobody has run it on a device. It is not built for iOS.
 
 ## Run it
 

@@ -1,0 +1,106 @@
+---
+name: Unreal Android build
+
+# Packages Samples/AudienceSample for Android twice (mobile attribution off and on) so the UPL, the Java, Gradle, R8 and the
+# manifest all run, checks what each APK holds, then compares the size of an empty game without the plugin, with it, and
+# with it plus attribution. Every package is a release build signed with a throwaway key made for the run. It is one script
+# run, so the engine is compiled for Android once. Nothing runs on a device.
+# Runs on the self-hosted Mac runner of unreal-desktop.yml ([self-hosted, macOS, unreal]), with the same UE_MAC_ROOT_5_5 and
+# UE_MAC_ROOT_5_8 variables (and the optional UE_MAC_VERSION_* and UE_MAC_DEVELOPER_DIR). The engine needs its Android
+# component, the runner needs a JDK 17 and Rosetta, and the Android SDK is downloaded once into the runner's tool cache. Pull
+# requests test 5.5 only; the weekly and manual runs test 5.5 and 5.8. UE_ANDROID_CI = false turns the job off.
+# Epic's Linux engine image has no Android support, so there is no Linux Android job. Not a required check.
+on:
+  pull_request:
+    paths:
+      - "Plugins/**/Android/**"
+      - "Plugins/**/*Android*"
+      - "Plugins/**/*.Build.cs"
+      - "Samples/**/*.Build.cs"
+      - ".github/scripts/unreal-ci.sh"
+      - ".github/scripts/android-size-check.sh"
+      - ".github/workflows/unreal-android.yml"
+  schedule:
+    # Sunday 14:00 UTC, with the desktop run.
+    - cron: "0 14 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unreal-android-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The most the plugin may add to a packaged Android game, in whole MB. Measured on release builds: 0.10 MB (plugin) and
+  # 0.13 MB (with attribution) on 5.5, 0.11 MB and 0.14 MB on 5.8.4.
+  ANDROID_PLUGIN_SIZE_LIMIT_MB: "1"
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.cells.outputs.mac }}
+    steps:
+      - id: cells
+        env:
+          EVENT: ${{ github.event_name }}
+          UE_MAC_ROOT_5_5: ${{ vars.UE_MAC_ROOT_5_5 }}
+          UE_MAC_ROOT_5_8: ${{ vars.UE_MAC_ROOT_5_8 }}
+          UE_MAC_VERSION_5_5: ${{ vars.UE_MAC_VERSION_5_5 }}
+          UE_MAC_VERSION_5_8: ${{ vars.UE_MAC_VERSION_5_8 }}
+        run: |
+          versions="5_5"
+          [[ $EVENT == pull_request ]] || versions="5_5 5_8"
+          for v in $versions; do
+            root=UE_MAC_ROOT_$v
+            pin=UE_MAC_VERSION_$v
+            [[ -n ${!root:-} ]] || continue
+            jq -cn --arg ue "${v/_/.}" --arg root "${!root}" --arg pin "${!pin:-}" '{ue: $ue, root: $root, pin: $pin}'
+          done | jq -cs '.' | sed 's/^/mac=/' | tee -a "$GITHUB_OUTPUT"
+
+  android:
+    name: Unreal / Android ${{ matrix.cell.ue }} (package and size)
+    needs: plan
+    if: vars.UE_ANDROID_CI != 'false' && needs.plan.outputs.mac != '[]' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.fork == false && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: [self-hosted, macOS, unreal]
+    timeout-minutes: 60  # 16 minutes on an Apple silicon Mac with 5.8 when the SDK was downloaded, 11 after
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.mac) }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      UE_ROOT: ${{ matrix.cell.root }}
+      UE_CI_VERSION: ${{ matrix.cell.ue }}
+      UE_CI_PIN: ${{ matrix.cell.pin }}
+      UE_CI_DEVELOPER_DIR: ${{ vars.UE_MAC_DEVELOPER_DIR }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Runner check
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" check Mac
+      - name: Package for Android
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" android Mac
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### Android $UE_CI_VERSION"; echo; sed 's/^RESULT /- /' ue-ci-out/results.txt; } >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Stop leftover engine processes
+        if: always()
+        run: .github/scripts/unreal-ci.sh "$UE_ROOT" cleanup Mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: unreal-android-${{ matrix.cell.ue }}
+          path: |
+            ue-ci-out/*.log
+            ue-ci-out/*.txt
+          if-no-files-found: ignore
+          overwrite: true

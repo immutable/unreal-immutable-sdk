@@ -4,9 +4,11 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/Autocapture.h"
 #include "ImmutableAudienceCore/EraseMarker.h"
 #include "ImmutableAudienceCore/EventQueue.h"
@@ -59,14 +61,16 @@ class Client {
   // Logs out: drops every unsent event (call Flush first to keep them), rotates the
   // anonymous id and starts a new session. The device id is kept.
   void Reset();
-  // None keeps events already queued (EraseAndStop drops them). An identity file that cannot be deleted is reported
-  // like EraseAndStop does.
+  // None keeps events already queued (EraseAndStop drops them), but drops a game_launch still waiting for the
+  // advertising ID. Below Full the advertising ID and the cached install referrer are deleted. An identity or ad ID
+  // file that cannot be deleted is reported like EraseAndStop does.
   void SetConsent(ConsentLevel level);
-  // "Stop and forget": consent becomes None (the backend is told when the level changes), identifiers are deleted
-  // and every unsent event is dropped. Use for an in-game "delete my data" control. Call Flush first to keep queued
-  // events. A file the OS refuses to delete (a locked file, say) is reported once with ErrorCode::kEraseFailed. The
-  // SDK lists such files (see EraseMarker), never sends or reuses them, and deletes them again at the next Init and
-  // before consent is raised above None.
+  // "Stop and forget": consent becomes None (the backend is told when the level changes), identifiers are deleted and
+  // every unsent event is dropped, a held game_launch included, with the advertising ID and the cached install
+  // referrer. Use for an in-game "delete my data" control. Call Flush first to keep queued events. A file the OS
+  // refuses to delete (a locked file, say) is reported once with ErrorCode::kEraseFailed. The SDK lists such files (see
+  // EraseMarker), never sends, reads or reuses them, and deletes them again at the next Init and before consent is
+  // raised above None.
   void EraseAndStop();
   // Settings that look wrong or have no effect; also logged at Init. For setup checks and for agents.
   static std::vector<std::string> Diagnose(const Config& config);
@@ -110,6 +114,14 @@ class Client {
     bool in_flight = false;
   };
 
+  struct HeldLaunch {
+    Value base;         // launch_properties and distribution_platform
+    Value attribution;  // from Attribution::LaunchProperties, without the advertising ID
+    std::string session_id;
+    std::chrono::system_clock::time_point at;
+    bool gaid_allowed = true;  // false once consent has dropped below Full while held
+  };
+
   void Log(const std::string& line) const;
   void NotifyError(ErrorCode code, std::string message);
   void EnqueueTrack(const std::string& name, const Value& props, const std::string& session_id,
@@ -123,6 +135,10 @@ class Client {
   void SendPending();
   void SendNext();
   void EnqueueGameLaunch();
+  // Sends the held game_launch with the Init timestamp: with the advertising ID when the read is done and consent is
+  // still Full, without it otherwise. Nothing to do when none is held.
+  void ReleaseGameLaunch();
+  void SendGameLaunch(const HeldLaunch& launch);
   void RunFlush();
   void FinishFlush();
   bool PersistConsent(ConsentLevel level);
@@ -143,6 +159,8 @@ class Client {
   // records and reports them itself.
   ConsentChange ChangeConsent(ConsentLevel level, EraseMarker* erasing);
   EraseRetry RetryPendingErase(bool also_identity);
+  // Asks the ad ID store to delete these cache files. Without a store there is nothing to delete.
+  void DeleteAdIds(const std::set<std::string>& names, std::set<std::string>* survivors);
   void ReportEraseRetry(const EraseRetry& retry);
   void ReportStuckFiles();
   void StartConsentSync(ConsentLevel level, const std::string& anonymous_id);
@@ -166,6 +184,7 @@ class Client {
   std::unique_ptr<ConsentSyncStore> consent_sync_store_;
   std::unique_ptr<IdentityStore> identity_;
   std::unique_ptr<EventQueue> queue_;
+  std::unique_ptr<Attribution> attribution_;
   std::unique_ptr<Transport> transport_;
   std::unique_ptr<Session> session_;
   std::optional<BuilderEnv> env_;
@@ -177,6 +196,8 @@ class Client {
     Value properties;
   };
   std::vector<PendingEvent> pending_autocapture_;
+  // game_launch built at Init, waiting for the advertising ID read. In memory only.
+  std::optional<HeldLaunch> held_launch_;
   std::unique_ptr<AutocaptureLimiter> autocapture_;
   SceneTracker scenes_;
   FlushResult flush_result_;

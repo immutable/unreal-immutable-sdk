@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "ImmutableAudienceCore/Attribution.h"
 #include "ImmutableAudienceCore/Autocapture.h"
 #include "ImmutableAudienceCore/TypedEvents.h"
 #include "check.h"
@@ -55,6 +56,16 @@ struct Rig {
     const Value* p = found[index].Find("properties");
     return p ? p->ToJson() : std::string("<no properties>");
   }
+};
+
+struct FakeProvider : IAttributionProvider {
+  std::optional<GaidInfo> gaid;
+  int skan_calls = 0;
+  int AttStatus() override { return -1; }
+  std::optional<std::string> Idfa() override { return std::nullopt; }
+  GaidRead ReadGaid() override { return GaidRead::Done(gaid); }
+  std::optional<std::string> InstallReferrer() override { return std::nullopt; }
+  bool RegisterSkan() override { ++skan_calls; return false; }
 };
 
 AutocaptureConfig WithCap(int cap) {
@@ -114,6 +125,23 @@ TEST(shutdown_twice_and_init_after_a_failed_init_are_harmless) {
   r.Init(ConsentLevel::kAnonymous);
   CHECK_TRUE(r.client.initialized());
   CHECK_EQ(r.Count("session_start"), std::size_t(2));
+}
+
+TEST(a_later_init_can_use_new_settings_and_leaves_nothing_of_the_old_ones) {
+  Rig r;
+  FakeProvider provider;
+  provider.gaid = GaidInfo{"GAID", false};
+  r.tweak = [&](Config& c) {
+    c.enable_mobile_attribution = true;
+    c.attribution = &provider;
+  };
+  r.Init(ConsentLevel::kFull);
+  CHECK_TRUE(Contains(r.Props("game_launch", 0), "gaid"));
+  r.client.Shutdown();
+  r.tweak = nullptr;  // the second run has no attribution
+  r.Init(ConsentLevel::kFull);
+  CHECK_EQ(r.Count("game_launch"), std::size_t(2));
+  CHECK_TRUE(!Contains(r.Props("game_launch", 1), "gaid"));
 }
 
 TEST(shutdown_clears_the_user_and_the_next_init_starts_signed_out) {
@@ -492,7 +520,7 @@ TEST(limiter_built_in_clash_covers_the_names_the_sdk_always_sends) {
   AutocaptureConfig off;
   off.scenes.enabled = off.first_launch.enabled = off.app_updated.enabled = false;
   AutocaptureLimiter limiter(off);  // groups off does not matter: built-in events have no switch
-  for (const char* name : {"game_launch", "session_start", "session_end", "session_heartbeat"}) {
+  for (const char* name : {"game_launch", "session_start", "session_end", "session_heartbeat", "install_referrer_received"}) {
     CHECK_TRUE(limiter.NoteBuiltInClash(name, ConsentLevel::kAnonymous));
     CHECK_TRUE(!limiter.NoteBuiltInClash(name, ConsentLevel::kAnonymous));
   }

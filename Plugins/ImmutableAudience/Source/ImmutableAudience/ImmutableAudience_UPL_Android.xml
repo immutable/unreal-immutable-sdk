@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Unreal Plugin Language: the Android advertising ID read and Play Install Referrer cache for Audience attribution.
+     The file class (AudienceAdIdFiles) is in every Android build, so a game that has Enable Mobile Attribution off can
+     still delete files an earlier build saved. The fetch class, the two Play dependencies and the AD_ID permission are
+     added only when "Enable Mobile Attribution" is on in Project Settings > Immutable Audience. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <init>
+    <setBoolFromProperty result="Enabled" ini="Game" section="/Script/ImmutableAudience.ImmutableAudienceSettings" property="bEnableMobileAttribution" default="false"/>
+  </init>
+
+  <prebuildCopies>
+    <copyDir src="$S(PluginDir)/Private/Android/Java/Always" dst="$S(BuildDir)/src/com/immutable/audience"/>
+    <if condition="Enabled">
+      <true>
+        <copyDir src="$S(PluginDir)/Private/Android/Java/WhenEnabled" dst="$S(BuildDir)/src/com/immutable/audience"/>
+      </true>
+    </if>
+  </prebuildCopies>
+
+  <buildGradleAdditions>
+    <if condition="Enabled">
+      <true>
+        <insert>
+          dependencies {
+            implementation 'com.android.installreferrer:installreferrer:2.2'
+            implementation 'com.google.android.gms:play-services-ads-identifier:18.3.0'
+          }
+        </insert>
+      </true>
+    </if>
+  </buildGradleAdditions>
+
+  <proguardAdditions>
+    <insert>
+      -keep class com.immutable.audience.** { *; }
+    </insert>
+  </proguardAdditions>
+
+  <androidManifestUpdates>
+    <if condition="Enabled">
+      <true>
+        <!-- Needed on Android 13+ to read the advertising ID. -->
+        <addPermission android:name="com.google.android.gms.permission.AD_ID"/>
+      </true>
+    </if>
+  </androidManifestUpdates>
+</root>

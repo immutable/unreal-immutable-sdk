@@ -97,6 +97,12 @@ struct Config {
   Value launch_properties = Value::MakeObject();
   // Extra members merged into every message's "context" (engine, OS, ...).
   Value context = Value::MakeObject();
+  // Mobile attribution: off unless switched on AND the platform layer supplies a provider (not owned).
+  bool enable_mobile_attribution = false;
+  class IAttributionProvider* attribution = nullptr;
+  // Where the platform layer keeps the advertising ID and install referrer (not owned). Used at every consent change
+  // and erase whether or not attribution is on, so a file from an earlier build is still deleted. Null where there is none.
+  class IAdIdStore* ad_id_store = nullptr;
   AutocaptureConfig autocapture;
   std::function<void(const AudienceError&)> on_error;
   std::function<void(const std::string&)> on_log;      // diagnostic lines, optional

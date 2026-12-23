@@ -11,7 +11,8 @@ name: Unreal engine build
 #   UE_LINUX_RUNNER        runner label with enough disk for the engine image (about 60 GB free), default ubuntu-latest
 #   UE_IMAGE_FLAVOR        Epic image flavor, default dev
 #   EPIC_GHCR_USER, EPIC_GHCR_TOKEN (secrets)  a GitHub account linked to Epic, token with read:packages
-# Windows and Mac are built by unreal-desktop.yml on self-hosted runners. iOS and Android are not built yet.
+# Windows and Mac are built by unreal-desktop.yml, and Android by unreal-android.yml, on self-hosted runners. iOS is not
+# built yet.
 # That step also needs AUDIENCE_PROD_PUBLISHABLE_KEY, a production publishable key from a test project that only it
 # sees. Its events are flagged as test events. Pull requests run it on 5.5 only; the weekly and manual runs use every
 # version. It does not run on a push to main. Without the secret it skips with a notice on a pull request (Dependabot has

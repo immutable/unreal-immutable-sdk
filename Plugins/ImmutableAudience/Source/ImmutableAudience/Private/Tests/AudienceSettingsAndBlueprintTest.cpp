@@ -12,6 +12,15 @@
 
 using namespace ImmutableAudience;
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceMobileAttributionDefaultTest, "Immutable.Audience.Settings.MobileAttributionOffByDefault",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FAudienceMobileAttributionDefaultTest::RunTest(const FString&)
+{
+	// The setting sends the advertising ID, so a game must switch it on itself.
+	TestFalse(TEXT("mobile attribution is off"), GetDefault<UImmutableAudienceSettings>()->bEnableMobileAttribution);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudienceSettingsDefaultsTest, "Immutable.Audience.Settings.AutomaticEventDefaults",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 bool FAudienceSettingsDefaultsTest::RunTest(const FString&)

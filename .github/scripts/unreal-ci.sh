@@ -11,15 +11,21 @@
 #   unreal-ci.sh <UE_ROOT> cleanup [Mac]          stops engine processes left in this checkout
 #   unreal-ci.sh <UE_ROOT> e2e [Linux|Mac]        runs the sample game built by the sample mode, with no window, against the production
 #                                                 API with a key from a test project (AUDIENCE_TEST_PUBLISHABLE_KEY, AUDIENCE_TEST_BASE_URL)
+#   unreal-ci.sh <UE_ROOT> android Mac            installs the Android SDK and NDK the engine asks for (kept between runs in the runner's
+#                                                 tool cache), packages Samples/AudienceSample for Android with mobile attribution off and
+#                                                 on, checks what each APK holds, then compares the size of an empty game without the
+#                                                 plugin, with it and with it plus attribution (ANDROID_PLUGIN_SIZE_LIMIT_MB, in the
+#                                                 workflow). Every package is a release build signed with a throwaway key. Needs a JDK 17
+#                                                 and the engine's Android component.
 # The platform defaults to the one this runs on. BuildPlugin is not used: building in a host project is what a studio
 # does, and BuildPlugin stumbles on plugins that depend on other plugins.
-# Environment: UE_CI_OUT (output folder), UE_CI_VERSION (engine version this cell must have, for check),
-# UE_CI_PIN (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (Mac
+# Environment: UE_CI_OUT (output folder), RUNNER_TOOL_CACHE (where the Android SDK is kept, android mode),
+# UE_CI_VERSION (engine version this cell must have, for check), UE_CI_PIN (exact engine version, for check), UE_CI_MIN_FREE_GB, UE_CI_BUILD_MINUTES and UE_CI_TEST_MINUTES (Mac
 # limits), UE_CI_DEVELOPER_DIR (the Xcode to build with), UE_CI_HOST (zip mode).
 set -euo pipefail
 
-UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|layouts|zip|check|cleanup> [Linux|Mac]}
-MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|layouts|zip|check|cleanup> [Linux|Mac]}
+UE_ROOT=${1:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|android|layouts|zip|check|cleanup> [Linux|Mac]}
+MODE=${2:?usage: unreal-ci.sh <UE_ROOT> <audience|sample|e2e|android|layouts|zip|check|cleanup> [Linux|Mac]}
 PLATFORM=${3:-$(uname -s)}
 [[ $PLATFORM != Darwin ]] || PLATFORM=Mac
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -552,6 +558,272 @@ print(f"RESULT e2e: {len(steps)} steps passed")
 PY
 }
 
+# android: the Android half of the plugin, packaged for real. UAT BuildCookRun runs the UPL, compiles the Java and runs
+# Gradle, which a compile-only check would not. Everything runs in this one invocation, so the engine is compiled for
+# Android once. The engine's own Android_SDK.json says which SDK, build tools, CMake and NDK it wants.
+CMDLINE_TOOLS_URL=https://dl.google.com/android/repository/commandlinetools-mac-11076708_latest.zip
+CMDLINE_TOOLS_SHA256=7bc5c72ba0275c80a8f19684fb92793b83a6b5c94d4d179fc5988930282d7e64
+CMDLINE_TOOLS_SHA1=37fb7dd41005b3b4ca6ea48ac27074b6fc4e3236
+ANDROID_BUILD_TOOLS=""
+APK=""
+
+# android_jdk: sets JAVA_HOME to a JDK 17. The engine reads JAVA_HOME/release, and its Gradle project is written for 17.
+# The JAVA_HOME already set wins when it is a 17, then whatever macOS lists as 17 (brew's temurin@17 installs there).
+android_jdk() {
+  local dir
+  for dir in "${JAVA_HOME:-}" "$(/usr/libexec/java_home -v 17 2> /dev/null || true)"; do
+    [[ -n $dir && -x $dir/bin/javac && -x $dir/bin/keytool ]] || continue
+    if grep -q '^JAVA_VERSION="17\.' "$dir/release" 2> /dev/null; then
+      export JAVA_HOME=$dir
+      export PATH=$dir/bin:$PATH
+      return 0
+    fi
+  done
+  echo "::error::no JDK 17 found. Install one, for example: brew install --cask temurin@17 (JAVA_HOME was '${JAVA_HOME:-unset}')"
+  return 1
+}
+
+# sha_check <algorithm 1|256> <expected> <file>
+sha_check() { echo "$2  $3" | shasum -a "$1" -c - > /dev/null; }
+
+android_sdk() {
+  local json=$UE_ROOT/Engine/Config/Android/Android_SDK.json versions platforms cmake ndk sdk zip sdkmanager cache
+  [[ -f $json ]] || { echo "::error::$json is missing, so this engine has no Android support files"; return 1; }
+  android_jdk || return 1
+  # The file is not strict JSON in every engine version (comments, trailing commas), so each value is read by name.
+  versions=$(python3 - "$json" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8-sig").read()
+found = []
+for key in ("platforms", "build-tools", "cmake", "ndk"):
+    m = re.search(r'^\s*"' + re.escape(key) + r'"\s*:\s*"([^"]+)"', text, re.M)
+    if not m:
+        sys.exit(1)
+    found.append(m.group(1))
+print(*found)
+PY
+  ) || { echo "::error::$json does not list platforms, build-tools, cmake and ndk. It reads:"; cat "$json"; return 1; }
+  read -r platforms ANDROID_BUILD_TOOLS cmake ndk <<< "$versions"
+
+  # The SDK is about 3 GB, so a self-hosted runner keeps it between runs, one folder per set of versions.
+  cache=${RUNNER_TOOL_CACHE:-$HOME/.cache}/immutable-audience-android
+  sdk=$cache/sdk-$platforms-$ANDROID_BUILD_TOOLS-$cmake-$ndk
+  sdkmanager=$sdk/cmdline-tools/latest/bin/sdkmanager
+  # sdkmanager and Gradle would otherwise write to ~/.android and ~/.gradle.
+  mkdir -p "$cache/gradle-home" "$OUT/android-user-home"
+  export GRADLE_USER_HOME=$cache/gradle-home ANDROID_USER_HOME=$OUT/android-user-home
+
+  if [[ ! -f $sdk/.ready ]]; then
+    if [[ ! -x $sdkmanager ]]; then
+      zip=$OUT/cmdline-tools.zip
+      curl -fsSL --retry 3 -o "$zip" "$CMDLINE_TOOLS_URL"
+      sha_check 256 "$CMDLINE_TOOLS_SHA256" "$zip" || { echo "::error::the Android command line tools download does not match its SHA-256"; return 1; }
+      sha_check 1 "$CMDLINE_TOOLS_SHA1" "$zip" || { echo "::error::the Android command line tools download does not match Google's SHA-1"; return 1; }
+      mkdir -p "$sdk/cmdline-tools"
+      rm -rf "$sdk/cmdline-tools/unpack" "$sdk/cmdline-tools/latest"
+      unzip -q "$zip" -d "$sdk/cmdline-tools/unpack"
+      mv "$sdk/cmdline-tools/unpack/cmdline-tools" "$sdk/cmdline-tools/latest"
+      rm -rf "$sdk/cmdline-tools/unpack" "$zip"
+    fi
+    # yes is cut off when sdkmanager has read enough, which pipefail would count as a failure.
+    yes | "$sdkmanager" --sdk_root="$sdk" --licenses > "$OUT/android-licenses.log" 2>&1 || true
+    # sdkmanager checks each package's SHA-1 against the repository list it downloads over https.
+    "$sdkmanager" --sdk_root="$sdk" "platform-tools" "platforms;$platforms" "build-tools;$ANDROID_BUILD_TOOLS" "cmake;$cmake" "ndk;$ndk" \
+      > "$OUT/android-sdk.log" 2>&1 || { tail -n 20 "$OUT/android-sdk.log"; echo "::error::sdkmanager could not install the Android packages"; return 1; }
+    local missing=0 dir
+    for dir in platform-tools "platforms/$platforms" "build-tools/$ANDROID_BUILD_TOOLS" "cmake/$cmake" "ndk/$ndk"; do
+      [[ -d $sdk/$dir ]] || { echo "::error::$sdk/$dir is missing after the install"; missing=1; }
+    done
+    (( missing == 0 )) || return 1
+    : > "$sdk/.ready"
+  fi
+
+  # A runner may carry another SDK in these.
+  unset ANDROID_SDK_HOME
+  export ANDROID_HOME=$sdk ANDROID_SDK_ROOT=$sdk NDKROOT=$sdk/ndk/$ndk NDK_ROOT=$sdk/ndk/$ndk
+  export PATH=$sdk/platform-tools:$PATH
+  result "android sdk: $platforms, build-tools $ANDROID_BUILD_TOOLS, cmake $cmake, ndk $ndk, $(javac -version 2>&1)"
+}
+
+# android_signing <project dir>: a throwaway release key for the project, so the -distribution package signs and R8 runs.
+# PKCS12 keys must share the keystore password, so one random value is both. It is only ever in the project's ini, which
+# the script puts back on exit.
+android_signing() {
+  local dir=$1 store=ci-release.keystore pass
+  [[ ! -f $dir/Build/Android/$store ]] || return 0
+  pass=$(openssl rand -hex 16)
+  [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::add-mask::$pass"
+  mkdir -p "$dir/Build/Android" "$dir/Config"
+  AUDIENCE_CI_KEY_PASS=$pass keytool -genkeypair -keystore "$dir/Build/Android/$store" -alias audienceci -keyalg RSA -keysize 2048 \
+    -validity 2 -dname "CN=Audience CI, O=CI" -storetype PKCS12 \
+    -storepass:env AUDIENCE_CI_KEY_PASS -keypass:env AUDIENCE_CI_KEY_PASS > /dev/null 2>&1 \
+    || { echo "::error::keytool could not make the CI signing key"; return 1; }
+  printf '\n[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]\nKeyStore=%s\nKeyAlias=audienceci\nKeyStorePassword=%s\nKeyPassword=%s\n' \
+    "$store" "$pass" "$pass" >> "$dir/Config/DefaultEngine.ini"
+}
+
+# android_package <project dir> <project name> <log name>: sets APK to the one game package UAT archived. A release build
+# (-distribution), so Gradle runs R8 and the UPL's keep rule for the plugin's classes is tested.
+android_package() {
+  local dir=$1 name=$2 log=$3 dest=$OUT/android-$3 found
+  # The generated Gradle project, manifest and copied Java depend on the attribution setting, so never reuse them.
+  rm -rf "$dest" "$dir/Intermediate/Android"
+  android_signing "$dir"
+  echo "::group::Package $name for Android (Shipping, distribution)"
+  run 0 "$OUT/$log.log" "$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+    -project="$dir/$name.uproject" -noP4 -utf8output -unattended -platform=Android -cookflavor=ASTC -clientconfig=Shipping \
+    -build -cook -stage -package -distribution -archive -archivedirectory="$dest"
+  echo "::endgroup::"
+  # 5.8 also archives an AFS_ helper APK.
+  found=$(find "$dest" -name "$name-Android-*.apk")
+  if [[ -z $found || $found == *$'\n'* ]]; then
+    echo "::error::expected one $name-Android-*.apk under $dest, found: ${found:-none}"
+    return 1
+  fi
+  APK=$found
+}
+
+# set_attribution <DefaultGame.ini> <True|False>: puts bEnableMobileAttribution under the plugin's settings section. The
+# UPL reads it from the project's Game config when the APK is built.
+set_attribution() {
+  local ini=$1 value=$2 section='[/Script/ImmutableAudience.ImmutableAudienceSettings]'
+  touch "$ini"
+  grep -qxF "$section" "$ini" || printf '\n%s\n' "$section" >> "$ini"
+  awk -v section="$section" -v value="$value" '
+    $0 == section { print; print "bEnableMobileAttribution=" value; next }
+    /^bEnableMobileAttribution=/ { next }
+    { print }' "$ini" > "$ini.new" && mv "$ini.new" "$ini"
+  grep -qx "bEnableMobileAttribution=$value" "$ini" || { echo "::error::could not set bEnableMobileAttribution in $ini"; return 1; }
+}
+
+# in_dex <apk> <text>: how many times the text appears in the APK's dex files. A class name keeps its text unless the
+# class was renamed, and the plugin's classes are kept by name (see the UPL).
+in_dex() { unzip -p "$1" 'classes*.dex' | grep -aFc "$2" || true; }
+
+# dex_methods <apk> <class descriptor>: the member names dexdump lists for that one class. A plain text search would
+# also match the same name in any other class.
+dex_methods() {
+  local tmp dex
+  tmp=$(mktemp -d "$OUT/dex.XXXXXX")
+  unzip -q -o "$1" 'classes*.dex' -d "$tmp"
+  for dex in "$tmp"/classes*.dex; do "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/dexdump" "$dex"; done 2> /dev/null \
+    | LC_ALL=C awk -v want="'$2'" '/Class descriptor/ { inside = index($0, want) > 0 }
+        inside && /^ +name +: / { sub(/^ +name +: \047/, ""); sub(/\047.*/, ""); print }' || true
+  rm -rf "$tmp"
+}
+
+# android_check <apk> <on|off> <project dir>: what the UPL promised is in the APK, or is not.
+android_check() {
+  local apk=$1 want=$2 dir=$3 failed=0 permissions gradle
+  permissions=$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump permissions "$apk")
+  printf '%s\n' "$permissions" > "$OUT/permissions-$want.txt"
+  gradle=$(find "$dir/Intermediate/Android" -path '*gradle/app/buildAdditions.gradle' 2> /dev/null | head -n 1)
+  if (( $(in_dex "$apk" 'Lcom/immutable/audience/AudienceAdIdFiles;') == 0 )); then
+    echo "::error::AudienceAdIdFiles is not in the $want APK: the Java is missing or was removed by minification"; failed=1
+  fi
+  # The C++ calls these by name through JNI, so a release build that renames or drops one breaks Android at run time.
+  local methods method
+  methods=$(dex_methods "$apk" 'Lcom/immutable/audience/AudienceAdIdFiles;')
+  for method in readReferrer readGaid deleteNamed refresh; do
+    grep -qx "$method" <<< "$methods" || { echo "::error::AudienceAdIdFiles.$method is not in the $want APK: minification removed or renamed it"; failed=1; }
+  done
+  if [[ $want == on ]]; then
+    grep -qF 'com.google.android.gms.permission.AD_ID' <<< "$permissions" || { echo "::error::the attribution APK has no AD_ID permission"; failed=1; }
+    (( $(in_dex "$apk" 'Lcom/immutable/audience/AudienceAttribution;') > 0 )) || { echo "::error::AudienceAttribution is not in the attribution APK"; failed=1; }
+    if [[ -n $gradle ]] && ! { grep -qF 'com.android.installreferrer:installreferrer' "$gradle" && grep -qF 'play-services-ads-identifier' "$gradle"; }; then
+      echo "::error::the two Play dependencies are not in $gradle"; failed=1
+    fi
+  else
+    if grep -qF 'com.google.android.gms.permission.AD_ID' <<< "$permissions"; then
+      echo "::error::the APK with attribution off has the AD_ID permission. Permissions:"; echo "$permissions"; failed=1
+    fi
+    (( $(in_dex "$apk" 'Lcom/immutable/audience/AudienceAttribution;') == 0 )) || { echo "::error::AudienceAttribution is in the APK with attribution off"; failed=1; }
+    if [[ -n $gradle ]] && grep -qE 'installreferrer|play-services-ads-identifier' "$gradle"; then
+      echo "::error::a Play dependency is in $gradle with attribution off"; failed=1
+    fi
+  fi
+  [[ -n $gradle ]] || echo "::warning::no buildAdditions.gradle found under $dir/Intermediate/Android, so the Play dependencies were not checked"
+  return "$failed"
+}
+
+# android_probe <name> <none|plugin|attribution>: the empty game of Samples/ImmutableSample, packaged without the plugin,
+# with it, or with it and mobile attribution on. Sets HOST.
+android_probe() {
+  local name=$1 kind=$2
+  case $kind in
+    none) new_host "$name" "" "" ;;
+    plugin | attribution) new_host "$name" '{ "Name": "ImmutableAudience", "Enabled": true }' '"ImmutableAudience"' ;;
+  esac
+  mkdir -p "$HOST/Config"
+  printf '[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]\nPackageName=com.immutable.audienceprobe\n' > "$HOST/Config/DefaultEngine.ini"
+  if [[ $kind != none ]]; then
+    rmdir "$HOST/Plugins"
+    copy_plugin_into "$HOST"
+  fi
+  [[ $kind != attribution ]] || set_attribution "$HOST/Config/DefaultGame.ini" True
+}
+
+# copy_plugin_into <project dir>: the plugin as a studio's project holds it, without this checkout's build output.
+copy_plugin_into() {
+  tar -C "$REPO" --exclude=Binaries --exclude=Intermediate -cf - Plugins | tar -C "$1" -xf -
+}
+
+# Puts the sample's ini files back and removes what the package steps generated in it, the signing key included.
+android_restore() {
+  cp "$OUT/DefaultGame.ini.orig" "$APP/Config/DefaultGame.ini" 2> /dev/null || true
+  cp "$OUT/DefaultEngine.ini.orig" "$APP/Config/DefaultEngine.ini" 2> /dev/null || true
+  rm -rf "$APP/Plugins" "$APP/Build"
+  stop_watched
+}
+
+android() {
+  [[ $PLATFORM == Mac ]] || { echo "android runs on Mac only" >&2; return 2; }
+  local sizes=() limit=${ANDROID_PLUGIN_SIZE_LIMIT_MB:-}
+  [[ $limit =~ ^[0-9]+$ ]] || { echo "::error::ANDROID_PLUGIN_SIZE_LIMIT_MB must be a whole number of MB, not '${limit}'"; return 1; }
+
+  clean_outputs
+  # Both are made here and deleted on exit. Outside CI they may be someone's own, so stop instead of deleting them.
+  if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+    rm -rf "$APP/Plugins" "$APP/Build"
+  elif [[ -e $APP/Plugins || -e $APP/Build ]]; then
+    echo "::error::$APP/Plugins or $APP/Build already exists. This mode makes both and deletes them when it ends, so move them first."
+    return 1
+  fi
+  android_sdk
+  # A copy, never a link: a link into the checkout broke the editor's link step on Mac.
+  copy_plugin_into "$APP"
+  cp "$APP/Config/DefaultGame.ini" "$OUT/DefaultGame.ini.orig"
+  cp "$APP/Config/DefaultEngine.ini" "$OUT/DefaultEngine.ini.orig"
+  trap android_restore EXIT
+  trap 'exit 143' INT TERM
+  sweep
+
+  # The sample is the thing under test: both packages run the UPL, the Java and Gradle.
+  android_package "$APP" AudienceSample sample-off
+  android_check "$APK" off "$APP"
+  result "android sample, attribution off: packaged, no AD_ID permission, AudienceAdIdFiles kept, AudienceAttribution left out"
+  set_attribution "$APP/Config/DefaultGame.ini" True
+  android_package "$APP" AudienceSample sample-on
+  android_check "$APK" on "$APP"
+  result "android sample, attribution on: packaged, AD_ID permission, both Java classes kept, both Play dependencies"
+  rm -rf "$OUT"/android-sample-*
+
+  # The sample cannot be built without the plugin, so the size is read from an empty game.
+  local kind
+  for kind in none plugin attribution; do
+    android_probe "probe-$kind" "$kind"
+    android_package "$HOST" ImmutableSample "probe-$kind"
+    sizes+=("$(stat -f %z "$APK")")
+    rm -rf "$OUT/android-probe-$kind"
+  done
+  local status=0
+  echo "::group::Size check (limit ${limit} MB)"
+  "$REPO/.github/scripts/android-size-check.sh" "$limit" "${sizes[@]}" 2>&1 | tee "$OUT/android-size.txt" || status=$?
+  echo "::endgroup::"
+  sed 's/^/RESULT android size: /' "$OUT/android-size.txt" >> "$OUT/results.txt"
+  return "$status"
+}
+
 case "$MODE" in
   audience) audience ;;
   layouts)
@@ -560,6 +832,7 @@ case "$MODE" in
   zip) zip_test ;;
   sample) sample ;;
   e2e) e2e ;;
+  android) android ;;
   check) check ;;
   cleanup) sweep ;;
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;

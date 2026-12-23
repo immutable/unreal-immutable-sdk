@@ -25,5 +25,12 @@ public class ImmutableAudience : ModuleRules
 		// ApplicationCore: screen size and DPI (DeviceInfo.cpp). UMG: button click capture. Slate, SlateCore and InputCore:
 		// the in-engine button click tests. All four are runtime modules.
 		PrivateDependencyModuleNames.AddRange(new[] { "HTTP", "Projects", "OnlineSubsystem", "EngineSettings", "ApplicationCore", "Slate", "SlateCore", "InputCore", "UMG" });
+
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// Launch: the JNI header for the advertising ID and install referrer (AndroidAttribution.cpp). The UPL adds the Java it calls.
+			PrivateDependencyModuleNames.Add("Launch");
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "ImmutableAudience_UPL_Android.xml"));
+		}
 	}
 }

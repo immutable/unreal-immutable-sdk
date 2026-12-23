@@ -8,7 +8,8 @@ Native C++ over HTTPS: no embedded browser, no Passport dependency. Written for 
 | Platform | Status |
 | --- | --- |
 | Windows, Mac, Linux | Built and tested in CI. Linux runs 5.5 and 5.8. Windows and Mac (self-hosted runners) run 5.5 on pull requests and add 5.8 on the weekly and manual runs. |
-| iOS, Android | Not supported yet. |
+| Android | Built and packaged in CI. Not tested on a device yet. |
+| iOS | Not supported yet. |
 | PlayStation 5, Xbox, Switch | Only the distribution platform name is set (`playstation`, `xbox`, `switch`). Never built. |
 
 Setup is in the [Unreal SDK guide](https://docs.immutable.com/audience/track/unreal-sdk). Every call, setting, event and
@@ -124,7 +125,7 @@ starts a new one (fixed, not a setting).
 | --- | --- |
 | `None` | Nothing. The anonymous and device IDs are deleted. |
 | `Anonymous` | Events with an anonymous ID and a device ID. |
-| `Full` | Also the user ID after `Identify`. |
+| `Full` | Also the user ID after `Identify`, and, on Android with Enable Mobile Attribution on, the advertising ID and install referrer. |
 
 Events captured before a downgrade keep the level they were captured at and are still sent. If the ID file cannot be
 deleted when consent goes to `None`, `OnError` reports `EraseFailed` (see below). Every consent change is also
@@ -136,11 +137,36 @@ backend has answered, the record is listed in `erase_pending` and never sent aga
 newer change. A warning is logged once per run (no error), and the SDK deletes it again at the next `Init` and before
 consent is raised.
 
+### Mobile attribution (Android)
+
+Off by default. Turn on `Enable Mobile Attribution` in Project Settings > Immutable Audience > Mobile to send:
+
+| Data | None | Anonymous | Full |
+| --- | --- | --- | --- |
+| `gaid`, `gaid_limit_ad_tracking` on `game_launch` | no | no | yes, from the first launch when Google Play services answers within 5 seconds |
+| `install_referrer_received`, once per install | no | no | yes, usually from the second launch |
+
+Below Full the SDK never asks Google for an advertising ID. At `Init` it reads the ID again, in the background, and
+holds `game_launch` until the read finishes or 5 seconds pass. The SDK keeps no copy of the ID between launches and
+never takes it from an earlier one, so a player who resets or deletes it, or turns off ad personalisation, is never sent
+the old one. Once `game_launch` is queued, it sits in the event queue on disk until it is sent, like every event, and a
+later drop below Full does not recall it; `EraseAndStop` deletes it. If the
+read fails or runs out of time, `game_launch` goes out without either key, with its original timestamp. If the player
+limits ad tracking, or Android returns the all-zeros ID, only `gaid_limit_ad_tracking` (true) is sent. A held
+`game_launch` is sent at once on pause, background, `Flush` and `Shutdown`, and dropped by `EraseAndStop`, `Reset` or
+consent `None`. The install referrer is fetched in the background and saved for the next launch, so it usually arrives
+from the second launch. Turning the setting on adds the `AD_ID` permission and
+the Google Play install referrer and advertising ID libraries to the Android build. Turning it off leaves them out, but the
+build still carries a small Java class that forgets the advertising ID and deletes the saved referrer when consent drops
+below Full or on `EraseAndStop`, so a file from an earlier build is removed too. Nothing is sent on iOS or on desktop, whatever the setting.
+
 ### Delete my data
 
 `EraseAndStop` sets consent to None (the backend is told), deletes the identifiers and drops every unsent event. Call
-`Flush` first to keep queued events. The saved None stays, so the player remains opted out at the next launch. It does
-nothing before `Init` or after `Shutdown`. What it leaves under `Saved/imtbl_audience/`:
+`Flush` first to keep queued events. On Android it also forgets the advertising ID, deletes the saved install referrer
+(and any advertising ID file an earlier build saved), and removes the flag that says the referrer was sent (so a later
+opt-in can send it again). The saved None stays, so the player remains opted out at the next launch. It does nothing
+before `Init` or after `Shutdown`. What it leaves under `Saved/imtbl_audience/`:
 
 - `consent_sync/`, on purpose: the backend still has to be told. It holds the anonymous ID until the backend accepts the
   call, and is dropped after 30 days or when the backend rejects it for good.
@@ -152,12 +178,15 @@ existing consent file. If that fails too, the file is deleted and the next launc
 
 #### When a file cannot be deleted
 
-`OnError` gets `EraseFailed` once per attempt, naming what is left: the identity file, queued event files, or a folder
-that could not be read. Before it deletes anything, `EraseAndStop` writes `Saved/imtbl_audience/erase_pending`. After it
-finishes, that file lists only what survived, and it is removed when nothing did. While a file is listed:
+`OnError` gets `EraseFailed` once per attempt, naming what is left: the identity file, queued event files, the saved
+advertising ID or install referrer files (Android: `install_referrer`, the `.tmp` file of each, and the `gaid` files an
+earlier build saved), or a folder that could not be read. Before it deletes anything,
+`EraseAndStop` writes `Saved/imtbl_audience/erase_pending`. After it finishes, that file lists only what survived, and it
+is removed when nothing did. While a file is listed:
 
 - A queued event file is never sent, and does not count in `GetQueueSize`.
 - The identity file is never read. New IDs are made and written over it, or kept in memory if that write fails too.
+- A listed advertising ID or install referrer file is never read, so its value is never sent.
 - The SDK deletes the listed files again at every `Init` (before anything is sent) and before consent is raised above
   `None`, and reports `EraseFailed` again if they are still there.
 - An `Init` that finds a saved `None` also deletes the identity file, and a failure is recorded and reported the same way.
@@ -168,8 +197,10 @@ is treated as "everything may be left over": the next `Init` deletes every queue
 hides or deletes consent records, which may hold an opt-out the backend has not received yet.
 
 Plain `SetConsent(None)` keeps queued events (they are still sent), so only a failed delete of the ID file is recorded
-and reported. An event file that was sent, or dropped by `Reset`, and then could not be deleted is also listed so it is
-never sent twice. That case only logs a warning, because nothing was erased on request.
+and reported. `SetConsent(Anonymous)` and `SetConsent(None)` also forget the advertising ID and delete the saved install referrer
+(Android), and a failed delete of those is recorded and reported the same way. An event file that was sent, or dropped by
+`Reset`, and then could not be deleted is also listed so it is never sent twice. That case only logs a warning, because
+nothing was erased on request.
 
 `EraseAndStop` deletes this device's copy only. Data already sent stays until your own server calls the erase endpoint
 with your secret key, which needs the anonymous or user ID: read it with `GetAnonymousId` before you call `EraseAndStop`.
@@ -196,10 +227,16 @@ with your secret key, which needs the anonymous or user ID: read it with `GetAno
   from), `timezone`, `locale` and `screen`. `game_launch` carries the platform, build and engine version, device model, GPU,
   CPU, memory and display details. `screen_dpi` is derived from Unreal's DPI scale factor, so it is approximate. Nothing is
   sent at consent `None`.
+- **Google Play data safety.** With the defaults the SDK collects a device and anonymous ID, in-app events and sessions,
+  and device details, all for analytics and not shared. The advertising ID and install referrer need Enable Mobile
+  Attribution and Full consent. User IDs come only from your `Identify` calls and purchases from your `TrackPurchase`
+  calls. Confirm the form with your legal team.
 
 ## Known limits
 
-- iOS, Android and console code has never been built or run.
+- Android is built and packaged in CI but has not been tested on a device: the advertising ID read, the install referrer and
+  the delete of the saved values have never run on a phone. The consent rules and the erase rules are tested in the
+  engine-free core. iOS and console code has never been built or run.
 - The Blueprint-only install in Install step 3 was tried by hand only on Windows, with Unreal 5.5.4 from the Epic
   Launcher. It has not been tried on Mac or on other engine versions.
 - Steam and Epic detection have not been run against the real Steam client or Epic launcher. The Steam user is identified
